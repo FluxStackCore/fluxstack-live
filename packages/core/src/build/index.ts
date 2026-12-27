@@ -37,21 +37,32 @@ interface ComponentMeta {
   publicActions: string
 }
 
-/** Read a server .ts file and pull out the 3 static fields we need. */
-function extractMeta(filePath: string): ComponentMeta[] {
-  const src = readFileSync(filePath, 'utf-8')
-  const results: ComponentMeta[] = []
+const COMPONENT_NAME = /static\s+(?:override\s+)?(?:readonly\s+)?componentName\s*=\s*['"]([^'"]+)['"]/
 
-  const re = /export\s+class\s+(\w+)\s+extends\s+LiveComponent/g
-  let m: RegExpExecArray | null
+/** Components sit next to their tests; importing a test outside its runner fails. */
+const isComponentFile = (file: string): boolean => /\.[jt]s$/.test(file) && !/\.(d|test|spec)\.[jt]s$/.test(file)
 
-  while ((m = re.exec(src)) !== null) {
-    const className = m[1]!
-    const start = findOutside(src, re.lastIndex, (c) => c === '{')
+/**
+ * Exported components of a file: those that extend `LiveComponent`, and those that extend a base
+ * of the project and declare `componentName`.
+ */
+function findComponents(src: string): { className: string; body: string }[] {
+  const found: { className: string; body: string }[] = []
+  for (const match of src.matchAll(/export\s+class\s+(\w+)\s+extends\s+([\w.]+)/g)) {
+    const start = findOutside(src, match.index + match[0].length, (c) => c === '{')
     if (start === -1) continue
     const body = blankComments(src.slice(start, blockEnd(src, start)))
+    if (match[2] === 'LiveComponent' || COMPONENT_NAME.test(body)) found.push({ className: match[1]!, body })
+  }
+  return found
+}
 
-    const name = body.match(/static\s+(?:override\s+)?componentName\s*=\s*['"]([^'"]+)['"]/)?.[1] ?? className
+/** Read a server .ts file and pull out the 3 static fields we need. */
+function extractMeta(filePath: string): ComponentMeta[] {
+  const results: ComponentMeta[] = []
+
+  for (const { className, body } of findComponents(readFileSync(filePath, 'utf-8'))) {
+    const name = body.match(COMPONENT_NAME)?.[1] ?? className
     const actions = body.match(/static\s+(?:override\s+)?publicActions\s*=\s*(\[[^\]]*\])/)?.[1] ?? '[]'
     const state = extractDefaultState(body)
     assertStandalone(state, className, filePath)
@@ -322,18 +333,9 @@ export function generateLiveComponentsFile(options: GenerateLiveComponentsOption
   const components: { className: string; fileName: string }[] = []
 
   for (const file of readdirSync(componentsDir)) {
-    if (!file.endsWith('.ts') || file.endsWith('.d.ts')) continue
-
-    const content = readFileSync(join(componentsDir, file), 'utf-8')
-    const matches = content.matchAll(/export\s+class\s+(\w+)\s+extends\s+LiveComponent/g)
-
-    for (const match of matches) {
-      const className = match[1]
-      if (className === undefined) continue
-      components.push({
-        className,
-        fileName: basename(file, extname(file)),
-      })
+    if (!file.endsWith('.ts') || !isComponentFile(file)) continue
+    for (const { className } of findComponents(readFileSync(join(componentsDir, file), 'utf-8'))) {
+      components.push({ className, fileName: basename(file, extname(file)) })
     }
   }
 

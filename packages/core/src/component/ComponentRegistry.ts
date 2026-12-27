@@ -307,7 +307,8 @@ export class ComponentRegistry {
       const files = fs.readdirSync(componentsPath)
 
       for (const file of files) {
-        if (file.endsWith('.ts') || file.endsWith('.js')) {
+        // Os testes podem ficar ao lado dos componentes, e fora do executor deles não carregam.
+        if (/\.[jt]s$/.test(file) && !/\.(d|test|spec)\.[jt]s$/.test(file)) {
           try {
             const fullPath = path.resolve(componentsPath, file)
             const module: Record<string, unknown> = await import(pathToFileURL(fullPath).href)

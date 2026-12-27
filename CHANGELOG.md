@@ -11,6 +11,8 @@ with the `0.x` convention where minor bumps may include breaking changes.
 ### Fixed
 
 - **core**: a connection lost up to one second after a component joined or left a room brought it back with the previous rooms: the signed state the client resumes from was renewed only once per second. Joining and leaving now renew it right away.
+- **core**: test files next to the components are no longer loaded in development.
+- **core/build**: a component that extends a base class of the project (`class Panel extends PanelBase`) was left out of the production registry and of the browser stubs, without a warning.
 
 ## [0.11.0]
 

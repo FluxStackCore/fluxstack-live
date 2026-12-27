@@ -29,4 +29,18 @@ describe('autoDiscoverComponents', () => {
       rmSync(folder, { recursive: true, force: true })
     }
   })
+
+  it('não carrega testes que ficam ao lado dos componentes', async () => {
+    const mixed = mkdtempSync(join(tmpdir(), 'live-discover-'))
+    writeFileSync(join(mixed, 'Good.js'), `export class Good { static componentName = 'Good' }`)
+    for (const name of ['Good.test.js', 'Good.spec.js'])
+      writeFileSync(join(mixed, name), `throw new Error('é um teste')`)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(await discover(mixed)).toEqual(['Good'])
+      expect(error).not.toHaveBeenCalled()
+    } finally {
+      rmSync(mixed, { recursive: true, force: true })
+    }
+  })
 })
