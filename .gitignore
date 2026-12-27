@@ -3,6 +3,8 @@ dist/
 *.tsbuildinfo
 .turbo/
 coverage/
+playwright-report/
+test-results/
 .env
 .env.local
 *.rar
