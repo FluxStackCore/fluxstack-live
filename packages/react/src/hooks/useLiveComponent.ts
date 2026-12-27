@@ -421,7 +421,11 @@ export function useLiveComponent<
   // Assinatura mais recente desta instância: numa reconexão vale mais que o
   // localStorage, que componentes idênticos na mesma página compartilham.
   const latestSignedRef = useRef<SignedState | null>(null)
+  // Sala com que o componente atual foi montado: a prop `room` pode mudar depois.
+  const mountedRoomRef = useRef(room)
   const rememberSigned = (signed: SignedState) => {
+    // Já trocou de sala: seria o estado da sala antiga salvo na chave da nova.
+    if (mountedRoomRef.current !== room) return
     latestSignedRef.current = signed
     persistState(persistEnabled, persistName, signed, room, userId)
   }
@@ -521,6 +525,7 @@ export function useLiveComponent<
     if (!connected || mountedRef.current || mountingRef.current || rehydratingRef.current || mountFailed) return
 
     mountStartedRef.current = true
+    mountedRoomRef.current = room
     mountingRef.current = true
     setLoading(true)
     setFailure(null)
@@ -607,6 +612,7 @@ export function useLiveComponent<
       : getRehydratableState(persistEnabled, persistName)
     if (!persisted) return false
 
+    mountedRoomRef.current = room
     rehydratingRef.current = true
     setRehydrating(true)
     try {
@@ -904,6 +910,25 @@ export function useLiveComponent<
     }
   }, [connected, autoMount, mount, componentId, rehydrating, rehydrate, mountFailed])
 
+  // ===== Room Change =====
+  // A sala é definida no mount: mudou a prop `room`, sai o componente antigo e
+  // entra outro. Uma troca durante o mount é tratada quando ele termina.
+  useEffect(() => {
+    if (mountedRoomRef.current === room) return
+    // O estado assinado é da sala antiga; o da nova, se houver, está no navegador.
+    latestSignedRef.current = null
+    if (componentId) {
+      void unmount().then(() => {
+        // Com autoMount, o efeito acima remonta ao ver que não há componente.
+        if (!autoMount && hookAliveRef.current) setTimeout(() => void mountFnRef.current?.(), 0)
+      })
+    } else if (mountFailed) {
+      mountedRoomRef.current = room
+      setMountFailed(false)
+      setFailure(null)
+    }
+  }, [room, componentId, mountFailed, unmount, autoMount])
+
   // ===== Auto Re-mount on Auth Change =====
   const prevAuthRef = useRef(wsAuthenticated)
   useEffect(() => {
@@ -958,6 +983,7 @@ export function useLiveComponent<
   // ===== Room Manager =====
   const roomManager = useMemo(() => {
     if (roomManagerRef.current) {
+      roomManagerRef.current.setDefaultRoom(room)
       roomManagerRef.current.setComponentId(componentId)
       return roomManagerRef.current
     }

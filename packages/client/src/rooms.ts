@@ -801,6 +801,11 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     return joined
   }
 
+  /** Troca a sala padrão (a prop `room` mudou). Vale para os próximos `createProxy()`. */
+  setDefaultRoom(roomId: string | undefined): void {
+    this.defaultRoom = roomId || null
+  }
+
   /** Update componentId (when component mounts) */
   setComponentId(id: string | null): void {
     if (id === this.componentId) return
