@@ -380,6 +380,11 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
     name: 'fluxstack-live-strip',
     enforce: 'pre',
 
+    // Os stubs são gravados durante as requisições. Vigiados, contariam como edição e o
+    // Vite recarregaria os módulos do SSR no meio delas. Quem muda um stub é a edição do
+    // componente no servidor, tratada em handleHotUpdate.
+    config: () => ({ server: { watch: { ignored: [`**/${stubDirName}/**`] } } }),
+
     configResolved(config) {
       projectRoot = config.configFile ? dirname(config.configFile) : resolve(config.root, '../..')
       // stubDir ANCORADO no config.root do client (estável). No build RSC há
