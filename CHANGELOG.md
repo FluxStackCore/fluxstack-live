@@ -74,6 +74,8 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **client**: several `registerComponent` / `registerBinaryHandler` calls for the same id all receive messages (a singleton used twice on a page). The last one used to replace the others, and removing one silenced all.
 - **client**: `LiveComponentHandle` / `useLive` came back dead after a reconnection (`mounted` stayed `true` and every call failed with `COMPONENT_REHYDRATION_REQUIRED`). It now resumes from the last signed state, or mounts from scratch if the server refuses it, also with `autoMount: false` if it had been mounted. While disconnected `mounted` is `false`, `componentId` is `null` and `call()` fails with `NOT_MOUNTED`. After an explicit `unmount()` it stays unmounted. Its binary decoder follows the new id.
 - **client / react / vue**: a singleton resumed after a reconnection takes the current shared state from the response, also when used twice on the page.
+- **elysia**: `allowedOrigins` refused every WebSocket, the allowed origins included (code 4003), because the origin was never read from the upgrade request.
+- **elysia**: `maxPayloadLength` had no effect. Bun has a single limit per server, so it now applies to every `.ws()` route of the app; a limit already set in `new Elysia({ websocket })` is kept unless the option is given. Frames above it close the connection. With the default (4MB), raising `maxMessageSize` also requires raising `maxPayloadLength`.
 - Tests: Redis test files no longer share a database (parallel `flushdb` wiped each other); cluster tests wait on conditions instead of fixed sleeps; perf benchmarks get 30s timeouts.
 
 ## [0.9.0] - 2026-04-16

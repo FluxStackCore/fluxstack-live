@@ -49,15 +49,10 @@ type LiveRawWs = BunServerWsLike & {
   __liveData?: LiveWSData
 }
 
-/** Headers no estilo Fetch (`Headers`) — só `get` é usado. */
-interface HeadersLike {
-  get?(name: string): string | null
-}
-
-/** Formato do contexto da rota que o Elysia grava em `raw.data`. */
+/** Contexto da rota que o Elysia grava em `raw.data`. `headers` é um objeto comum, não um `Headers`. */
 interface ElysiaWsRouteData {
-  headers?: HeadersLike
-  server?: { upgrade?: { headers?: HeadersLike } }
+  request?: { headers?: { get?(name: string): string | null } }
+  headers?: Record<string, string | undefined>
 }
 
 /** Subconjunto do `Context` do Elysia usado nas rotas HTTP de monitoramento. */
@@ -79,7 +74,11 @@ function getRawWs(elysiaWs: ElysiaWsLike): LiveRawWs {
 export interface ElysiaTransportOptions {
   /**
    * Tamanho máximo de um frame WebSocket (bytes). O Bun corta antes de chegar
-   * ao LiveServer. Default: 4MB (igual ao `maxMessageSize` do core).
+   * ao LiveServer. Default: o de `new Elysia({ websocket })` ou 4MB (igual ao
+   * `maxMessageSize` do core; se aumentar um, aumente o outro).
+   *
+   * O Bun só tem um limite por servidor: vale para todas as rotas `.ws()` do app.
+   * Passe ao adapter o mesmo app que chama `listen()`.
    */
   maxPayloadLength?: number
 }
@@ -109,8 +108,13 @@ export class ElysiaTransport implements LiveTransport {
   }
 
   registerWebSocket(config: WebSocketConfig): void {
+    // Na rota o limite é ignorado: o Elysia só repassa ao Bun o que está na config do app.
+    const websocket = this.app.config.websocket
+    this.app.config.websocket = {
+      ...websocket,
+      maxPayloadLength: this.options.maxPayloadLength ?? websocket?.maxPayloadLength ?? 4 * 1024 * 1024,
+    }
     this.app.ws(config.path, {
-      maxPayloadLength: this.options.maxPayloadLength ?? 4 * 1024 * 1024,
       open(elysiaWs: ElysiaWsLike) {
         // Wrap Elysia WS into GenericWebSocket
         const ws = wrapElysiaWs(elysiaWs)
@@ -118,8 +122,7 @@ export class ElysiaTransport implements LiveTransport {
         // Pre-set on ws.data so handleOpen() can read it before overwriting.
         try {
           const routeData = getRawWs(elysiaWs).data as ElysiaWsRouteData | undefined
-          const origin =
-            routeData?.headers?.get?.('origin') || routeData?.server?.upgrade?.headers?.get?.('origin') || undefined
+          const origin = routeData?.request?.headers?.get?.('origin') || routeData?.headers?.origin
           if (origin) {
             // Pré-preenchimento parcial: handleOpen() lê `origin` e depois
             // sobrescreve ws.data com o LiveWSData completo.
