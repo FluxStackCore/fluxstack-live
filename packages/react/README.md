@@ -32,10 +32,10 @@ function App() {
 
 ```tsx
 import { Live } from '@fluxstack/live-react'
-import type { Counter } from '../server/components/Counter'
+import { Counter } from '@server/live/Counter'
 
 function CounterDemo() {
-  const counter = Live.use<Counter>('Counter')
+  const counter = Live.use(Counter)
 
   return (
     <div>
@@ -47,6 +47,20 @@ function CounterDemo() {
   )
 }
 ```
+
+> Import the component **class** (not `import type`). Add `liveStripPlugin()` from `@fluxstack/live/build` to your Vite config so the server code stays out of the browser bundle. It acts on `@server/live/*` imports made from files inside a `client/` folder.
+
+### Typed actions
+
+Only the methods listed in `publicActions` show up on the proxy, already typed as the client sees them: always `async`, with a single payload, whether or not the server method is `async`.
+
+| Server method | On the client |
+|---|---|
+| `increment() { this.state.count++ }` | `() => Promise<void>` |
+| `total(p: { from: number }): number` | `(payload: { from: number }) => Promise<number>` |
+| `remove(p: { id: string }, caller: ActionCaller)` | `(payload: { id: string }) => Promise<void>` |
+
+Keep `as const` on `publicActions`: without it TypeScript forgets the names and every method of your class is suggested (the server still rejects the ones not listed).
 
 ## API
 
@@ -66,16 +80,14 @@ Wraps your app and manages the WebSocket connection:
 </LiveComponentsProvider>
 ```
 
-### `Live.use<T>(name, options?)`
+### `Live.use(ComponentClass, options?)`
 
 Mount a Live Component and get a reactive proxy:
 
 ```tsx
-const component = Live.use<MyComponent>('MyComponent', {
+const component = Live.use(MyComponent, {
   room: 'optional-room',
-  singleton: true,
   initialState: { count: 0 },
-  auth: { token: '...', provider: 'jwt' },
 })
 
 // Reactive state (triggers re-render on change)
@@ -89,7 +101,7 @@ component.$status      // detailed lifecycle phase
 component.$loading
 component.$error
 
-// Call server actions (type-safe from generic)
+// Call server actions (typed from the class)
 await component.increment()
 await component.sendMessage({ text: 'Hello' })
 ```
@@ -132,17 +144,15 @@ If you call an action before `$ready`, the error message distinguishes the
 two failure modes (`WebSocket is not connected` vs `component '<name>' is
 not mounted yet`) so you can tell which signal to wait on.
 
-### `useLiveComponent(name, options?)`
+### `useLiveComponent(name, initialState, options?)`
 
-Hook equivalent of `Live.use()`:
+Same proxy, by component name, for when the class is not available on the client (actions are not typed):
 
 ```tsx
-const { $state, $ready, call } = useLiveComponent('Counter', {
-  defaultState: { count: 0 },
-})
+const counter = useLiveComponent('Counter', { count: 0 })
 
-if (!$ready) return <Spinner />     // gate actions on $ready, not $connected
-await call('increment')
+if (!counter.$ready) return <Spinner />     // gate actions on $ready, not $connected
+await counter.$call('increment')
 ```
 
 ### `$field(name, options?)`
@@ -150,7 +160,7 @@ await call('increment')
 Form field binding with automatic sync:
 
 ```tsx
-const form = Live.use<MyForm>('MyForm')
+const form = Live.use(MyForm)
 
 // Sync on blur
 <input {...form.$field('name', { syncOn: 'blur' })} />

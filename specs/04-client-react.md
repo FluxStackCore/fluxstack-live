@@ -52,7 +52,7 @@ real; nested `null` = delete; `undefined` skip; guarda circular.
 Retorna um Proxy que intercepta acesso:
 
 ```tsx
-const counter = Live.use<Counter>('Counter', { initialState, room })
+const counter = Live.use(Counter, { initialState, room })
 counter.$state.count     // valor atual (ou otimista pendente)
 counter.increment()      // action → sendMessageAndWait
 counter.$fire('act', p)  // fire-and-forget (sem pendingRequest)
@@ -67,8 +67,8 @@ counter.$auth.session
 > Chamar action entre WS-aberto e mount-concluído lança erro. `:777-865`.
 
 > **Actions recebem UM único payload (issue #49).** `counter.spawn(a, b)` encaminha só
-> `a` — o resto é descartado (vira `undefined` no server). TS não pega (a assinatura do
-> método na classe é a do dev). **Use um objeto:** `spawn({ agent, cwd })`, lido como 1º
+> `a` — o resto é descartado (vira `undefined` no server). O tipo do cliente
+> (`ClientAction`) só aceita um payload, então `counter.spawn(a, b)` não compila. **Use um objeto:** `spawn({ agent, cwd })`, lido como 1º
 > parâmetro no server. Em **dev**, chamar com >1 arg posicional emite `console.warn`
 > (`useLiveComponent.ts`). **Teste:** `action-positional-args.test.ts`.
 

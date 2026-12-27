@@ -18,18 +18,36 @@ export type ActionParameters<T, K extends keyof T> = T[K] extends (...args: infe
 
 export type ActionReturnType<T, K extends keyof T> = T[K] extends (...args: never[]) => infer R ? R : never
 
+/** Parâmetros que o cliente envia: no máximo UM payload (o servidor preenche o resto). */
+type ClientActionArgs<P extends unknown[]> =
+  P extends [] ? []
+  : number extends P['length'] ? [payload?: P[number]]
+  : P extends [infer A, ...unknown[]] ? [payload: A]
+  : P extends [(infer A)?, ...unknown[]] ? [payload?: A]
+  : []
+
 /**
- * Extract all public action methods from a LiveComponent class
- * Excludes constructor, destroy, lifecycle methods, and inherited methods
+ * Uma action vista pelo cliente: sempre assíncrona (passa pela rede), com um só
+ * payload. O 2º parâmetro do método (`ActionCaller`) não aparece.
+ */
+export type ClientAction<F> = F extends (...args: infer P) => infer R
+  // Já tem a forma do cliente: mantém o tipo original (preserva actions genéricas).
+  ? [P['length'], R] extends [0 | 1, Promise<unknown>]
+    ? F
+    : (...args: ClientActionArgs<P>) => Promise<Awaited<R>>
+  : never
+
+/** Métodos próprios do componente (sem os herdados do `LiveComponent`). */
+export type OwnMethodNames<T> = {
+  [K in keyof T]: K extends keyof AnyLiveComponent ? never : T[K] extends AnyFunction ? K : never
+}[keyof T]
+
+/**
+ * Extract the component's own methods (candidates to `publicActions`).
+ * Methods inherited from LiveComponent are left out.
  */
 export type ExtractActions<T extends AnyLiveComponent> = {
-  [K in keyof T as K extends string
-    ? T[K] extends (payload: never) => Promise<unknown>
-      ? K extends 'executeAction' | 'destroy' | 'getSerializableState' | 'setState'
-        ? never
-        : K
-      : never
-    : never]: T[K]
+  [K in keyof T as K extends OwnMethodNames<T> & string ? K : never]: T[K]
 }
 
 /**
@@ -37,17 +55,17 @@ export type ExtractActions<T extends AnyLiveComponent> = {
  */
 export type ActionNames<T extends AnyLiveComponent> = keyof ExtractActions<T>
 
+/** Argumentos que o cliente envia para uma action (`[]` ou `[payload]`). */
+type ActionArgs<T extends AnyLiveComponent, K extends ActionNames<T>> =
+  ExtractActions<T>[K] extends (...args: infer P) => unknown ? ClientActionArgs<P> : never
+
 /**
- * Get the payload type for a specific action
+ * Get the payload type for a specific action (`undefined` when it takes none)
  */
 export type ActionPayload<
   T extends AnyLiveComponent,
   K extends ActionNames<T>
-> = ExtractActions<T>[K] extends (payload: infer P) => unknown
-  ? P
-  : ExtractActions<T>[K] extends () => unknown
-    ? undefined
-    : never
+> = ActionArgs<T, K> extends [] ? undefined : ActionArgs<T, K>[0]
 
 /**
  * Get the return type for a specific action (unwrapped from Promise)
@@ -55,11 +73,7 @@ export type ActionPayload<
 export type ActionReturn<
   T extends AnyLiveComponent,
   K extends ActionNames<T>
-> = ExtractActions<T>[K] extends (...args: never[]) => Promise<infer R>
-  ? R
-  : ExtractActions<T>[K] extends (...args: never[]) => infer R
-    ? R
-    : never
+> = ExtractActions<T>[K] extends (...args: never[]) => infer R ? Awaited<R> : never
 
 /**
  * Get the state type from a LiveComponent class
@@ -77,9 +91,7 @@ export type InferPrivateState<T extends AnyLiveComponent> = T extends { readonly
  */
 export type TypedCall<T extends AnyLiveComponent> = <K extends ActionNames<T>>(
   action: K,
-  ...args: ActionPayload<T, K> extends undefined
-    ? []
-    : [payload: ActionPayload<T, K>]
+  ...args: ActionArgs<T, K>
 ) => Promise<void>
 
 /**
@@ -87,9 +99,9 @@ export type TypedCall<T extends AnyLiveComponent> = <K extends ActionNames<T>>(
  */
 export type TypedCallAndWait<T extends AnyLiveComponent> = <K extends ActionNames<T>>(
   action: K,
-  ...args: ActionPayload<T, K> extends undefined
+  ...args: ActionArgs<T, K> extends []
     ? [payload?: undefined, timeout?: number]
-    : [payload: ActionPayload<T, K>, timeout?: number]
+    : [...ActionArgs<T, K>, timeout?: number]
 ) => Promise<ActionReturn<T, K>>
 
 /**

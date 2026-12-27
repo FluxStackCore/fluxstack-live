@@ -69,26 +69,28 @@ export class Counter extends LiveComponent<{ count: number }> {
 
 ```tsx
 import { Live } from '@fluxstack/live-react'
-import type { Counter } from '../server/components/Counter'
+import { Counter } from '@server/live/Counter'
 
 function App() {
-  const { state, call } = Live.use<Counter>('Counter')
+  const counter = Live.use(Counter)
 
   return (
     <div>
-      <p>Count: {state.count}</p>
-      <button onClick={() => call('increment')}>+</button>
-      <button onClick={() => call('decrement')}>-</button>
+      <p>Count: {counter.count}</p>
+      <button onClick={() => counter.increment()}>+</button>
+      <button onClick={() => counter.decrement()}>-</button>
     </div>
   )
 }
 ```
 
+> Import the component **class** (not `import type`): `Live.use()` reads its name, initial state and actions from it. Add `liveStripPlugin()` from `@fluxstack/live/build` to your Vite config so the server code stays out of the browser bundle. It acts on `@server/live/*` imports made from files inside a `client/` folder.
+
 ## Features
 
 - **Auto-discovery**: Point `componentsPath` to a directory — `start()` discovers components and generates `auto-generated-components.ts` automatically
 - **Singletons**: `static singleton = true` — one instance shared by all clients
-- **Typed Rooms**: `LiveRoom<TState, TEvents>` with end-to-end type inference and binary msgpack codec
+- **Typed Rooms**: `LiveRoom<TState, TMeta, TEvents>` with end-to-end type inference and binary msgpack codec
 - **Auth**: Per-component and per-action authorization (`static auth`, `static actionAuth`)
 - **State signing**: HMAC-SHA256 state signing for tamper detection + rehydration on reconnect
 - **Rate limiting**: Per-action rate limits (`static actionRateLimit`)
@@ -102,21 +104,25 @@ Define rooms as classes with typed state, events, and metadata. The binary codec
 ### Room Definition
 
 ```typescript
-import { LiveRoom } from '@fluxstack/live'
+import { LiveRoom, type RoomJoinContext } from '@fluxstack/live'
+
+export interface Message { from: string; text: string; timestamp: number }
 
 export class ChatRoom extends LiveRoom<
-  { messages: Message[]; userCount: number },           // TState
-  { 'message:new': Message; 'user:joined': { name: string } },  // TEvents
-  { topic: string }                                      // TMeta (optional)
+  { messages: Message[]; userCount: number },                   // TState (synced)
+  { topic: string },                                            // TMeta (server-only)
+  { 'message:new': Message; 'user:joined': { name: string } }   // TEvents
 > {
-  static prefix = 'chat'  // rooms created as "chat:{id}"
+  static roomName = 'chat'  // rooms are created as "chat:{id}"
+  static defaultState = { messages: [] as Message[], userCount: 0 }
+  static defaultMeta = { topic: 'general' }
 
-  onJoin(componentId: string, context?: { userId?: string }) {
+  onJoin(ctx: RoomJoinContext) {
     this.setState({ userCount: this.state.userCount + 1 })
-    this.emit('user:joined', { name: context?.userId ?? 'Anonymous' })
+    this.emit('user:joined', { name: ctx.userId ?? 'Anonymous' })
   }
 
-  onLeave(componentId: string) {
+  onLeave() {
     this.setState({ userCount: this.state.userCount - 1 })
   }
 
@@ -132,15 +138,14 @@ export class ChatRoom extends LiveRoom<
 
 ```typescript
 import { LiveComponent } from '@fluxstack/live'
-import { ChatRoom } from './rooms/ChatRoom'
+import { ChatRoom, type Message } from './rooms/ChatRoom'
 
 export class LiveChat extends LiveComponent<{ messages: Message[] }> {
   static componentName = 'LiveChat'
-  static defaultState = { messages: [] }
+  static defaultState = { messages: [] as Message[] }
   static publicActions = ['send'] as const
 
-  constructor(initialState: any, ws: any, options: any) {
-    super(initialState, ws, options)
+  protected onMount() {
     const room = this.$room(ChatRoom, 'general')  // fully typed
     room.join()
     room.on('message:new', (msg) => {              // msg is typed as Message
@@ -150,7 +155,7 @@ export class LiveChat extends LiveComponent<{ messages: Message[] }> {
 
   send(payload: { text: string }) {
     const room = this.$room(ChatRoom, 'general')
-    room.emit('message:new', { from: 'user', text: payload.text })
+    room.emit('message:new', { from: 'user', text: payload.text, timestamp: Date.now() })
   }
 }
 ```
@@ -159,21 +164,23 @@ export class LiveChat extends LiveComponent<{ messages: Message[] }> {
 
 ```tsx
 import { Live } from '@fluxstack/live-react'
-import type { LiveChat } from '../server/components/LiveChat'
-import type { ChatRoom } from '../server/rooms/ChatRoom'
+import { useEffect } from 'react'
+import { LiveChat } from '@server/live/LiveChat'
+import type { ChatRoom } from '@server/live/rooms/ChatRoom'
 
 function Chat() {
-  const { state, call, $room } = Live.use<LiveChat>('LiveChat')
+  const chat = Live.use(LiveChat)
+  const { $room } = chat
 
   // Listen to binary room events (typed!)
-  $room<ChatRoom>('chat:general').on('message:new', (msg) => {
+  useEffect(() => $room<ChatRoom>('chat:general').on('message:new', (msg) => {
     console.log(msg.from, msg.text)  // fully typed
-  })
+  }), [$room])
 
   return (
     <div>
-      {state.messages.map(m => <p key={m.timestamp}>{m.text}</p>)}
-      <button onClick={() => call('send', { text: 'Hello!' })}>Send</button>
+      {chat.messages.map(m => <p key={m.timestamp}>{m.text}</p>)}
+      <button onClick={() => chat.send({ text: 'Hello!' })}>Send</button>
     </div>
   )
 }
@@ -198,7 +205,7 @@ Override the default msgpack codec per room:
 
 ```typescript
 export class MyRoom extends LiveRoom<...> {
-  static prefix = 'my'
+  static roomName = 'my'
   static $options = { codec: 'json' }        // JSON over binary frames
   // or: static $options = { codec: myCustomCodec }  // { encode, decode }
 }

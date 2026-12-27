@@ -7,7 +7,7 @@
 //   const form = Live.use(LiveForm)
 //   const form = Live.use(LiveForm, { initialState: { name: 'John' } })
 
-import type { ServerRoomProxy } from '@fluxstack/live'
+import type { ClientAction, OwnMethodNames, ServerRoomProxy } from '@fluxstack/live'
 import { useLiveComponent } from '../hooks/useLiveComponent'
 import type { UseLiveComponentOptions, LiveProxyWithBroadcasts } from '../hooks/useLiveComponent'
 
@@ -24,20 +24,24 @@ type ExtractState<T> = T extends Ctor<{ state: infer S }>
   ? S extends object ? S : Record<string, unknown>
   : ExtractDefaultState<T>
 
-type ExtractPublicActionNames<T> = T extends { publicActions: readonly (infer A)[] }
-  ? A extends string ? A : never
-  : never
+/**
+ * Nomes em `publicActions`. Sem `as const` a lista vira `string[]` e os nomes se
+ * perdem: valem então os métodos próprios da classe (o servidor continua barrando
+ * o que não estiver na lista).
+ */
+type PublicActionNames<Names extends string, Instance> =
+  string extends Names ? OwnMethodNames<Instance> : Names
 
 type ExtractActions<T> = T extends Ctor<infer Instance>
-  ? T extends { publicActions: readonly string[] }
+  ? T extends { publicActions: readonly (infer Names extends string)[] }
     ? {
-        [K in keyof Instance as K extends ExtractPublicActionNames<T>
-          ? Instance[K] extends (...args: never[]) => Promise<unknown> ? K : never
+        [K in keyof Instance as K extends PublicActionNames<Names, Instance>
+          ? Instance[K] extends (...args: never[]) => unknown ? K : never
           : never
-        ]: Instance[K]
+        ]: ClientAction<Instance[K]>
       }
-    : Record<string, never>
-  : Record<string, never>
+    : {}
+  : {}
 
 /** Extract TRoom from LiveComponent<TState, TPrivate, TRoom> via the $room getter */
 type ExtractRoomState<T> = T extends Ctor<{ $room: { state: infer S } }>

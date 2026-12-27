@@ -169,6 +169,8 @@ export { generateId } from './utils/generateId'
 
 // ===== Type Utilities =====
 export type {
+  ClientAction,
+  OwnMethodNames,
   ExtractActions,
   ActionNames,
   ActionPayload,

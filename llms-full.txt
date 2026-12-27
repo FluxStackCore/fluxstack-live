@@ -1530,10 +1530,10 @@ counter.$onBroadcast(handler)                 // Listen for broadcasts
 **Example with type inference:**
 ```tsx
 import { Live } from '@fluxstack/live-react'
-import type { Counter } from '@server/live/Counter'
+import { Counter } from '@server/live/Counter'
 
 function CounterView() {
-  const counter = Live.use<typeof Counter>(Counter)
+  const counter = Live.use(Counter)
 
   return (
     <div>
@@ -1946,7 +1946,7 @@ export class GameEntity extends LiveComponent<GameState> {
 
 ```tsx
 import { LiveComponentsProvider, Live } from '@fluxstack/live-react'
-import type { ChatRoom } from '@server/live/ChatRoom'
+import { ChatRoom } from '@server/live/ChatRoom'
 
 function App() {
   return (
@@ -1957,7 +1957,7 @@ function App() {
 }
 
 function Chat() {
-  const chat = Live.use<typeof ChatRoom>(ChatRoom, {
+  const chat = Live.use(ChatRoom, {
     room: 'general',
   })
 

@@ -69,7 +69,7 @@ app.listen(3000)
 
 ```tsx
 import { LiveComponentsProvider, Live } from '@fluxstack/live-react'
-import type { Counter } from '@server/live/Counter'
+import { Counter } from '@server/live/Counter'
 
 function App() {
   return (
@@ -80,13 +80,13 @@ function App() {
 }
 
 function CounterView() {
-  const counter = Live.use<typeof Counter>(Counter)
+  const counter = Live.use(Counter)
 
   return (
     <div>
       <p>Count: {counter.count}</p>
-      <button onClick={() => counter.$call('increment')}>+</button>
-      <button onClick={() => counter.$call('decrement')}>-</button>
+      <button onClick={() => counter.increment()}>+</button>
+      <button onClick={() => counter.decrement()}>-</button>
     </div>
   )
 }
