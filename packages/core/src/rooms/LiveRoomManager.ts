@@ -2,14 +2,15 @@
 //
 // Manages rooms for Live Components. Uses RoomEventBus for server-side pub/sub.
 
+import { AsyncLocalStorage } from 'async_hooks'
 import type { RoomEventBus } from './RoomEventBus'
 import type { GenericWebSocket } from '../transport/types'
 import { queuePreSerialized, sendBinaryImmediate } from '../transport/WsSendBatcher'
-import { liveLog, liveWarn } from '../debug/LiveLogger'
+import { liveLog } from '../debug/LiveLogger'
 import { MAX_ROOM_STATE_SIZE, ROOM_NAME_REGEX } from '../protocol/constants'
 import type { IRoomPubSubAdapter } from './adapters'
 import { computeDeepDiff, deepAssign } from '../utils/deepDiff'
-import type { AnyLiveRoom, LiveRoom } from './LiveRoom'
+import type { AnyLiveRoom, LiveRoom, LiveRoomOptions, RoomLeaveContext } from './LiveRoom'
 import type { LiveRoomManagerInterface, RoomJoinExtra, RoomJoinOptions, RoomJoinOutcome } from '../component/context'
 import type { RoomRegistry } from './RoomRegistry'
 import type { LiveAuthSession } from '../auth/types'
@@ -133,11 +134,59 @@ interface Room {
   codec: RoomCodec | null
   /** Destruição agendada enquanto a sala está vazia (cancelada quando alguém entra). */
   emptyTimer?: ReturnType<typeof setTimeout> | undefined
+  /** `onCreate` em andamento: ninguém passa pelo `onJoin` antes dele. */
+  ready?: Promise<void> | undefined
+  /** `onDestroy` em andamento: quem chega espera para não entrar numa sala que vai sumir. */
+  destroying?: Promise<void> | undefined
+  /** Motivo pelo qual a sala não abriu (`onCreate` falhou ou travou). */
+  failure?: string | undefined
+  /** Entradas em andamento: impedem apagar a sala e, com `holdsSlot`, contam em `maxMembers`. */
+  entering: Map<string, PendingEntry>
+  /** Já teve algum membro (senão, some assim que a última entrada é recusada). */
+  used?: boolean
+  /** O estado atual tem dados gravados pelo cliente. */
+  clientState?: boolean
+}
+
+interface PendingEntry {
+  holdsSlot: boolean
+  /** A pessoa saiu enquanto o `onJoin` ainda não tinha terminado. */
+  cancelled: boolean
+}
+
+/** Hook de sala em execução, para reconhecer chamadas que ele faz à própria sala. */
+interface HookFrame {
+  roomId: string
+  componentId: string | undefined
+  running: boolean
+  parent: HookFrame | undefined
+}
+
+/** Prazo para esperar um hook de sala. Depois dele a sala segue sem o hook, com aviso. */
+const HOOK_WAIT_MS = 30_000
+
+/** Erro em código de sala: sempre visível, porque para o cliente só chega "recusado". */
+function warnRoom(message: string): void {
+  console.warn(`[LiveRoom] ${message}`)
+}
+
+/** `false` se `work` não terminou no prazo. `work` nunca rejeita. */
+function waitForHook(work: Promise<unknown>): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), HOOK_WAIT_MS)
+    void work.then(() => {
+      clearTimeout(timer)
+      resolve(true)
+    })
+  })
 }
 
 export class LiveRoomManager implements LiveRoomManagerInterface {
   private rooms = new Map<string, Room>()
   private componentRooms = new Map<string, Set<string>>() // componentId -> roomIds
+  /** Última entrada/saída em andamento: componentId -> roomId -> fim dela. */
+  private pendingOps = new Map<string, Map<string, Promise<void>>>()
+  private hookStack = new AsyncLocalStorage<HookFrame>()
 
   /** Room registry for LiveRoom class lookup. Set by LiveServer. */
   public roomRegistry?: RoomRegistry
@@ -171,133 +220,209 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       throw new Error('Invalid room name. Must be 1-64 alphanumeric characters, hyphens, underscores, dots, or colons.')
     }
 
+    // Síncrono: componentes leem `room.state` logo depois de join() sem await.
+    const room = this.openRoom(componentId, roomId, initialState, options)
+    return this.inOrder(componentId, roomId, () =>
+      this.enterRoom(room, componentId, ws, initialState, options, joinContext),
+    )
+  }
+
+  /** Sala existente ou uma nova, já com o `onCreate` iniciado. */
+  private openRoom(componentId: string, roomId: string, initialState: unknown, options?: RoomJoinOptions): Room {
+    const existing = this.rooms.get(roomId)
+    if (existing) {
+      if (options?.serverOnlyState && !existing.serverOnlyState) this.protectState(existing, initialState)
+      return existing
+    }
+
     const now = Date.now()
+    let room: Room
 
-    // Create room if it doesn't exist
-    let room = this.rooms.get(roomId)
-    let isNewRoom = false
+    // Check if a LiveRoom class is registered for this room type
+    const roomClass = this.roomRegistry?.resolveFromId(roomId)
 
-    if (!room) {
-      isNewRoom = true
+    if (roomClass) {
+      const instance = new roomClass(roomId, this)
+      const opts = roomClass.$options ?? {}
 
-      // Check if a LiveRoom class is registered for this room type
-      const roomClass = this.roomRegistry?.resolveFromId(roomId)
-
-      if (roomClass) {
-        const instance = new roomClass(roomId, this)
-        const opts = roomClass.$options ?? {}
-
-        room = {
-          id: roomId,
-          // LiveRoom.state é um objeto plano (TState extends object)
-          state: instance.state as Record<string, unknown>,
-          members: new Map(),
-          createdAt: now,
-          lastActivity: now,
-          deepDiff: opts.deepDiff ?? true,
-          deepDiffDepth: opts.deepDiffDepth ?? 3,
-          serverOnlyState: true, // LiveRoom-backed rooms are always server-only
-          instance,
-          codec: resolveCodec(opts.codec),
-        }
-      } else {
-        // Legacy untyped room — no binary codec (JSON text mode)
-        room = {
-          id: roomId,
-          // initialState vem de ROOM_JOIN (payload do cliente) ou do servidor
-          state: isPlainRecord(initialState) ? initialState : {},
-          members: new Map(),
-          createdAt: now,
-          lastActivity: now,
-          deepDiff: options?.deepDiff ?? true,
-          deepDiffDepth: options?.deepDiffDepth ?? 3,
-          serverOnlyState: options?.serverOnlyState ?? false,
-          codec: null,
-        }
+      room = {
+        id: roomId,
+        // LiveRoom.state é um objeto plano (TState extends object)
+        state: instance.state as Record<string, unknown>,
+        members: new Map(),
+        createdAt: now,
+        lastActivity: now,
+        deepDiff: opts.deepDiff ?? true,
+        deepDiffDepth: opts.deepDiffDepth ?? 3,
+        serverOnlyState: true, // LiveRoom-backed rooms are always server-only
+        instance,
+        codec: resolveCodec(opts.codec),
+        entering: new Map(),
       }
-
-      this.rooms.set(roomId, room)
-      liveLog('rooms', componentId, `Room '${roomId}' created`)
-    }
-
-    // Check maxMembers limit for LiveRoom-backed rooms
-    if (room.instance) {
-      const ctor = room.instance.constructor as typeof LiveRoom & { $options?: { maxMembers?: number } }
-      const maxMembers = ctor.$options?.maxMembers
-      if (maxMembers && room.members.size >= maxMembers) {
-        return { rejected: true, reason: 'Room is full' }
+    } else {
+      // Legacy untyped room — no binary codec (JSON text mode)
+      room = {
+        id: roomId,
+        // initialState vem de ROOM_JOIN (payload do cliente) ou do servidor
+        state: isPlainRecord(initialState) ? initialState : {},
+        members: new Map(),
+        createdAt: now,
+        lastActivity: now,
+        deepDiff: options?.deepDiff ?? true,
+        deepDiffDepth: options?.deepDiffDepth ?? 3,
+        serverOnlyState: options?.serverOnlyState ?? false,
+        codec: null,
+        entering: new Map(),
+        // Só ROOM_JOIN entra sem `options`; `$room().join()` sempre as passa.
+        clientState: options === undefined && isPlainRecord(initialState),
       }
     }
 
-    // Call onCreate BEFORE the first onJoin so the first member sees
-    // any state the room seeds during creation. Fixes #5 H7: the old order
-    // ran onJoin first and contradicted LiveRoom.ts:148 which documents
-    // onCreate as "called once when the room is first created (first
-    // member joins)". We isolate throws/rejections so a broken onCreate
-    // cannot leak an exception out of joinRoom — the room is torn down
-    // and the join is rejected cleanly.
-    if (isNewRoom && room.instance) {
+    this.rooms.set(roomId, room)
+    liveLog('rooms', componentId, `Room '${roomId}' created`)
+
+    // onCreate runs BEFORE the first onJoin so the first member sees any state
+    // the room seeds during creation (#5 H7). A broken onCreate tears the room
+    // down and rejects the join instead of leaking an exception out of joinRoom.
+    const { instance } = room
+    if (instance) {
+      const fail = (err: unknown) => {
+        warnRoom(`Room '${roomId}' onCreate threw: ${errorMessage(err)}`)
+        room.failure ??= 'Room initialization failed'
+        this.dropRoom(room)
+      }
       try {
-        await room.instance.onCreate()
+        const created = this.runHook(roomId, undefined, () => instance.onCreate())
+        if (created instanceof Promise) {
+          room.ready = created.catch(fail).then(() => {
+            room.ready = undefined
+          })
+        }
       } catch (err) {
-        liveWarn('rooms', componentId, `Room '${roomId}' onCreate threw: ${errorMessage(err)}`)
-        this.rooms.delete(roomId)
-        return { rejected: true, reason: 'Room initialization failed' }
+        fail(err)
       }
     }
+    return room
+  }
 
-    // Call onJoin lifecycle hook for LiveRoom-backed rooms. Isolated so a
-    // broken onJoin cannot leak an exception out of joinRoom either — we
-    // treat throws as an implicit rejection (same path as result === false).
-    //
-    // The `membership` bag is created here, threaded into the hook, and
-    // attached to the RoomMember entry below — so onLeave gets it back even
-    // on abrupt disconnects when only `componentId` is known (#36).
+  /**
+   * Um componente exigiu estado só do servidor numa sala já aberta (o cliente
+   * pode ter dado ROOM_JOIN antes): protege daqui em diante e descarta o que
+   * veio do cliente.
+   */
+  private protectState(room: Room, initialState: unknown): void {
+    room.serverOnlyState = true
+    if (!room.clientState) return
+    room.clientState = false
+    const state = isPlainRecord(initialState) ? initialState : {}
+    const changes: Record<string, unknown> = { ...state }
+    for (const key of Object.keys(room.state)) if (!(key in state)) changes[key] = null
+    room.state = state
+    room.stateSize = undefined
+    this.pubsub?.publishStateChange(room.id, changes)?.catch(() => {})
+    this.broadcastToRoom(room.id, {
+      type: 'ROOM_STATE',
+      componentId: '',
+      roomId: room.id,
+      event: '$state:update',
+      data: { state: changes },
+      timestamp: Date.now(),
+    })
+  }
+
+  private async enterRoom<TState>(
+    room: Room,
+    componentId: string,
+    ws: GenericWebSocket,
+    initialState?: TState,
+    options?: RoomJoinOptions,
+    joinContext?: RoomJoinExtra,
+  ): Promise<RoomJoinOutcome<TState>> {
+    const roomId = room.id
+    // Um hook da própria sala não pode esperar por ela: esperaria por si mesmo.
+    const waits = !this.isInsideHook(roomId)
+
+    if (waits && room.destroying && !(await waitForHook(room.destroying))) {
+      warnRoom(`Room '${roomId}' onDestroy did not finish in ${HOOK_WAIT_MS}ms. Joining the existing room.`)
+    }
+    // A sala pode ter sido destruída enquanto esta entrada esperava a vez.
+    if (!room.failure && this.rooms.get(roomId) !== room) {
+      room = this.openRoom(componentId, roomId, initialState, options)
+    }
+
+    const current = room.members.get(componentId)
+    if (current) {
+      current.ws = ws
+      return { state: room.state as TState }
+    }
+
+    const entry: PendingEntry = { holdsSlot: false, cancelled: false }
+    const stale = room.entering.get(componentId)
+    if (stale) stale.cancelled = true
+    room.entering.set(componentId, entry)
+    const reject = (reason: string): RoomJoinOutcome<TState> => {
+      if (room.entering.get(componentId) === entry) room.entering.delete(componentId)
+      this.releaseIfEmpty(room)
+      return { rejected: true, reason }
+    }
+
+    if (waits && room.ready && !(await waitForHook(room.ready)) && !room.failure) {
+      warnRoom(`Room '${roomId}' onCreate did not finish in ${HOOK_WAIT_MS}ms. Rejecting pending joins.`)
+      room.failure = 'Room initialization timed out'
+      this.dropRoom(room)
+    }
+    if (room.failure) return reject(room.failure)
+
+    // Membership bag: threaded into onJoin and attached to the RoomMember, so
+    // onLeave gets it back even on abrupt disconnects (#36).
     const membership: Record<string, unknown> = {}
     // Resolve session: prefer explicit joinContext.session, fall back to
     // ws.data.authContext.session for callers that haven't been updated yet.
     const session: LiveAuthSession | undefined = joinContext?.session ?? ws?.data?.authContext?.session
-    const resolvedUserId = joinContext?.userId ?? session?.id
-    if (room.instance) {
-      let joinResult: void | false
-      try {
-        joinResult = await room.instance.onJoin({
-          componentId,
-          session,
-          userId: resolvedUserId,
-          payload: joinContext?.payload,
-          membership,
-        })
-      } catch (err) {
-        liveWarn('rooms', componentId, `Room '${roomId}' onJoin threw: ${errorMessage(err)}`)
-        if (isNewRoom) {
-          this.rooms.delete(roomId)
-        }
-        return { rejected: true, reason: 'Join rejected by room' }
-      }
+    const member: RoomMember = {
+      componentId,
+      ws,
+      joinedAt: Date.now(),
+      session,
+      userId: joinContext?.userId ?? session?.id,
+      membership,
+    }
 
-      // Handle rejection (sync or async)
-      if (joinResult === false) {
-        // If this was a new room and join was rejected, clean up
-        if (isNewRoom) {
-          this.rooms.delete(roomId)
-        }
-        return { rejected: true, reason: 'Join rejected by room' }
+    const { instance } = room
+    if (instance) {
+      const { maxMembers } = (instance.constructor as typeof LiveRoom & { $options?: LiveRoomOptions }).$options ?? {}
+      if (maxMembers) {
+        let taken = room.members.size
+        for (const other of room.entering.values()) if (other.holdsSlot) taken++
+        if (taken >= maxMembers) return reject('Room is full')
+      }
+      entry.holdsSlot = true
+
+      // A throw is an implicit rejection (same path as `return false`).
+      try {
+        const joining = this.runHook(roomId, componentId, () =>
+          instance.onJoin({ componentId, session, userId: member.userId, payload: joinContext?.payload, membership }),
+        )
+        const accepted = joining instanceof Promise ? await joining : joining
+        if (accepted === false) return reject('Join rejected by room')
+      } catch (err) {
+        warnRoom(`Room '${roomId}' onJoin threw: ${errorMessage(err)}`)
+        return reject('Join rejected by room')
+      }
+      if (entry.cancelled) {
+        // O onJoin já contou a pessoa: o onLeave desfaz.
+        await this.runOnLeave(room, member, 'leave')
+        return reject('Left the room before the join finished')
       }
     }
 
+    room.entering.delete(componentId)
     clearTimeout(room.emptyTimer)
     room.emptyTimer = undefined
 
-    // Add member (carry the onJoin-populated membership bag for onLeave).
-    room.members.set(componentId, {
-      componentId,
-      ws,
-      joinedAt: now,
-      session,
-      userId: resolvedUserId,
-      membership,
-    })
+    room.members.set(componentId, member)
+    room.used = true
+    const now = Date.now()
     room.lastActivity = now
 
     // Track component rooms
@@ -336,41 +461,116 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
   }
 
   /**
+   * Entradas e saídas do MESMO componente na MESMA sala rodam na ordem em que
+   * foram pedidas. Não é uma fila por sala: um `onJoin` lento de uma pessoa não
+   * atrasa as outras.
+   */
+  private inOrder<T>(componentId: string, roomId: string, run: () => Promise<T>): Promise<T> {
+    if (this.isInsideHook(roomId, componentId)) return run()
+
+    let ops = this.pendingOps.get(componentId)
+    if (!ops) {
+      ops = new Map()
+      this.pendingOps.set(componentId, ops)
+    }
+    const previous = ops.get(roomId)
+    const result = previous
+      ? waitForHook(previous).then((finished) => {
+          if (!finished) {
+            warnRoom(`Room '${roomId}': a hook for '${componentId}' did not finish in ${HOOK_WAIT_MS}ms. Moving on.`)
+          }
+          return run()
+        })
+      : run()
+
+    const done = result.then(
+      () => {},
+      () => {},
+    )
+    ops.set(roomId, done)
+    void done.then(() => {
+      if (ops.get(roomId) === done) ops.delete(roomId)
+      if (ops.size === 0 && this.pendingOps.get(componentId) === ops) this.pendingOps.delete(componentId)
+    })
+    return result
+  }
+
+  private runHook<T>(roomId: string, componentId: string | undefined, hook: () => T): T {
+    let parent = this.hookStack.getStore()
+    while (parent && !parent.running) parent = parent.parent
+    const frame: HookFrame = { roomId, componentId, running: true, parent }
+    const finish = () => {
+      frame.running = false
+    }
+    try {
+      const result = this.hookStack.run(frame, hook)
+      if (result instanceof Promise) result.then(finish, finish)
+      else finish()
+      return result
+    } catch (err) {
+      finish()
+      throw err
+    }
+  }
+
+  /** A chamada atual vem de um hook ainda em execução desta sala (e deste componente)? */
+  private isInsideHook(roomId: string, componentId?: string): boolean {
+    for (let frame = this.hookStack.getStore(); frame; frame = frame.parent) {
+      if (!frame.running || frame.roomId !== roomId) continue
+      if (componentId === undefined || frame.componentId === componentId) return true
+    }
+    return false
+  }
+
+  private dropRoom(room: Room): void {
+    clearTimeout(room.emptyTimer)
+    if (this.rooms.get(room.id) === room) this.rooms.delete(room.id)
+  }
+
+  /** Sem membros nem entradas em andamento: some já se nunca foi usada, ou após o prazo. */
+  private releaseIfEmpty(room: Room): void {
+    if (room.members.size > 0 || room.entering.size > 0 || this.rooms.get(room.id) !== room) return
+    if (!room.used) this.dropRoom(room)
+    else if (!room.emptyTimer && !room.destroying) this.scheduleEmptyRoomDestruction(room)
+  }
+
+  /**
    * Component leaves a room
    * @param leaveReason - Why the component is leaving. Default: 'leave'
    */
   async leaveRoom(
     componentId: string,
     roomId: string,
-    leaveReason: 'leave' | 'disconnect' | 'cleanup' = 'leave',
+    leaveReason: RoomLeaveContext['reason'] = 'leave',
   ): Promise<void> {
+    await this.inOrder(componentId, roomId, () => this.exitRoom(componentId, roomId, leaveReason))
+  }
+
+  private async exitRoom(componentId: string, roomId: string, reason: RoomLeaveContext['reason']): Promise<void> {
     const room = this.rooms.get(roomId)
     if (!room) return
+
+    // Com a ordem garantida por inOrder, só há entrada pendente aqui se o onJoin
+    // passou do prazo: se um dia terminar, não vira membro.
+    const entry = room.entering.get(componentId)
+    if (entry && !this.isInsideHook(roomId, componentId)) {
+      entry.cancelled = true
+      room.entering.delete(componentId)
+      this.releaseIfEmpty(room)
+    }
 
     // Sai cedo se não for membro (nunca entrou, ou outro caminho já o removeu) e
     // remove ANTES do hook: fechar a aba passa por cleanupComponent e pelo
     // destroy(), e onLeave não pode rodar duas vezes para a mesma pessoa.
-    const memberEntry = room.members.get(componentId)
-    if (!memberEntry) return
+    const member = room.members.get(componentId)
+    if (!member) return
     room.members.delete(componentId)
-    this.componentRooms.get(componentId)?.delete(roomId)
+    const compRooms = this.componentRooms.get(componentId)
+    compRooms?.delete(roomId)
+    if (compRooms?.size === 0) this.componentRooms.delete(componentId)
+    this.releaseConnectionRoom(room, member.ws)
 
-    // Call onLeave lifecycle hook for LiveRoom-backed rooms (await async cleanup).
-    // Fixes #5 H6: isolate throws so a broken hook cannot prevent
-    // the downstream broadcasts below.
-    if (room.instance) {
-      try {
-        await room.instance.onLeave({
-          componentId,
-          session: memberEntry.session,
-          userId: memberEntry.userId,
-          reason: leaveReason,
-          membership: memberEntry.membership,
-        })
-      } catch (err) {
-        liveWarn('rooms', componentId, `Room '${roomId}' onLeave threw: ${errorMessage(err)}. Continuing with cleanup.`)
-      }
-    }
+    await this.runOnLeave(room, member, reason)
 
     const now = Date.now()
     room.lastActivity = now
@@ -394,121 +594,77 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     // Propagate to other instances (fire-and-forget)
     this.pubsub?.publishMembership(roomId, 'leave', componentId)?.catch(() => {})
 
-    // Cleanup empty room after delay
-    if (memberCount === 0) {
-      this.scheduleEmptyRoomDestruction(roomId)
+    this.releaseIfEmpty(room)
+  }
+
+  /** Isolated so a broken hook cannot prevent the cleanup that follows (#5 H6). */
+  private async runOnLeave(room: Room, member: RoomMember, reason: RoomLeaveContext['reason']): Promise<void> {
+    const { instance } = room
+    if (!instance) return
+    const { componentId, session, userId, membership } = member
+    try {
+      const leaving = this.runHook(room.id, componentId, () =>
+        instance.onLeave({ componentId, session, userId, reason, membership }),
+      )
+      if (leaving instanceof Promise) await leaving
+    } catch (err) {
+      warnRoom(`Room '${room.id}' onLeave threw: ${errorMessage(err)}. Continuing with cleanup.`)
     }
+  }
+
+  /** Salas de ROOM_JOIN contam no limite da conexão: libera quando nenhum componente dela segue dentro. */
+  private releaseConnectionRoom(room: Room, ws: GenericWebSocket): void {
+    if (!ws.data?.rooms?.has(room.id)) return
+    for (const member of room.members.values()) if (member.ws === ws) return
+    ws.data.rooms.delete(room.id)
   }
 
   /**
    * Schedule destruction of a now-empty room after a 5-minute grace period.
    * When the timer fires, the room is only destroyed if it is still empty
-   * AND onDestroy did not cancel (returning `false` or `Promise<false>`).
-   *
-   * Fixes #5 H5: previously the code called `currentRoom.instance.onDestroy()`
-   * without awaiting and compared the returned Promise to `false` — which is
-   * always `false` for a Promise, so `async onDestroy() { return false }`
-   * (documented in LiveRoom.ts:155 as a supported cancel signal) was silently
-   * ignored and the room was always destroyed.
+   * AND onDestroy did not cancel (returning `false` or `Promise<false>`, #5 H5).
    */
-  private scheduleEmptyRoomDestruction(roomId: string): void {
-    const room = this.rooms.get(roomId)
-    if (!room) return
-    clearTimeout(room.emptyTimer)
+  private scheduleEmptyRoomDestruction(room: Room): void {
     room.emptyTimer = setTimeout(
-      async () => {
-        const currentRoom = this.rooms.get(roomId)
-        if (currentRoom !== room || currentRoom.members.size !== 0) return
-
-        // Call onDestroy for LiveRoom-backed rooms. Await the result so
-        // Promise<false> is properly honoured, and isolate throws so a
-        // broken onDestroy cannot leave the room in a half-destroyed state.
-        if (currentRoom.instance) {
-          try {
-            const result = await currentRoom.instance.onDestroy()
-            if (result === false) return // Room wants to stay alive
-          } catch (err) {
-            liveWarn('rooms', null, `Room '${roomId}' onDestroy threw: ${errorMessage(err)}. Destroying anyway.`)
-          }
-        }
-
-        this.rooms.delete(roomId)
-        liveLog('rooms', null, `Room '${roomId}' destroyed (empty)`)
+      () => {
+        room.emptyTimer = undefined
+        if (this.rooms.get(room.id) !== room || room.members.size > 0 || room.entering.size > 0) return
+        this.destroyRoom(room)
       },
       5 * 60 * 1000,
     )
   }
 
+  private destroyRoom(room: Room): void {
+    const finish = (keep: unknown) => {
+      room.destroying = undefined
+      if (keep === false || room.members.size > 0 || room.entering.size > 0) return
+      this.dropRoom(room)
+      liveLog('rooms', null, `Room '${room.id}' destroyed (empty)`)
+    }
+    const fail = (err: unknown) => {
+      warnRoom(`Room '${room.id}' onDestroy threw: ${errorMessage(err)}. Destroying anyway.`)
+    }
+    try {
+      const destroying = this.runHook(room.id, undefined, () => room.instance?.onDestroy())
+      if (destroying instanceof Promise) room.destroying = destroying.catch(fail).then(finish)
+      else finish(destroying)
+    } catch (err) {
+      fail(err)
+      finish(undefined)
+    }
+  }
+
   /**
-   * Component disconnects - leave all rooms.
-   * Batches removals: calls onLeave hooks, removes member from all rooms,
-   * then sends leave notifications in bulk.
+   * Component disconnects - leave all rooms, including the ones it is still
+   * joining (otherwise it would become a member after the connection is gone).
    */
   async cleanupComponent(componentId: string): Promise<void> {
-    const roomIds = this.componentRooms.get(componentId)
-    if (!roomIds || roomIds.size === 0) return
-
-    // Solta o rastreio já: uma entrada feita durante um onLeave assíncrono cria o seu.
-    this.componentRooms.delete(componentId)
-
-    const now = Date.now()
-    const notifications: { roomId: string; count: number }[] = []
-
-    // Phase 1: Call onLeave hooks + remove member from all rooms (no broadcasts yet)
-    for (const roomId of roomIds) {
-      const room = this.rooms.get(roomId)
-      const memberEntry = room?.members.get(componentId)
-      if (!room || !memberEntry) continue
-      room.members.delete(componentId)
-
-      // Call onLeave lifecycle hook for LiveRoom-backed rooms (await async cleanup).
-      // Fixes #5 H6: a single broken onLeave must not interrupt the loop —
-      // otherwise the component would remain a member of every subsequent
-      // room, leaking memory and missing leave notifications.
-      if (room.instance) {
-        try {
-          await room.instance.onLeave({
-            componentId,
-            session: memberEntry.session,
-            userId: memberEntry.userId,
-            reason: 'disconnect',
-            membership: memberEntry.membership,
-          })
-        } catch (err) {
-          liveWarn(
-            'rooms',
-            componentId,
-            `Room '${roomId}' onLeave threw during cleanup: ${errorMessage(err)}. Continuing with remaining rooms.`,
-          )
-        }
-      }
-
-      room.lastActivity = now
-      const memberCount = room.members.size
-
-      // Collect notification data
-      if (memberCount > 0) {
-        notifications.push({ roomId, count: memberCount })
-      } else {
-        // Schedule empty room cleanup (awaits onDestroy properly — see #5 H5)
-        this.scheduleEmptyRoomDestruction(roomId)
-      }
-    }
-
-    // Phase 2: Send leave notifications in batch
-    for (const { roomId, count } of notifications) {
-      this.broadcastToRoom(roomId, {
-        type: 'ROOM_SYSTEM',
-        componentId,
-        roomId,
-        event: '$sub:leave',
-        data: {
-          subscriberId: componentId,
-          count,
-        },
-        timestamp: now,
-      })
-    }
+    const roomIds = new Set([
+      ...(this.componentRooms.get(componentId) ?? []),
+      ...(this.pendingOps.get(componentId)?.keys() ?? []),
+    ])
+    await Promise.all([...roomIds].map((roomId) => this.leaveRoom(componentId, roomId, 'disconnect')))
   }
 
   /**
@@ -539,11 +695,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         })
         if (res instanceof Promise) {
           res.catch((err: unknown) => {
-            liveWarn('rooms', null, `Room '${roomId}' onEvent('${event}') async rejection: ${errorMessage(err)}`)
+            warnRoom(`Room '${roomId}' onEvent('${event}') async rejection: ${errorMessage(err)}`)
           })
         }
       } catch (err) {
-        liveWarn('rooms', null, `Room '${roomId}' onEvent('${event}') threw: ${errorMessage(err)}`)
+        warnRoom(`Room '${roomId}' onEvent('${event}') threw: ${errorMessage(err)}`)
       }
     }
 
@@ -643,6 +799,8 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    */
   setRoomStateFromClient(roomId: string, updates: unknown, excludeComponentId?: string): void {
     const safe = this.filterClientRoomStateKeys(updates)
+    const room = this.rooms.get(roomId)
+    if (room) room.clientState = true
     this.setRoomState(roomId, safe, excludeComponentId)
   }
 
@@ -800,6 +958,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    */
   isServerOnlyState(roomId: string): boolean {
     return this.rooms.get(roomId)?.serverOnlyState ?? false
+  }
+
+  /** Sala com classe LiveRoom registrada: só se entra pelo servidor, com `$room(Classe, id).join()`. */
+  isTypedRoom(roomId: string): boolean {
+    return this.roomRegistry?.resolveFromId(roomId) !== undefined
   }
 
   /**

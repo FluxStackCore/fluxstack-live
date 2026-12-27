@@ -51,6 +51,8 @@ export interface LiveRoomManagerInterface {
   getComponentRooms(componentId: string): string[]
   getMemberCount?(roomId: string): number
   getRoomInstance?(roomId: string): AnyLiveRoom | undefined
+  /** O id pertence a uma classe LiveRoom registrada. */
+  isTypedRoom?(roomId: string): boolean
   getStats(): unknown
 }
 
