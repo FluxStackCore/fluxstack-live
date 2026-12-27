@@ -50,6 +50,9 @@ describe.each([[true], [false]])('allowedOrigins (aot: %p)', (aot) => {
 })
 
 describe('maxPayloadLength', () => {
+  /** Conexão cortada por tamanho: 1006 no Bun 1.4.0, 1009 (mensagem grande demais) nos mais novos. */
+  const CUT = [1006, 1009]
+
   async function sendOf(url: string, bytes: number) {
     const client = connect(`${url}/api/live/ws`)
     expect(await client.next()).toBe('CONNECTION_ESTABLISHED')
@@ -61,7 +64,7 @@ describe('maxPayloadLength', () => {
 
   it('por padrão o Bun corta acima de 4MB, antes de chegar ao LiveServer', async () => {
     const url = await start(new Elysia())
-    expect(await sendOf(url, 5 * MB)).toBe(1006)
+    expect(CUT).toContain((await sendOf(url, 5 * MB)) as number)
     expect(await sendOf(url, 3 * MB)).toBe('PONG')
   })
 
@@ -72,7 +75,7 @@ describe('maxPayloadLength', () => {
 
   it('sem a opção, respeita o limite que o app já definiu', async () => {
     const url = await start(new Elysia({ websocket: { maxPayloadLength: 1000 } }))
-    expect(await sendOf(url, 2000)).toBe(1006)
+    expect(CUT).toContain((await sendOf(url, 2000)) as number)
     expect(await sendOf(url, 500)).toBe('PONG')
   })
 })
