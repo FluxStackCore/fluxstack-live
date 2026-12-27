@@ -1,40 +1,65 @@
 # @fluxstack/plugin-kit
 
-Shared plugin system for FluxStack. Single source of truth for plugin types
-and (starting in v0.3.0) the plugin manager runtime. Consumed by the FluxStack
-app itself and by external plugin packages.
+Plugin system for FluxStack: the types used to write a plugin and the runtime that loads and runs
+it. Used by the FluxStack app and by external plugin packages. No runtime dependencies.
 
-## Status
+## Writing a plugin
 
-**v0.1.0** — scaffolding only. No types or runtime exported yet.
+```ts
+import type { Plugin } from '@fluxstack/plugin-kit'
 
-See the [extraction plan](../../../.ai-notes/plans/2026-04-11-plugin-kit-extraction.md)
-for the roadmap.
+export const myPlugin: Plugin = {
+  name: 'my-plugin',
+  dependencies: ['database'], // set up first, stopped last
+  setup: async (ctx) => {
+    ctx.logger.info('Plugin ready')
+  },
+  onRequest: async (ctx) => {
+    // ctx.path, ctx.method, ctx.headers, await ctx.readBody?.()
+  },
+}
+```
+
+In a FluxStack app, register it with `framework.use(myPlugin)`.
+
+## Running plugins
+
+```ts
+import { PluginManager } from '@fluxstack/plugin-kit'
+
+const manager = new PluginManager({ config, settings: { allowedPlugins: [] }, logger, clientHooks })
+await manager.registerPlugin(myPlugin)
+await manager.initialize() // runs every setup, in dependency order
+await manager.executeHook('onRequest', requestContext)
+await manager.shutdown() // onServerStop, in reverse order
+```
+
+- One plugin failing does not stop the others, except those that depend on it: they are not set up.
+- Each hook has a timeout (30 s by default) and optional retries.
+- `initialize()` does not read the file system. Plugins are registered explicitly.
+
+## npm plugins and the whitelist
+
+A package installed from npm runs with full access to the process, so it must be listed by name:
+
+- `PluginRegistry` / `PluginManager`: `settings.allowedPlugins`. Plugins named `@scope/...` or
+  `fluxstack-plugin-*` are refused at registration when they are not listed.
+- `PluginDiscovery`: the `allowedPlugins` option. Unlisted packages in `node_modules` are refused
+  without being imported.
+
+`enforceNpmWhitelist: false` turns this off in both.
 
 ## Relationship to `@fluxstack/sdk`
 
-`@fluxstack/sdk@1.0.0` is the **predecessor** of this package. It was a static
-copy of plugin types + a duplicate of `@fluxstack/config`. Plugin-kit replaces
-it with a single canonical source consumed from both sides (app and plugins).
-
-`@fluxstack/sdk` will be deprecated on npm once plugin-kit reaches v1.0.0.
+`@fluxstack/sdk@1.0.0` is the predecessor of this package. Use plugin-kit instead.
 
 ## Building
 
 ```bash
-# From the monorepo root:
-bun run build:plugin-kit
-
-# Or from this directory:
-bun run build       # → dist/ (ESM + CJS + .d.ts)
-bun run typecheck
+bun run build:plugin-kit                    # from the monorepo root → dist/ (ESM, CJS and types)
+bunx vitest run --project plugin-kit        # tests, also from the root
+cd packages/plugin-kit && bun run typecheck
 ```
 
-## Release strategy
-
-Plugin-kit is **not** in the `PACKAGES` array of `scripts/publish.sh` yet.
-While it's iterating (phases 2-3 of the extraction plan), publish it manually
-with `cd packages/plugin-kit && npm publish`. This avoids forcing cross-bumps
-with `@fluxstack/live` during unstable phases. Once it stabilizes at v1.0.0,
-add it to `publish.sh` so future releases ship alongside the rest of the
-monorepo.
+This package has its own version and is not in `scripts/publish.sh`. Publish it with
+`cd packages/plugin-kit && npm publish`, which builds first.
