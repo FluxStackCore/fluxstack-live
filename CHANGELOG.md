@@ -65,6 +65,7 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **vue / plugin-kit / cli**: 15 bugs found by new tests (see `.ai-notes/bugs/2026-09-26-testes-vue-pluginkit-cli.md`), incl. the CLI inspector never recognising mounts.
 - **react**: provider default `maxReconnectAttempts` was 5, contradicting the documented infinite reconnection. Now defaults to infinite.
 - **core**: lifecycle-hook and cluster-persistence errors in `ComponentRegistry` are logged instead of silently swallowed.
+- **core**: a key removed below `deepDiffDepth` (default 3) never disappeared, on the server or on clients. The delta now marks it, for component and room state.
 - Tests: Redis test files no longer share a database (parallel `flushdb` wiped each other); cluster tests wait on conditions instead of fixed sleeps; perf benchmarks get 30s timeouts.
 
 ## [0.9.0] - 2026-04-16
