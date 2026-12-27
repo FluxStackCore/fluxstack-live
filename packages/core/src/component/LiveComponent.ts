@@ -190,7 +190,7 @@ export abstract class LiveComponent<
   protected roomType: string = 'default'
 
   // Singleton emit override
-  public [EMIT_OVERRIDE_KEY]: ((type: string, payload: unknown) => void) | null = null
+  public [EMIT_OVERRIDE_KEY]: ((type: string, payload: unknown, onlyTo?: string) => void) | null = null
 
   /** @internal Gancho pós-delta instalado pelo registry (renovação do signedState). */
   public [STATE_DELTA_HOOK_KEY]: (() => void) | null = null
@@ -382,7 +382,12 @@ export abstract class LiveComponent<
       component: this,
       componentClass: this.constructor as typeof LiveComponent,
       componentId: this.id,
-      emitFn: (type, p) => this.emit(type, p),
+      emitFn: (type, p) => {
+        // Num singleton, `emit` fala com todos; o erro da action é só de quem chamou.
+        const toAll = this[EMIT_OVERRIDE_KEY]
+        if (toAll && caller?.connectionId) toAll(type, p, caller.connectionId)
+        else this.emit(type, p)
+      },
       caller,
     })
   }

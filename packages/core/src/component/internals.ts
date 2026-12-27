@@ -19,7 +19,7 @@ export interface LiveComponentInternals {
   onRehydrate(previousState: unknown): void
   onClientJoin(connectionId: string, connectionCount: number): void
   onClientLeave(connectionId: string, connectionCount: number): void
-  [EMIT_OVERRIDE_KEY]: ((type: string, payload: unknown) => void) | null
+  [EMIT_OVERRIDE_KEY]: ((type: string, payload: unknown, onlyTo?: string) => void) | null
   /** Chamado após cada STATE_DELTA (JSON ou binário) — renovação do signedState. */
   [STATE_DELTA_HOOK_KEY]: (() => void) | null
 }

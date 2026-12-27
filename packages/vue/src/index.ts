@@ -513,6 +513,10 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     log('Rehydrating...', { version: signedState.version })
 
     try {
+      // O servidor só devolve o estado de um usuário logado a uma conexão que já fez login.
+      await connection.whenAuthSettled()
+      if (disposed || !connection.state.connected || connectionEpoch() !== startedOn) return 'stale'
+
       const response = await connection.sendMessageAndWait(
         clientMessages.rehydrate(lastComponentId ?? instanceId, {
           component: componentName,
@@ -531,6 +535,8 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
       }
 
       clearFailure()
+      // Singleton: o estado vem na resposta; os demais recebem STATE_REHYDRATED no registro.
+      if (result.initialState) Object.assign(state, result.initialState)
       bindComponent(result.newComponentId)
       log('Rehydrated', { componentId: result.newComponentId })
       onRehydrate?.()
@@ -542,7 +548,8 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
         return 'stale'
       }
       log('Rehydrate refused, falling back to mount', err instanceof Error ? err.message : err)
-      forgetSigned()
+      // Sem permissão agora não quer dizer estado inválido: vale depois de um novo login.
+      if (!isLiveError(err, 'AUTH_DENIED')) forgetSigned()
       return 'refused'
     } finally {
       isRehydrating.value = false

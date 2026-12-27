@@ -45,6 +45,11 @@ export interface LiveComponentsContextValue {
   /** Disconnect the WebSocket */
   disconnect: () => void
   authenticate: (credentials: LiveAuthOptions) => Promise<boolean>
+  /**
+   * @internal Espera o login automático da conexão atual (com prazo). `false` se ela caiu
+   * ou foi trocada durante a espera.
+   */
+  whenAuthSettled?: () => Promise<boolean>
   getWebSocket: () => WebSocket | null
 }
 
@@ -265,6 +270,14 @@ export function LiveComponentsProvider({
     return conn.authenticate(credentials)
   }, [])
 
+  const whenAuthSettled = useCallback(async () => {
+    const conn = getConn()
+    if (!conn) return false
+    const transport = conn.getTransport()
+    await conn.whenAuthSettled()
+    return conn.state.connected && conn.getTransport() === transport
+  }, [])
+
   const getWebSocket = useCallback(() => {
     const conn = getConn()
     return conn?.getWebSocket() ?? null
@@ -289,6 +302,7 @@ export function LiveComponentsProvider({
     disconnect,
     reconnect,
     authenticate,
+    whenAuthSettled,
     getWebSocket,
   }
 

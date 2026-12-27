@@ -6,30 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
-## [Unreleased]
-
-### Security
-
-- **core, elysia, express, fastify**: the `httpPrefix` routes (`/stats`, `/components`, `/rooms/:roomId/messages`, `/rooms/:roomId/emit`) answer 403 unless the new `authorizeHttp(request)` option accepts the request. Before, anyone could list room and component ids and publish into any room, password-protected ones included. **Breaking** if you call them: pass `authorizeHttp`.
-
-### Changed
-
-- **elysia**: the HTTP, SSE and long-polling routes carry summary, description and tag to Swagger.
-- **tooling**: Biome lints and formats the monorepo (`bun run lint`, `bun run format`). `lint` no longer runs `tsc`; use `check:strict`.
-- **react**: `initialState` may change until the component mounts (e.g. a browser-only value available right after hydration): the screen follows it, and it names the saved state. Before, the first render's value was used for both.
-- **vue**: `provideLiveConnection` connects in `onMounted`. During SSR it opened (and leaked) one connection per render.
-
-### Fixed
-
-- **react**: values typed through `$field`, `$set` or assignment before the component mounted were lost, and the text disappeared from the field. They are now kept and sent on mount.
-- **react**: a pending field sync was cancelled when the component connected or mounted right after typing.
-
-## [0.11.0] - 2026-09-26
+## [0.11.0]
 
 Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack/live*` packages aligned at 0.11.0 (some were still at 0.9.0 and depended on `^0.9.0`, which does not accept 0.10.x).
 
 ### Security
 
+- **core, elysia, express, fastify**: the `httpPrefix` routes (`/stats`, `/components`, `/rooms/:roomId/messages`, `/rooms/:roomId/emit`) answer 403 unless the new `authorizeHttp(request)` option accepts the request. Before, anyone could list room and component ids and publish into any room, password-protected ones included. **Breaking** if you call them: pass `authorizeHttp`.
+- **core**: the `room` sent on mount goes through the auth provider's `authorizeRoom`, like `ROOM_JOIN`; a refusal answers `AUTH_DENIED`. It no longer enters rooms backed by a `LiveRoom` class: join those from the server.
+- **core**: new `LiveRoom.$options.clientEvents` lists the events a member's browser may emit. Without it any member can still emit any event, including the ones your server emits.
+- **core**: `setValue` called by the client follows `updatableFields`, like `PROPERTY_UPDATE`. Before, listing it in `publicActions` opened every field.
 - **core**: `CALL_ACTION`, `PROPERTY_UPDATE` and every room message now require the target component to belong to the calling connection. Before, any client that learned a `componentId` (they leak through room broadcasts) could run actions, write state or emit/leave rooms as another user.
 - **core**: `static actionAuth` is evaluated against the **caller's** connection auth, not the component's `$auth`. In singletons the latter belongs to whoever mounted first, so every later client inherited those permissions. Cluster-forwarded actions now carry the caller session (`ClusterActionRequest.callerSession`).
 - **core**: client-supplied `userId` is ignored on mount/rehydrate; `component.userId` and `ws.data.userId` come only from authentication.
@@ -41,6 +27,8 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **core**: mount props can no longer shadow component members. A client could send `{ $auth: ... }` to forge `this.$auth`, or disable `onAction`. The `this.field` shortcut now exists only for keys of `defaultState`.
 - **core**: signed state is bound to the logged-in user. Rehydrating it as another user, or logged out, is refused and the component mounts from scratch.
 - **client / react / vue**: saved state is keyed by component, room, user and initial state (`persistenceKey`), not only by component name. `<Item id=1>` and `<Item id=2>` used to restore each other's state. New `persistKey` option for when the initial state changes on every load.
+- **core**: props sent on mount are ignored for singletons; the first visitor used to define the state everyone sees. The state starts from `defaultState` (or from the state saved by the server).
+- **core**: `COMPONENT_UNMOUNT` only unmounts components of the calling connection. Before, knowing an id was enough to destroy another user's component.
 - **core**: msgpack decoder rejects nesting deeper than 64, container counts larger than the remaining buffer, and drops `__proto__`/`constructor`/`prototype` keys.
 
 ### Added
@@ -58,8 +46,24 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 
 - **core/client/react/vue**: signed state is renewed (throttled, `stateSignature.renewInterval`, default 1000 ms) via `STATE_SIGNATURE`, so rehydration resumes the latest state instead of the mount state. Vue now rehydrates too (`persistState`, `onRehydrate`).
 
+### Changed
+
+- **elysia**: the HTTP, SSE and long-polling routes carry summary, description and tag to Swagger.
+- **tooling**: Biome lints and formats the monorepo (`bun run lint`, `bun run format`). `lint` no longer runs `tsc`; use `check:strict`.
+- **react**: `initialState` may change until the component mounts (e.g. a browser-only value available right after hydration): the screen follows it, and it names the saved state. Before, the first render's value was used for both.
+- **vue**: `provideLiveConnection` connects in `onMounted`. During SSR it opened (and leaked) one connection per render.
+
 ### Fixed
 
+- **rooms**: simultaneous joins and leaves no longer leave ghost members, exceed `maxMembers` or run hooks twice; whoever arrives during `onDestroy` waits and gets a new room; a hook stuck for 30 s is abandoned with a warning.
+- **rooms**: `$rooms` and `$room.joined` follow the server. The client is told about joins and leaves made by server code (`ROOM_JOINED`, `ROOM_LEFT`) and returns to its rooms after a reconnection. Listeners stop after leaving and are not duplicated on return.
+- **rooms**: an event of one room could reach another with a similar id (`chat:1` and `chat`), and `clearRoom('chat')` cleared `chat:vip`.
+- **core**: a component unmounted while a join is being authorized does not become a member.
+- **react**: changing the `room` prop moves to the new room; closing a screen while it mounts no longer leaves the component on the server; a connection lost or a timeout during mount no longer leaves the component stuck after reconnecting.
+- **core**: `sendBinaryDelta` on a singleton reached only the first connection. It now behaves like `setState` there.
+- **client**: a login made with `authenticate()` is repeated after a reconnection.
+- **react**: values typed through `$field`, `$set` or assignment before the component mounted were lost, and the text disappeared from the field. They are now kept and sent on mount.
+- **react**: a pending field sync was cancelled when the component connected or mounted right after typing.
 - **core**: Node bridge (Express/Fastify) now honours `res.write()` backpressure, and HTTP transport bodies are read with a size cap before buffering — an endless chunked POST could grow memory without bound.
 - **core**: assigning a whole object through the state proxy (`this.state.tags = {...}`) now emits a deep diff; removed keys used to survive on clients.
 - **core**: leaving a room twice, or leaving without being a member, no longer runs `onLeave` (wrong online counts); joining cancels the pending destruction of an empty room.
@@ -70,6 +74,18 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **vue / plugin-kit / cli**: 15 bugs found by new tests (see `.ai-notes/bugs/2026-09-26-testes-vue-pluginkit-cli.md`), incl. the CLI inspector never recognising mounts.
 - **react**: provider default `maxReconnectAttempts` was 5, contradicting the documented infinite reconnection. Now defaults to infinite.
 - **core**: lifecycle-hook and cluster-persistence errors in `ComponentRegistry` are logged instead of silently swallowed.
+- **core**: a key removed below `deepDiffDepth` (default 3) never disappeared, on the server or on clients. The delta now marks it, for component and room state.
+- **core**: singletons — using one twice on the same connection counts both uses, so unmounting one keeps the other, and `onClientJoin`/`onClientLeave` run once per connection; `onClientLeave` also runs when the connection drops; the `ERROR` event of a failed action goes only to its caller; a connection leaving no longer takes the singleton out of its rooms.
+- **core / client**: a connection that died without a close event stayed "connected" forever. The server now answers `PING` with `PONG`, and the client reconnects after 3 heartbeats in a row with nothing received (or that could not be sent). Servers that never sent a `PONG` on the connection (0.10) are not held to it, and 0.10 clients ignore the `PONG`. The first `PING` goes out as soon as the connection opens.
+- **client**: `disconnect()` and `reconnect()` reject in-flight requests with `CONNECTION_LOST` instead of leaving them to time out.
+- **client**: several `registerComponent` / `registerBinaryHandler` calls for the same id all receive messages (a singleton used twice on a page). The last one used to replace the others, and removing one silenced all.
+- **client**: `LiveComponentHandle` / `useLive` came back dead after a reconnection (`mounted` stayed `true` and every call failed with `COMPONENT_REHYDRATION_REQUIRED`). It now resumes from the last signed state, or mounts from scratch if the server refuses it, also with `autoMount: false` if it had been mounted. While disconnected `mounted` is `false`, `componentId` is `null` and `call()` fails with `NOT_MOUNTED`. After an explicit `unmount()` it stays unmounted. Its binary decoder follows the new id.
+- **client / react / vue**: a singleton resumed after a reconnection takes the current shared state from the response, also when used twice on the page.
+- **elysia**: `allowedOrigins` refused every WebSocket, the allowed origins included (code 4003), because the origin was never read from the upgrade request.
+- **elysia**: `maxPayloadLength` had no effect. Bun has a single limit per server, so it now applies to every `.ws()` route of the app; a limit already set in `new Elysia({ websocket })` is kept unless the option is given. Frames above it close the connection. With the default (4MB), raising `maxMessageSize` also requires raising `maxPayloadLength`.
+- **core / client**: `adaptiveChunking: true` failed as soon as a chunk grew past the declared size (`Chunk too large`). The client now declares `maxChunkSize` in `FILE_UPLOAD_START` (up to 1MB) and the server accepts chunks up to it. Adaptive uploads from 0.10 clients do not declare it and are still refused.
+- **client / react / vue**: a logged-in user lost the component state on reconnection, because it was resumed before the login of the new connection was answered. Resuming now waits for that answer, for at most 5 seconds; if the login is refused or never answers, the component mounts from scratch. A resume refused with `AUTH_DENIED`, or interrupted by another drop, no longer discards the saved state, and in React it is resumed after a new login.
+- **client / react**: the second use of a singleton on a page missed the changes that arrived between its mount response and its `registerComponent`, because the first use was already registered for the same id. They are now kept for it.
 - Tests: Redis test files no longer share a database (parallel `flushdb` wiped each other); cluster tests wait on conditions instead of fixed sleeps; perf benchmarks get 30s timeouts.
 
 ## [0.9.0] - 2026-04-16

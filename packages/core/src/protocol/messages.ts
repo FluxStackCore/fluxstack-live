@@ -190,6 +190,8 @@ export interface WebSocketResponse {
     | 'FILE_UPLOAD_ERROR'
     | 'FILE_UPLOAD_START_RESPONSE'
     | 'COMPONENT_PONG'
+    // Resposta ao heartbeat `PING` do cliente
+    | 'PONG'
     // Auth system response
     | 'AUTH_RESPONSE'
     // Room system responses
@@ -384,6 +386,8 @@ export interface FileUploadStartMessage {
   fileType: string
   fileSize: number
   chunkSize?: number | undefined
+  /** Maior pedaço que o cliente pode enviar, se o tamanho variar (upload adaptativo). Default: `chunkSize`. */
+  maxChunkSize?: number | undefined
   requestId?: string | undefined
 }
 
@@ -455,6 +459,8 @@ export interface ActiveUpload {
   ownerConnectionId?: string | undefined
   /** tamanho de chunk acordado no start (validado pelo server) */
   chunkSize?: number | undefined
+  /** maior pedaço aceito; igual a `chunkSize` se o cliente não declarou outro */
+  maxChunkSize?: number | undefined
 }
 
 // ===== Component Definition =====

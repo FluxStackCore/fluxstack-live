@@ -110,9 +110,8 @@ export type OutgoingClientMessage =
   | HeartbeatMessage
 
 /**
- * Heartbeat do `LiveConnection`. O servidor não tem handler para `PING` e
- * responde `MESSAGE_RESPONSE 'Unknown message type'` (sem componentId, então
- * a resposta é ignorada). Serve só para detectar falha de envio.
+ * Heartbeat do `LiveConnection`. O servidor responde `PONG` (desde 0.11); os
+ * anteriores não, então o silêncio só vale como queda depois do primeiro `PONG`.
  */
 export interface HeartbeatMessage {
   type: 'PING'
@@ -219,11 +218,16 @@ export function readMountResult(response: WebSocketResponse | undefined): MountR
   }
 }
 
-/** `result.newComponentId` de `COMPONENT_REHYDRATED`. */
-export function readRehydrateResult(response: WebSocketResponse | undefined): { newComponentId: string } | null {
+/** `result` de `COMPONENT_REHYDRATED`. `initialState` só vem em singletons (os demais recebem `STATE_REHYDRATED`). */
+export function readRehydrateResult(
+  response: WebSocketResponse | undefined,
+): { newComponentId: string; initialState?: Record<string, unknown> | undefined } | null {
   const result = response?.result
   if (!isRecord(result) || typeof result.newComponentId !== 'string' || !result.newComponentId) return null
-  return { newComponentId: result.newComponentId }
+  return {
+    newComponentId: result.newComponentId,
+    initialState: isRecord(result.initialState) ? result.initialState : undefined,
+  }
 }
 
 /** `payload` de `STATE_UPDATE`: `{ state, signedState? }`. */

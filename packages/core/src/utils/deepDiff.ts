@@ -30,7 +30,8 @@ export function isPlainObject(v: unknown): v is Record<string, unknown> {
  *
  * Safe against circular references (tracked via `seen` Set).
  *
- * @param maxDepth - Maximum recursion depth (default: 3). Beyond this, falls back to reference equality.
+ * @param maxDepth - Maximum recursion depth. Beyond this, falls back to reference equality:
+ *   the whole subtree goes in the delta, plus `null` for the keys it no longer has.
  */
 export function computeDeepDiff(
   prev: Record<string, unknown>,
@@ -39,11 +40,11 @@ export function computeDeepDiff(
   maxDepth: number = 100,
   seen?: Set<object>,
 ): Record<string, unknown> | null {
-  if (depth > maxDepth) return prev === next ? null : next
+  if (depth > maxDepth) return prev === next ? null : markRemovals(prev, next)
 
   // Circular reference guard
   if (!seen) seen = new Set()
-  if (seen.has(next)) return prev === next ? null : next
+  if (seen.has(next)) return prev === next ? null : markRemovals(prev, next)
   seen.add(next)
 
   let result: Record<string, unknown> | null = null
@@ -87,6 +88,36 @@ export function computeDeepDiff(
     }
   }
 
+  return result
+}
+
+/**
+ * `next` inteiro, com `null` nas chaves que só `prev` tem: quem recebe faz merge,
+ * então sem a marca elas sobreviveriam. Copia só os níveis que perderam chaves.
+ */
+function markRemovals(
+  prev: Record<string, unknown>,
+  next: Record<string, unknown>,
+  path: Set<object> = new Set(),
+): Record<string, unknown> {
+  if (prev === next || path.has(next)) return next
+  path.add(next)
+  let result = next
+  const set = (key: string, value: unknown) => {
+    if (result === next) result = { ...next }
+    result[key] = value
+  }
+  for (const key of Object.keys(prev)) {
+    const oldVal = prev[key]
+    const newVal = next[key]
+    if (!(key in next)) {
+      set(key, null)
+    } else if (isPlainObject(oldVal) && isPlainObject(newVal)) {
+      const marked = markRemovals(oldVal, newVal, path)
+      if (marked !== newVal) set(key, marked)
+    }
+  }
+  path.delete(next)
   return result
 }
 

@@ -175,6 +175,9 @@ export function createBinaryChunkMessage(header: BinaryChunkHeader, chunkData: U
 
 // ===== Chunked Uploader =====
 
+/** Maior pedaço que o servidor aceita (`MAX_UPLOAD_CHUNK_SIZE` no core). */
+const MAX_CHUNK_SIZE = 1024 * 1024
+
 export interface ChunkedUploadOptions {
   chunkSize?: number
   maxFileSize?: number
@@ -236,10 +239,14 @@ export class ChunkedUploader {
       this.adaptiveSizer = new AdaptiveChunkSizer({
         initialChunkSize: this.options.chunkSize,
         minChunkSize: this.options.chunkSize,
-        maxChunkSize: 1024 * 1024,
         ...options.adaptiveConfig,
+        maxChunkSize: this.maxAdaptiveChunk,
       })
     }
+  }
+
+  private get maxAdaptiveChunk(): number {
+    return Math.min(this.options.adaptiveConfig?.maxChunkSize ?? MAX_CHUNK_SIZE, MAX_CHUNK_SIZE)
   }
 
   get state(): ChunkedUploadState {
@@ -295,7 +302,9 @@ export class ChunkedUploader {
         filename: file.name,
         fileType: file.type,
         fileSize: file.size,
-        chunkSize,
+        // O servidor conta os pedaços pelo menor tamanho e recusa os acima do maior.
+        chunkSize: initialChunkSize,
+        ...(this.adaptiveSizer ? { maxChunkSize: Math.max(initialChunkSize, this.maxAdaptiveChunk) } : {}),
         requestId: `start-${uploadId}`,
       }
 

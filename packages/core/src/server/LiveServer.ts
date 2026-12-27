@@ -523,9 +523,12 @@ export class LiveServer {
 
     // Validação de forma: cada tipo de mensagem precisa ter os campos que o
     // handler lê. Mensagem malformada → ERROR 'Invalid message' (nunca exceção).
-    // Heartbeat do cliente: só mantém a conexão ativa, não exige resposta.
-    // (Antes caía em "Unknown message type" a cada 30s.)
-    if (parsed.type === 'PING') return
+    // Heartbeat do cliente: sem a resposta ele não distingue conexão ociosa de conexão morta.
+    if (parsed.type === 'PING') {
+      const requestId = typeof parsed.requestId === 'string' ? parsed.requestId : undefined
+      sendImmediate(ws, JSON.stringify({ type: 'PONG', requestId }))
+      return
+    }
 
     const validation = parseClientMessage(parsed)
     if (!validation.ok) {
@@ -643,7 +646,9 @@ export class LiveServer {
               type: 'COMPONENT_REHYDRATED',
               componentId: message.componentId,
               success: result.success,
-              result: result.success ? { newComponentId: result.newComponentId } : undefined,
+              result: result.success
+                ? { newComponentId: result.newComponentId, initialState: result.initialState }
+                : undefined,
               error: result.error,
               code: result.code,
               requestId: message.requestId,
@@ -689,12 +694,18 @@ export class LiveServer {
     const componentCount = ws.data?.components?.size || 0
 
     // Clean up rooms for each componentId (NOT connectionId — rooms are keyed by componentId)
+    const shared: string[] = []
     if (ws.data?.components) {
       for (const componentId of ws.data.components.keys()) {
-        await this.roomManager.cleanupComponent(componentId as string)
+        if (this.registry.isSharedBeyond(componentId, ws)) shared.push(componentId)
+        else await this.roomManager.cleanupComponent(componentId as string)
       }
     }
     this.registry.cleanupConnection(ws)
+    // As outras conexões podem ter caído durante os awaits acima.
+    for (const componentId of shared) {
+      if (!this.registry.getComponent(componentId)) await this.roomManager.cleanupComponent(componentId)
+    }
     if (connectionId) {
       this.connectionManager.cleanupConnection(connectionId)
       this.rateLimiter.remove(connectionId)
