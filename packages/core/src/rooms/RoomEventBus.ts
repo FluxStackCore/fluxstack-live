@@ -14,14 +14,48 @@ interface RoomSubscription {
   componentId: string
 }
 
+/**
+ * Ids de sala têm `:` (`chat:vip`) e o evento vem do cliente: com `:` como
+ * separador, `chat` + `vip:msg` e `chat:vip` + `msg` dariam a mesma chave.
+ */
+const KEY_SEPARATOR = '\0'
+const roomPrefix = (roomType: string, roomId: string) => `${roomType}${KEY_SEPARATOR}${roomId}${KEY_SEPARATOR}`
+const eventKey = (roomType: string, roomId: string, event: string) => roomPrefix(roomType, roomId) + event
+
+/** O índice reverso aponta para a chave enquanto o componente tiver algum ouvinte nela. */
+function removeSubscription(
+  subscriptions: Map<string, Set<RoomSubscription>>,
+  componentIndex: Map<string, Set<string>>,
+  key: string,
+  subscription: RoomSubscription,
+): void {
+  const subs = subscriptions.get(key)
+  if (!subs?.delete(subscription)) return
+  if (subs.size === 0) subscriptions.delete(key)
+  const { componentId } = subscription
+  for (const sub of subs) if (sub.componentId === componentId) return
+  const keys = componentIndex.get(componentId)
+  keys?.delete(key)
+  if (keys?.size === 0) componentIndex.delete(componentId)
+}
+
+function collectStats(subscriptions: Map<string, Set<RoomSubscription>>) {
+  const rooms: Record<string, { events: Record<string, number> }> = {}
+  let total = 0
+  for (const subs of subscriptions.values()) {
+    const [first] = subs
+    if (!first) continue
+    const room = (rooms[`${first.roomType}:${first.roomId}`] ??= { events: {} })
+    room.events[first.event] = subs.size
+    total += subs.size
+  }
+  return { totalSubscriptions: total, rooms }
+}
+
 export function createTypedRoomEventBus<TRoomEvents extends object>() {
   const subscriptions = new Map<string, Set<RoomSubscription>>()
   /** Reverse index: componentId -> Set of subscription keys for O(1) unsubscribeAll */
   const componentIndex = new Map<string, Set<string>>()
-
-  const getKey = (roomType: string, roomId: string, event: string) => `${roomType}:${roomId}:${event}`
-
-  const getRoomKey = (roomType: string, roomId: string) => `${roomType}:${roomId}`
 
   return {
     on<K extends keyof TRoomEvents, E extends keyof TRoomEvents[K]>(
@@ -31,7 +65,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
       componentId: string,
       handler: EventHandler<TRoomEvents[K][E]>,
     ): () => void {
-      const key = getKey(roomType as string, roomId, event as string)
+      const key = eventKey(roomType as string, roomId, event as string)
 
       if (!subscriptions.has(key)) {
         subscriptions.set(key, new Set())
@@ -53,20 +87,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
       }
       componentIndex.get(componentId)!.add(key)
 
-      return () => {
-        subscriptions.get(key)?.delete(subscription)
-        if (subscriptions.get(key)?.size === 0) {
-          subscriptions.delete(key)
-        }
-        // Cleanup reverse index eagerly to prevent memory leak
-        const keys = componentIndex.get(componentId)
-        if (keys) {
-          keys.delete(key)
-          if (keys.size === 0) {
-            componentIndex.delete(componentId)
-          }
-        }
-      }
+      return () => removeSubscription(subscriptions, componentIndex, key, subscription)
     },
 
     emit<K extends keyof TRoomEvents, E extends keyof TRoomEvents[K]>(
@@ -76,7 +97,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
       data: TRoomEvents[K][E],
       excludeComponentId?: string,
     ): number {
-      const key = getKey(roomType as string, roomId, event as string)
+      const key = eventKey(roomType as string, roomId, event as string)
       const subs = subscriptions.get(key)
 
       if (!subs || subs.size === 0) return 0
@@ -123,7 +144,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
     },
 
     clearRoom<K extends keyof TRoomEvents>(roomType: K, roomId: string): number {
-      const prefix = getRoomKey(roomType as string, roomId)
+      const prefix = roomPrefix(roomType as string, roomId)
       let removed = 0
 
       for (const key of subscriptions.keys()) {
@@ -144,23 +165,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
     },
 
     getStats(): { totalSubscriptions: number; rooms: Record<string, { events: Record<string, number> }> } {
-      const rooms: Record<string, { events: Record<string, number> }> = {}
-      let total = 0
-
-      for (const [key, subs] of subscriptions) {
-        const parts = key.split(':')
-        const roomKey = `${parts[0]}:${parts[1]}`
-        const event = parts[2] ?? ''
-
-        if (!rooms[roomKey]) {
-          rooms[roomKey] = { events: {} }
-        }
-
-        rooms[roomKey]!.events[event] = subs.size
-        total += subs.size
-      }
-
-      return { totalSubscriptions: total, rooms }
+      return collectStats(subscriptions)
     },
   }
 }
@@ -170,10 +175,6 @@ export class RoomEventBus {
   /** Reverse index: componentId -> Set of subscription keys for O(1) unsubscribeAll */
   private componentIndex = new Map<string, Set<string>>()
 
-  private getKey(roomType: string, roomId: string, event: string): string {
-    return `${roomType}:${roomId}:${event}`
-  }
-
   /** `T` é o payload esperado do evento (o barramento é indexado por string). */
   on<T = unknown>(
     roomType: string,
@@ -182,7 +183,7 @@ export class RoomEventBus {
     componentId: string,
     handler: EventHandler<T>,
   ): () => void {
-    const key = this.getKey(roomType, roomId, event)
+    const key = eventKey(roomType, roomId, event)
 
     if (!this.subscriptions.has(key)) {
       this.subscriptions.set(key, new Set())
@@ -203,24 +204,11 @@ export class RoomEventBus {
     }
     this.componentIndex.get(componentId)!.add(key)
 
-    return () => {
-      this.subscriptions.get(key)?.delete(subscription)
-      if (this.subscriptions.get(key)?.size === 0) {
-        this.subscriptions.delete(key)
-      }
-      // Cleanup reverse index eagerly to prevent memory leak
-      const keys = this.componentIndex.get(componentId)
-      if (keys) {
-        keys.delete(key)
-        if (keys.size === 0) {
-          this.componentIndex.delete(componentId)
-        }
-      }
-    }
+    return () => removeSubscription(this.subscriptions, this.componentIndex, key, subscription)
   }
 
   emit(roomType: string, roomId: string, event: string, data: unknown, excludeComponentId?: string): number {
-    const key = this.getKey(roomType, roomId, event)
+    const key = eventKey(roomType, roomId, event)
     const subs = this.subscriptions.get(key)
 
     if (!subs || subs.size === 0) return 0
@@ -267,7 +255,7 @@ export class RoomEventBus {
   }
 
   clearRoom(roomType: string, roomId: string): number {
-    const prefix = `${roomType}:${roomId}`
+    const prefix = roomPrefix(roomType, roomId)
     let removed = 0
 
     for (const key of this.subscriptions.keys()) {
@@ -288,23 +276,7 @@ export class RoomEventBus {
   }
 
   getStats() {
-    const rooms: Record<string, { events: Record<string, number> }> = {}
-    let total = 0
-
-    for (const [key, subs] of this.subscriptions) {
-      const parts = key.split(':')
-      const roomKey = `${parts[0]}:${parts[1]}`
-      const event = parts[2] ?? ''
-
-      if (!rooms[roomKey]) {
-        rooms[roomKey] = { events: {} }
-      }
-
-      rooms[roomKey]!.events[event] = subs.size
-      total += subs.size
-    }
-
-    return { totalSubscriptions: total, rooms }
+    return collectStats(this.subscriptions)
   }
 }
 
