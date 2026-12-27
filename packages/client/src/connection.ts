@@ -549,6 +549,8 @@ export class LiveConnection {
 
   private authExchange: Promise<void> = Promise.resolve()
   private endAuthExchange: () => void = () => {}
+  /** Quanto esperar pelo login automático antes de seguir sem ele. */
+  private static AUTH_SETTLE_LIMIT_MS = 5000
 
   private hasCredentials(): boolean {
     const auth = this.options.auth
@@ -558,12 +560,16 @@ export class LiveConnection {
   private beginAuthExchange(): void {
     if (!this.hasCredentials()) return
     this.authExchange = new Promise((resolve) => {
-      this.endAuthExchange = resolve
+      const limit = setTimeout(resolve, LiveConnection.AUTH_SETTLE_LIMIT_MS)
+      this.endAuthExchange = () => {
+        clearTimeout(limit)
+        resolve()
+      }
     })
   }
 
   /**
-   * @internal Espera a resposta ao AUTH automático desta conexão (ou a queda dela).
+   * @internal Espera a resposta ao AUTH automático desta conexão (ou a queda dela, ou o prazo).
    * Sem credenciais, resolve logo. Estado assinado por um usuário logado só é aceito depois.
    */
   whenAuthSettled(): Promise<void> {

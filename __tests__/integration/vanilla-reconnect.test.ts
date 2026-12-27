@@ -1,103 +1,19 @@
 // LiveComponentHandle (cliente vanilla) contra um LiveServer real: a conexão cai
 // e o componente tem de voltar sozinho, de onde estava.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { LiveServer } from '../../packages/core/src/server/LiveServer'
-import { LiveComponent } from '../../packages/core/src/component/LiveComponent'
-import { AuthenticatedContext } from '../../packages/core/src/auth/LiveAuthContext'
-import type { GenericWebSocket, WebSocketConfig } from '../../packages/core/src/transport/types'
+import type { LiveServer } from '../../packages/core/src/server/LiveServer'
 import { LiveConnection, type LiveConnectionOptions } from '../../packages/client/src/connection'
 import { LiveComponentHandle, type LiveComponentOptions } from '../../packages/client/src/component'
-import type { ClientTransport, ClientTransportHandlers } from '../../packages/client/src/transports'
+import { MemoryLink, links, settle, slowAuth, startMemoryServer, until, type CounterState } from '../memory-server'
 
-type CounterState = { count: number; tags: Record<string, number> }
-
-class Counter extends LiveComponent<CounterState> {
-  static componentName = 'Counter'
-  static defaultState = { count: 0, tags: { a: 1 } }
-  static publicActions = ['increment', 'binary'] as const
-  increment() {
-    return ++this.state.count
-  }
-  binary(p: { count: number }) {
-    this.sendBinaryDelta({ count: p.count }, (d) => new Uint8Array([d.count!]))
-  }
-}
-class Board extends LiveComponent<CounterState> {
-  static componentName = 'Board'
-  static singleton = true
-  static defaultState = { count: 0, tags: {} }
-  static publicActions = ['increment'] as const
-  increment() {
-    return ++this.state.count
-  }
-}
-
-let config: WebSocketConfig
 let server: LiveServer
-let links: MemoryLink[]
 const open: LiveConnection[] = []
-
-/** Liga cliente e servidor em memória; `drop()` derruba os dois lados. */
-class MemoryLink implements ClientTransport {
-  readonly kind = 'memory'
-  isOpen = false
-  isConnecting = false
-  sent: any[] = []
-  private handlers!: ClientTransportHandlers
-  private socket!: GenericWebSocket
-  private queue = Promise.resolve()
-  open(handlers: ClientTransportHandlers) {
-    links.push(this)
-    this.handlers = handlers
-    this.isConnecting = true
-    setTimeout(() => {
-      this.isConnecting = false
-      this.isOpen = true
-      handlers.onOpen()
-      this.socket = {
-        readyState: 1,
-        remoteAddress: '',
-        data: undefined,
-        send: (d: string | Uint8Array) => {
-          const frame = typeof d === 'string' ? d : new Uint8Array(d).buffer
-          setTimeout(() => this.isOpen && handlers.onMessage(frame), 0)
-        },
-        close: () => this.drop(),
-      } as unknown as GenericWebSocket
-      void config.onOpen(this.socket)
-    }, 0)
-  }
-  send(data: string | ArrayBuffer) {
-    this.sent.push(JSON.parse(String(data)))
-    setTimeout(() => {
-      if (this.isOpen) void config.onMessage(this.socket, String(data), false)
-    }, 0)
-  }
-  drop() {
-    if (!this.isOpen) return
-    this.isOpen = false
-    ;(this.socket as { readyState: number }).readyState = 3
-    void config.onClose(this.socket, 1006, '')
-    this.handlers.onClose(1006, 'queda')
-  }
-  close() {
-    this.drop()
-  }
-}
 
 function connection(options: LiveConnectionOptions = {}) {
   const conn = new LiveConnection({ transport: () => new MemoryLink(), reconnectInterval: 10, ...options })
   open.push(conn)
   return conn
 }
-const until = async (cond: () => boolean) => {
-  const start = Date.now()
-  while (!cond()) {
-    if (Date.now() - start > 2000) throw new Error('timeout esperando condição')
-    await new Promise((r) => setTimeout(r, 2))
-  }
-}
-const settle = () => new Promise((r) => setTimeout(r, 60))
 
 /** Handle montado, com a assinatura do estado atual já recebida. */
 async function counter(conn: LiveConnection, options: LiveComponentOptions<CounterState> = {}, name = 'Counter') {
@@ -111,18 +27,7 @@ async function counter(conn: LiveConnection, options: LiveComponentOptions<Count
 }
 
 beforeEach(async () => {
-  links = []
-  server = new LiveServer({
-    transport: {
-      registerWebSocket: (c) => {
-        config = c
-      },
-      registerHttpRoutes() {},
-    },
-    components: [Counter, Board],
-    stateSignature: { renewInterval: 1 },
-  })
-  await server.start()
+  server = await startMemoryServer()
 })
 afterEach(async () => {
   for (const conn of open.splice(0)) conn.destroy()
@@ -160,13 +65,7 @@ describe('LiveComponentHandle depois de uma queda', () => {
   })
 
   it('usuário logado: espera o AUTH da conexão nova antes de retomar', async () => {
-    server.useAuth({
-      name: 'lento',
-      async authenticate() {
-        await new Promise((r) => setTimeout(r, 20))
-        return new AuthenticatedContext({ id: 'ana' })
-      },
-    })
+    server.useAuth(slowAuth())
     const conn = connection({ auth: { token: 't' } })
     await until(() => conn.state.authenticated)
     const handle = await counter(conn)

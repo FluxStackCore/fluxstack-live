@@ -1,0 +1,209 @@
+// useLiveComponent com o React de verdade contra um LiveServer real.
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
+import type { Root } from 'react-dom/client'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { LiveServer } from '../../packages/core/src/server/LiveServer'
+import type { LiveConnectionOptions } from '../../packages/client/src/connection'
+import { LiveComponentsProvider, useLiveComponents } from '../../packages/react/src/LiveComponentsProvider'
+import { useLiveComponent } from '../../packages/react/src/hooks/useLiveComponent'
+import { _resetPool } from '../../packages/react/src/connectionPool'
+import {
+  MemoryLink,
+  limitAuthWait,
+  links,
+  settle,
+  slowAuth,
+  startMemoryServer,
+  until,
+  type CounterState,
+} from '../memory-server'
+
+type Live = CounterState & {
+  $componentId: string | null
+  $status: string
+  $errorCode: string | null
+  increment(): Promise<number>
+}
+
+let server: LiveServer
+let root: Root | null = null
+let live: Record<string, Live> = {}
+let context: ReturnType<typeof useLiveComponents>
+
+function Use({ component, as = component }: { component: string; as?: string }) {
+  context = useLiveComponents()
+  live[as] = useLiveComponent<CounterState>(component, { count: 0, tags: {} }) as unknown as Live
+  return null
+}
+
+/** Só monta os filhos depois do primeiro login: o estado deles passa a ter dono. */
+function AfterLogin({ children }: { children: ReactNode }) {
+  const { authenticated } = useLiveComponents()
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    if (authenticated) setShown(true)
+  }, [authenticated])
+  return shown ? children : null
+}
+
+/** O mínimo de DOM que o react-dom pede para montar componentes que não desenham nada. */
+function container(): Element {
+  const node = {
+    nodeType: 1,
+    nodeName: 'DIV',
+    tagName: 'DIV',
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    ownerDocument: document,
+    addEventListener() {},
+    removeEventListener() {},
+    textContent: '',
+  }
+  return node as unknown as Element
+}
+
+async function render(children: ReactNode, options: LiveConnectionOptions = {}) {
+  const { createRoot } = await import('react-dom/client')
+  root = createRoot(container())
+  root.render(
+    <LiveComponentsProvider transport={() => new MemoryLink()} reconnectInterval={10} {...options}>
+      {children}
+    </LiveComponentsProvider>,
+  )
+}
+const mounted = (as: string) => !!live[as]?.$componentId && live[as]!.$status === 'synced'
+
+beforeAll(() => {
+  const doc = { nodeType: 9, readyState: 'complete', addEventListener() {}, activeElement: null }
+  vi.stubGlobal('document', doc)
+  vi.stubGlobal('window', {
+    document: doc,
+    event: undefined,
+    HTMLIFrameElement: class {},
+    addEventListener() {},
+    removeEventListener() {},
+  })
+})
+afterAll(() => vi.unstubAllGlobals())
+beforeEach(async () => {
+  live = {}
+  server = await startMemoryServer()
+})
+afterEach(async () => {
+  MemoryLink.afterMessage = null
+  root?.unmount()
+  root = null
+  await settle()
+  _resetPool()
+  await server.shutdown()
+})
+
+describe('React: usuário logado depois de uma queda', () => {
+  const auth = { token: 't' }
+
+  it.each(['Counter', 'Private'])('%s volta de onde estava', async (name) => {
+    server.useAuth(slowAuth())
+    await render(
+      <AfterLogin>
+        <Use component={name} />
+      </AfterLogin>,
+      { auth },
+    )
+    await until(() => mounted(name) && context.authenticated)
+    await live[name]!.increment()
+    await settle()
+
+    links[0]!.drop()
+    await until(() => !mounted(name))
+    await until(() => mounted(name))
+    await settle()
+
+    expect(live[name]!.count).toBe(1)
+    expect(await live[name]!.increment()).toBe(2)
+  })
+
+  it('login recusado: monta do zero em vez de ficar parado', async () => {
+    let reply: 'ok' | 'refuse' = 'ok'
+    server.useAuth(slowAuth(() => reply))
+    await render(
+      <AfterLogin>
+        <Use component="Counter" />
+      </AfterLogin>,
+      { auth },
+    )
+    await until(() => mounted('Counter') && context.authenticated)
+    await live.Counter!.increment()
+    await settle()
+
+    reply = 'refuse'
+    links[0]!.drop()
+    await until(() => !mounted('Counter'))
+    await until(() => mounted('Counter'))
+    expect(await live.Counter!.increment()).toBe(1)
+  })
+
+  it('login recusado em componente que exige login: retoma quando a pessoa entra de novo', async () => {
+    let reply: 'ok' | 'refuse' = 'ok'
+    server.useAuth(slowAuth(() => reply))
+    await render(
+      <AfterLogin>
+        <Use component="Private" />
+      </AfterLogin>,
+      { auth },
+    )
+    await until(() => mounted('Private') && context.authenticated)
+    await live.Private!.increment()
+    await settle()
+
+    reply = 'refuse'
+    links[0]!.drop()
+    await until(() => live.Private!.$errorCode === 'AUTH_DENIED')
+    reply = 'ok'
+    expect(await context.authenticate({ token: 'novo' })).toBe(true)
+    await until(() => mounted('Private'))
+    await settle()
+    expect(live.Private!.count).toBe(1)
+  })
+
+  it('login que nunca responde: o componente volta mesmo assim', async () => {
+    limitAuthWait(100)
+    let reply: 'ok' | 'hang' = 'ok'
+    server.useAuth(slowAuth(() => reply))
+    await render(
+      <AfterLogin>
+        <Use component="Counter" />
+      </AfterLogin>,
+      { auth },
+    )
+    await until(() => mounted('Counter') && context.authenticated)
+
+    reply = 'hang'
+    links[0]!.drop()
+    await until(() => !mounted('Counter'))
+    await until(() => mounted('Counter'))
+    expect(await live.Counter!.increment()).toBe(1)
+  })
+
+  it('outra queda durante a espera do login não perde o estado', async () => {
+    let reply: 'ok' | 'hang' = 'ok'
+    server.useAuth(slowAuth(() => reply))
+    await render(
+      <AfterLogin>
+        <Use component="Counter" />
+      </AfterLogin>,
+      { auth },
+    )
+    await until(() => mounted('Counter') && context.authenticated)
+    await live.Counter!.increment()
+    await settle()
+
+    reply = 'hang'
+    links[0]!.drop()
+    await until(() => !!links[1]?.sent.some((m) => m.type === 'AUTH'))
+    await settle()
+    reply = 'ok'
+    links[1]!.drop()
+    await until(() => links.length === 3 && mounted('Counter'))
+    await settle()
+    expect(live.Counter!.count).toBe(1)
+  })
+})

@@ -380,6 +380,7 @@ export function useLiveComponent<
     registerComponent,
     registerBinaryHandler,
     registerRoomBinaryHandler,
+    whenAuthSettled,
   } = useLiveComponents()
 
   // Refs
@@ -397,10 +398,11 @@ export function useLiveComponent<
   const mountingRef = useRef(false)
   const rehydratingRef = useRef(false)
   const lastComponentIdRef = useRef<string | null>(null)
+  const hookAliveRef = useRef(true)
   const broadcastHandlerRef = useRef<((event: LiveBroadcastEvent) => void) | null>(null)
   const roomMessageHandlers = useRef<Set<(msg: RoomServerMessage) => void>>(new Set())
   const roomManagerRef = useRef<RoomManager<TRoomState, TRoomEvents> | null>(null)
-  const mountFnRef = useRef<(() => Promise<void>) | null>(null)
+  const resumeFnRef = useRef<(() => Promise<void>) | null>(null)
   // Handler refs — keep registration effect stable across state updates
   const handlersRef = useRef({ onStateChange, onRehydrate, onError })
   handlersRef.current = { onStateChange, onRehydrate, onError }
@@ -584,8 +586,6 @@ export function useLiveComponent<
     mountFailed,
   ])
 
-  mountFnRef.current = mount
-
   // ===== Unmount =====
   const unmount = useCallback(async () => {
     if (!componentId || !connected) return
@@ -597,7 +597,8 @@ export function useLiveComponent<
   }, [componentId, connected, sendMessage])
 
   // ===== Rehydrate =====
-  const rehydrate = useCallback(async () => {
+  /** `'retry'`: a conexão caiu no meio; o estado salvo continua bom e a próxima conexão tenta de novo. */
+  const rehydrate = useCallback(async (): Promise<boolean | 'retry'> => {
     if (!connected || rehydratingRef.current || mountingRef.current || mountedRef.current) return false
 
     mountStartedRef.current = true
@@ -610,6 +611,9 @@ export function useLiveComponent<
     rehydratingRef.current = true
     setRehydrating(true)
     try {
+      // O servidor só devolve o estado de um usuário logado a uma conexão que já fez login.
+      if (whenAuthSettled && !(await whenAuthSettled())) return 'retry'
+      if (!hookAliveRef.current) return 'retry'
       // O servidor lê `payload.component` (antes ia `componentName` → sempre recusado).
       const response = await sendMessageAndWait(
         clientMessages.rehydrate(lastComponentIdRef.current || instanceId.current, {
@@ -634,8 +638,10 @@ export function useLiveComponent<
       }
       forgetSigned()
       return false
-    } catch {
-      forgetSigned()
+    } catch (err) {
+      if (isLiveError(err, 'CONNECTION_LOST') || isLiveError(err, 'NOT_CONNECTED')) return 'retry'
+      // Sem permissão agora não quer dizer estado inválido: vale depois de um novo login.
+      if (!isLiveError(err, 'AUTH_DENIED')) forgetSigned()
       return false
     } finally {
       rehydratingRef.current = false
@@ -649,9 +655,17 @@ export function useLiveComponent<
     room,
     userId,
     sendMessageAndWait,
+    whenAuthSettled,
     updateState,
     onRehydrate,
   ])
+
+  /** Retoma o estado salvo; sem ele, ou se o servidor o recusar, monta do zero. */
+  const resume = useCallback(async () => {
+    const outcome = await rehydrate()
+    if (outcome === false && hookAliveRef.current && !mountedRef.current) await mount()
+  }, [rehydrate, mount])
+  resumeFnRef.current = resume
 
   // Build a precise error explaining WHY an action can't run right now.
   // Differentiates "WebSocket down" from "component not mounted yet" (#35).
@@ -774,13 +788,12 @@ export function useLiveComponent<
   )
 
   // Tracks whether this hook instance is still mounted. Async callbacks
-  // (rehydrate().then, setTimeout) and the message callback consult it, so a
+  // (resume(), setTimeout) and the message callback consult it, so a
   // fast unmount (Strict Mode, route change mid-flight) cannot resurrect state
   // on a disposed instance.
   // Efeito próprio, sem deps e ANTES do registro: registerComponent entrega na
   // hora o que chegou antes (STATE_REHYDRATED, ROOM_JOINED); se a flag só fosse
   // religada depois, essas mensagens seriam descartadas.
-  const hookAliveRef = useRef(true)
   useEffect(() => {
     hookAliveRef.current = true
     return () => {
@@ -909,12 +922,9 @@ export function useLiveComponent<
       !rehydrating &&
       !mountFailed
     ) {
-      rehydrate().then((ok) => {
-        if (!hookAliveRef.current) return
-        if (!ok && !mountedRef.current && !mountFailed) mount()
-      })
+      void resume()
     }
-  }, [connected, autoMount, mount, componentId, rehydrating, rehydrate, mountFailed])
+  }, [connected, autoMount, resume, componentId, rehydrating, mountFailed])
 
   // ===== Auto Re-mount on Auth Change =====
   const prevAuthRef = useRef(wsAuthenticated)
@@ -932,7 +942,7 @@ export function useLiveComponent<
       mountingRef.current = false
       const timer = setTimeout(() => {
         if (!hookAliveRef.current) return
-        mountFnRef.current?.()
+        void resumeFnRef.current?.()
       }, 50)
       return () => clearTimeout(timer)
     }
@@ -954,10 +964,7 @@ export function useLiveComponent<
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null
           if (!hookAliveRef.current) return
-          // Sem estado salvo, ou re-hidratação recusada (assinatura vencida, componente mudou...) → mount normal.
-          rehydrate().then((ok) => {
-            if (!ok && hookAliveRef.current && !mountedRef.current) mount()
-          })
+          void resume()
         }, 100)
       }
     }
@@ -965,7 +972,7 @@ export function useLiveComponent<
     return () => {
       if (reconnectTimer) clearTimeout(reconnectTimer)
     }
-  }, [connected, mount, rehydrate, componentName, onConnect, onDisconnect])
+  }, [connected, resume, componentName, onConnect, onDisconnect])
 
   // ===== Room Manager =====
   const roomManager = useMemo(() => {
