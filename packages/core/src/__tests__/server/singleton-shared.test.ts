@@ -89,7 +89,9 @@ describe('singleton compartilhado', () => {
     await b.mount('Lobby')
     expect((await b.call(id, 'fail')).success).toBe(false)
     expect(a.ofType('ERROR')).toEqual([])
-    expect(b.ofType('ERROR')).toMatchObject([{ componentId: id, payload: { action: 'fail', error: 'cartão recusado' } }])
+    expect(b.ofType('ERROR')).toMatchObject([
+      { componentId: id, payload: { action: 'fail', error: 'cartão recusado' } },
+    ])
   })
 
   it('(d) uma conexão sair não tira o singleton das salas', async () => {
