@@ -600,9 +600,12 @@ export function useLiveComponent<
 
   // ===== Unmount =====
   const unmount = useCallback(async () => {
-    if (!componentId || !connected) return
+    // Pelo ref: a tela pode fechar entre a resposta do mount e o render seguinte,
+    // quando `componentId` aqui ainda é o de antes.
+    const id = mountedRef.current ? lastComponentIdRef.current : componentId
+    if (!id || !connected) return
     try {
-      await sendMessage(clientMessages.unmount(componentId))
+      await sendMessage(clientMessages.unmount(id))
       setComponentId(null)
       mountedRef.current = false
     } catch {}
