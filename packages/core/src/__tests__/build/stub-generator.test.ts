@@ -3,6 +3,9 @@
 // truncate user content like `'Use as dicas!'`.
 
 import { describe, it, expect } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { _internals } from '../../build/index'
 
 const { stripAsCasts, extractDefaultState, buildStub } = _internals
@@ -95,5 +98,31 @@ describe('buildStub (issue #33)', () => {
     // Sanity check: the stub must parse as valid JS.
     expect(() => new Function(stub.replace(/^export /gm, ''))).not.toThrow()
     expect(stub).toContain(`'Use as dicas!'`)
+  })
+})
+
+describe('extractMeta com `static override`', () => {
+  // Quem liga `noImplicitOverride` no tsconfig é obrigado a escrever `override`;
+  // sem isto o stub do navegador saía sem estado e sem actions, calado.
+  it('lê nome, estado e actions', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'live-stub-'))
+    const file = join(dir, 'Counter.ts')
+    writeFileSync(file, `
+      export class Counter extends LiveComponent<S> {
+        static override componentName = 'MeuContador'
+        static override defaultState: S = { count: 7 }
+        static override publicActions = ['increment'] as const
+      }
+    `)
+    try {
+      expect(_internals.extractMeta(file)).toEqual([{
+        className: 'Counter',
+        componentName: 'MeuContador',
+        defaultState: '{ count: 7 }',
+        publicActions: `['increment']`,
+      }])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

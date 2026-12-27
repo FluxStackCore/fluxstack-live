@@ -49,8 +49,8 @@ function extractMeta(filePath: string): ComponentMeta[] {
     const className = m[1]!
     const body = extractBlock(src, src.indexOf('{', m.index))
 
-    const name = body.match(/static\s+componentName\s*=\s*['"]([^'"]+)['"]/)?.[1] ?? className
-    const actions = body.match(/static\s+publicActions\s*=\s*(\[[^\]]*\])/)?.[1] ?? '[]'
+    const name = body.match(/static\s+(?:override\s+)?componentName\s*=\s*['"]([^'"]+)['"]/)?.[1] ?? className
+    const actions = body.match(/static\s+(?:override\s+)?publicActions\s*=\s*(\[[^\]]*\])/)?.[1] ?? '[]'
     const state = extractDefaultState(body)
 
     results.push({ className, componentName: name, defaultState: state, publicActions: actions })
@@ -74,7 +74,7 @@ function extractBlock(src: string, start: number): string {
 function extractDefaultState(classBody: string): string {
   // Handle optional TS type annotation: `static defaultState: SomeType = { ... }`
   // Supports simple types (State), generics (Record<string, any>), namespaced (Ns.State)
-  const m = classBody.match(/static\s+defaultState\s*(?::[^=]+)?=\s*/)
+  const m = classBody.match(/static\s+(?:override\s+)?defaultState\s*(?::[^=]+)?=\s*/)
   if (!m) return '{}'
 
   const objStart = classBody.indexOf('{', m.index! + m[0].length)
@@ -254,8 +254,10 @@ export function generateLiveComponentsFile(options: GenerateLiveComponentsOption
     const matches = content.matchAll(/export\s+class\s+(\w+)\s+extends\s+LiveComponent/g)
 
     for (const match of matches) {
+      const className = match[1]
+      if (className === undefined) continue
       components.push({
-        className: match[1],
+        className,
         fileName: basename(file, extname(file)),
       })
     }
