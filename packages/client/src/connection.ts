@@ -7,7 +7,14 @@
 import type { WebSocketResponse } from '@fluxstack/live'
 import { LiveError, responseError } from './errors'
 import { generateId } from './generateId'
-import { clientMessages, isRecord, readAuthPayload, type LiveOutgoingMessage } from './protocol'
+import {
+  clientMessages,
+  isRecord,
+  readAuthPayload,
+  readMountResult,
+  readRehydrateResult,
+  type LiveOutgoingMessage,
+} from './protocol'
 import {
   createClientTransport,
   resolveTransportEndpoints,
@@ -218,6 +225,8 @@ export class LiveConnection {
   private uploadAliases = new Map<string, string>()
   /** componentId → mensagens que chegaram antes do registerComponent (ver UNROUTED_TTL_MS). */
   private unrouted = new Map<string, { at: number; messages: (WebSocketResponse | Uint8Array)[] }>()
+  /** Usos já montados que ainda vão registrar o callback, na ordem das respostas do servidor. */
+  private awaitingCallback = new Map<string, { at: number; messages: WebSocketResponse[] }[]>()
   private stateListeners = new Set<StateChangeCallback>()
   private _state: LiveConnectionState = {
     connected: false,
@@ -661,10 +670,15 @@ export class LiveConnection {
 
     // Route message to specific component
     if (response.componentId) {
+      const awaiting = this.usesAwaitingCallback(response.componentId)
+      for (const { messages } of awaiting) {
+        if (messages.length >= UNROUTED_MAX_PER_COMPONENT) messages.shift()
+        messages.push(response)
+      }
       const entries = this.componentCallbacks.get(response.componentId)
       if (entries) {
         for (const { callback } of entries) callback(response)
-      } else {
+      } else if (awaiting.length === 0) {
         this.bufferUnrouted(response.componentId, response)
       }
     }
@@ -711,6 +725,35 @@ export class LiveConnection {
     if (uploadAlias) this.uploadAliases.set(uploadAlias, requestId)
   }
 
+  /**
+   * O servidor respondeu a um mount: o que chegar até o `registerComponent` desse uso é
+   * guardado para ele. O id sozinho não basta: um singleton usado de novo na página já
+   * tem o callback do primeiro uso, e a mensagem pareceria entregue.
+   */
+  private expectCallback(message: LiveOutgoingMessage, response: WebSocketResponse): void {
+    const componentId =
+      message.type === 'COMPONENT_MOUNT'
+        ? readMountResult(response)?.componentId
+        : message.type === 'COMPONENT_REHYDRATE'
+          ? readRehydrateResult(response)?.newComponentId
+          : undefined
+    if (!componentId) return
+    for (const id of this.awaitingCallback.keys()) this.usesAwaitingCallback(id)
+    const awaiting = this.usesAwaitingCallback(componentId)
+    awaiting.push({ at: Date.now(), messages: [] })
+    this.awaitingCallback.set(componentId, awaiting)
+  }
+
+  /** Usos à espera de callback; esquece os que desistiram de registrar. */
+  private usesAwaitingCallback(componentId: string): { at: number; messages: WebSocketResponse[] }[] {
+    const all = this.awaitingCallback.get(componentId)
+    if (!all) return []
+    const valid = all.filter((use) => Date.now() - use.at <= UNROUTED_TTL_MS)
+    if (valid.length > 0) this.awaitingCallback.set(componentId, valid)
+    else this.awaitingCallback.delete(componentId)
+    return valid
+  }
+
   /** Guarda mensagem de componente ainda sem callback (entregue no registerComponent). */
   private bufferUnrouted(componentId: string, response: WebSocketResponse | Uint8Array): void {
     const now = Date.now()
@@ -751,7 +794,18 @@ export class LiveConnection {
       }
 
       const requestId = this.generateRequestId()
-      this.addPending(requestId, resolve, reject, timeout, `Request timeout after ${timeout}ms`, uploadAliasOf(message))
+      const onResponse = (response: WebSocketResponse) => {
+        this.expectCallback(message, response)
+        resolve(response)
+      }
+      this.addPending(
+        requestId,
+        onResponse,
+        reject,
+        timeout,
+        `Request timeout after ${timeout}ms`,
+        uploadAliasOf(message),
+      )
 
       try {
         const messageWithRequestId = {
@@ -860,6 +914,10 @@ export class LiveConnection {
         }
       }
     }
+    for (const msg of this.usesAwaitingCallback(componentId).shift()?.messages ?? []) {
+      if (!registration.active()) break
+      callback(msg)
+    }
     return () => {
       registration.remove()
       this.log('Unregistered component', componentId)
@@ -917,6 +975,7 @@ export class LiveConnection {
     this.disconnect()
     this.componentCallbacks.clear()
     this.unrouted.clear()
+    this.awaitingCallback.clear()
     this.binaryCallbacks.clear()
     this.roomBinaryHandlers.clear()
     this.uploadAliases.clear()

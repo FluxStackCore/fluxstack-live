@@ -207,3 +207,38 @@ describe('React: usuário logado depois de uma queda', () => {
     expect(live.Counter!.count).toBe(1)
   })
 })
+
+describe('React: singleton usado duas vezes na página', () => {
+  // Entrega a mudança colada à resposta do mount, antes de o hook se registrar.
+  const deltaAfterMount = (nth: number, count: number) => {
+    let seen = 0
+    MemoryLink.afterMessage = (m) => {
+      const id = m.result?.componentId
+      if (!id || ++seen !== nth) return
+      links[0]!.deliver({ type: 'STATE_DELTA', componentId: id, payload: { delta: { count } } })
+    }
+  }
+
+  it('o segundo uso recebe a mudança que chega entre a resposta do mount e o registro', async () => {
+    deltaAfterMount(2, 7)
+    await render([<Use key="a" component="Board" as="a" />, <Use key="b" component="Board" as="b" />])
+    await until(() => mounted('a') && mounted('b'))
+    await settle()
+    expect([live.a!.count, live.b!.count]).toEqual([7, 7])
+  })
+
+  it('segundo uso que aparece depois, com o primeiro já registrado', async () => {
+    await render(<Use key="a" component="Board" as="a" />)
+    await until(() => mounted('a'))
+    deltaAfterMount(1, 7)
+    root!.render(
+      <LiveComponentsProvider transport={() => new MemoryLink()} reconnectInterval={10}>
+        <Use key="a" component="Board" as="a" />
+        <Use key="b" component="Board" as="b" />
+      </LiveComponentsProvider>,
+    )
+    await until(() => !!live.b && mounted('b'))
+    await settle()
+    expect([live.a!.count, live.b!.count]).toEqual([7, 7])
+  })
+})
