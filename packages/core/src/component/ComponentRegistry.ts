@@ -834,7 +834,9 @@ export class ComponentRegistry {
     return false
   }
 
+  /** Com `ws`, só desmonta o que essa conexão montou; o que não é dela é ignorado em silêncio. */
   unmountComponent(componentId: string, ws?: GenericWebSocket) {
+    if (ws && !this.ownsComponent(ws, componentId)) return
     if (this.removeSingletonConnection(componentId, ws)) return
 
     const component = this.components.get(componentId)

@@ -37,6 +37,7 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **core**: signed state is bound to the logged-in user. Rehydrating it as another user, or logged out, is refused and the component mounts from scratch.
 - **client / react / vue**: saved state is keyed by component, room, user and initial state (`persistenceKey`), not only by component name. `<Item id=1>` and `<Item id=2>` used to restore each other's state. New `persistKey` option for when the initial state changes on every load.
 - **core**: props sent on mount are ignored for singletons; the first visitor used to define the state everyone sees. The state starts from `defaultState` (or from the state saved by the server).
+- **core**: `COMPONENT_UNMOUNT` only unmounts components of the calling connection. Before, knowing an id was enough to destroy another user's component.
 - **core**: msgpack decoder rejects nesting deeper than 64, container counts larger than the remaining buffer, and drops `__proto__`/`constructor`/`prototype` keys.
 
 ### Added
