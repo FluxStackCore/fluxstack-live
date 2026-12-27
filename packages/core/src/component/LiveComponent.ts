@@ -361,9 +361,13 @@ export abstract class LiveComponent<
    * Updates internal state (same as setState) then sends the encoder's output
    * as a binary frame: [0x01][idLen:u8][id_bytes:utf8][payload_bytes].
    * Bypasses the JSON batcher — ideal for high-frequency updates.
+   *
+   * On a singleton it behaves like `setState`: the binary frame has a single
+   * recipient, and every connected client must receive the change.
    */
   public sendBinaryDelta(delta: Partial<TState>, encoder: (delta: Partial<TState>) => Uint8Array): void {
-    this._stateManager.sendBinaryDelta(delta, encoder)
+    if (this[EMIT_OVERRIDE_KEY]) this._stateManager.setState(delta)
+    else this._stateManager.sendBinaryDelta(delta, encoder)
   }
 
   public setValue<K extends keyof TState>(payload: {

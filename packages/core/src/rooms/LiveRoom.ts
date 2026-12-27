@@ -85,6 +85,12 @@ export interface LiveRoomOptions {
    * - Custom RoomCodec object with encode/decode methods
    */
   codec?: RoomCodecOption
+  /**
+   * Events a member's browser may emit (`$room.emit` on the client). Others are refused with
+   * `ROOM_DENIED`; server code is not affected. Undefined = any event, so a member can forge
+   * events your server also emits. Use `[]` for server-only events.
+   */
+  clientEvents?: readonly string[]
 }
 
 // ===== LiveRoom Base Class =====

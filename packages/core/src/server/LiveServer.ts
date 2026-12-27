@@ -44,7 +44,7 @@ import type { LiveRoomClass } from '../rooms/LiveRoom'
 import { generateLiveComponentsFile } from '../build/index'
 import { generateId as defaultGenerateId } from '../utils/generateId'
 import { errorMessage } from '../utils/errors'
-import { errorCode, type AnyLiveErrorCode } from '../protocol/errors'
+import { LiveError, errorCode, type AnyLiveErrorCode } from '../protocol/errors'
 
 export interface LiveServerOptions {
   /** Transport adapter (Elysia, Express, etc.) */
@@ -629,6 +629,7 @@ export class LiveServer {
 
         // Component rehydration
         case 'COMPONENT_REHYDRATE': {
+          if (this.needsRoomAccess(message.payload.room)) await this.assertRoomAccess(ws, message.payload.room)
           const result = await this.registry.rehydrateComponent(
             message.componentId,
             message.payload.component,
@@ -659,6 +660,9 @@ export class LiveServer {
 
         // Delegate to registry (mount / unmount / action / property update)
         default: {
+          if (message.type === 'COMPONENT_MOUNT' && this.needsRoomAccess(message.payload.room)) {
+            await this.assertRoomAccess(ws, message.payload.room)
+          }
           const result = await this.registry.handleMessage(ws, message)
 
           if (result !== null) {
@@ -721,6 +725,20 @@ export class LiveServer {
   }
 
   // ===== Room Message Router =====
+
+  /**
+   * `payload.room` do mount entra na sala sozinho, então vale a regra de `ROOM_JOIN`.
+   * Sala com classe fica de fora: nela só se entra pelo servidor.
+   */
+  private needsRoomAccess(roomId: string | undefined): roomId is string {
+    return !!roomId && this.authManager.hasProviders() && !this.roomManager.isTypedRoom(roomId)
+  }
+
+  private async assertRoomAccess(ws: GenericWebSocket, roomId: string): Promise<void> {
+    const access = await this.authManager.authorizeRoom(ws.data?.authContext || ANONYMOUS_CONTEXT, roomId)
+    // AUTH_DENIED: é o código que faz os clientes tentarem de novo depois do login.
+    if (!access.allowed) throw new LiveError('AUTH_DENIED', access.reason || 'Room access denied')
+  }
 
   private async handleRoomMessage(ws: GenericWebSocket, message: RoomClientMessage): Promise<void> {
     const { componentId, roomId } = message
@@ -792,6 +810,20 @@ export class LiveServer {
             )
             break
           }
+          // O componente pode ter sido desmontado durante o await: entrar agora deixaria um membro fantasma.
+          if (!ws.data.components.has(componentId)) {
+            sendImmediate(
+              ws,
+              JSON.stringify({
+                type: 'ERROR',
+                componentId,
+                error: 'Component not found',
+                code: 'COMPONENT_NOT_FOUND',
+                requestId: message.requestId,
+              }),
+            )
+            break
+          }
         }
 
         const result = await this.roomManager.joinRoom(componentId, roomId, ws, message.payload?.initialState)
@@ -849,6 +881,19 @@ export class LiveServer {
               type: 'ERROR',
               componentId,
               error: 'Not a member of this room',
+              code: 'ROOM_DENIED',
+              requestId: message.requestId,
+            }),
+          )
+          break
+        }
+        if (!this.roomManager.canClientEmit(roomId, message.payload.event)) {
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ERROR',
+              componentId,
+              error: `Clients cannot emit '${message.payload.event}' in this room`,
               code: 'ROOM_DENIED',
               requestId: message.requestId,
             }),

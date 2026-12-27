@@ -929,7 +929,10 @@ export class LiveConnection {
     this.componentCallbacks.delete(componentId)
   }
 
-  /** Authenticate (or re-authenticate) the WebSocket connection */
+  /**
+   * Authenticate (or re-authenticate) the connection. Accepted credentials are sent again after a
+   * reconnection; empty ones (`{}`) log out.
+   */
   async authenticate(credentials: LiveAuthOptions): Promise<boolean> {
     try {
       const response = await this.sendMessageAndWait(clientMessages.auth(credentials), 5000)
@@ -942,6 +945,8 @@ export class LiveConnection {
           session: success ? freezeSession(session) : null,
         },
       })
+      const isLogout = !Object.values(credentials).some(Boolean)
+      if (success || isLogout) this.options.auth = credentials
       return success
     } catch {
       return false

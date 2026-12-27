@@ -119,7 +119,7 @@ interface Room {
   createdAt: number
   lastActivity: number
   /** Estimated serialized state size in bytes (for size limit checks) */
-  stateSize?: number
+  stateSize?: number | undefined
   /** Whether deep diff is enabled for this room's state. Default: true */
   deepDiff: boolean
   /** Max recursion depth for deep diff. Default: 3 */
@@ -961,6 +961,12 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    */
   isServerOnlyState(roomId: string): boolean {
     return this.rooms.get(roomId)?.serverOnlyState ?? false
+  }
+
+  /** `clientEvents` da LiveRoom; sem a opção (ou sem classe), o cliente emite qualquer evento. */
+  canClientEmit(roomId: string, event: string): boolean {
+    const allowed = this.roomRegistry?.resolveFromId(roomId)?.$options?.clientEvents
+    return !allowed || allowed.includes(event)
   }
 
   /** Sala com classe LiveRoom registrada: só se entra pelo servidor, com `$room(Classe, id).join()`. */

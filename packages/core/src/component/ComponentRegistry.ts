@@ -4,7 +4,7 @@
 // state signing, singleton support, and auto-discovery.
 
 import type { AnyLiveComponent, LiveComponentClass, LiveComponentConstructorOptions } from './LiveComponent'
-import { EMIT_OVERRIDE_KEY } from './LiveComponent'
+import { EMIT_OVERRIDE_KEY, LiveComponent } from './LiveComponent'
 import { STATE_DELTA_HOOK_KEY } from './managers/ComponentMessaging'
 import { SignedStateRenewer } from './SignedStateRenewer'
 import { internals } from './internals'
@@ -107,6 +107,11 @@ function addUse(uses: Map<string, number>, connId: string): boolean {
   const count = uses.get(connId) ?? 0
   uses.set(connId, count + 1)
   return count === 0
+}
+
+/** O componente definiu o próprio `setValue`: as regras de escrita são dele. */
+function overridesSetValue(component: AnyLiveComponent): boolean {
+  return component.setValue !== LiveComponent.prototype.setValue
 }
 
 /** Desfaz um uso (ou todos, na desconexão). `true` se a conexão saiu de vez. */
@@ -886,6 +891,11 @@ export class ComponentRegistry {
       if (!authResult.allowed) throw new LiveError('AUTH_DENIED', `AUTH_DENIED: ${authResult.reason}`)
     }
 
+    // `setValue` herdado grava estado como PROPERTY_UPDATE: vale a mesma lista de campos.
+    if (action === 'setValue' && componentClass.publicActions?.includes(action) && !overridesSetValue(component)) {
+      this.assertClientWritable(componentClass, isRecord(payload) ? String(payload.key) : '')
+    }
+
     return await component.executeAction?.(action, payload, caller)
   }
 
@@ -929,7 +939,11 @@ export class ComponentRegistry {
   updateProperty(componentId: string, property: string, value: unknown) {
     const component = this.components.get(componentId)
     if (!component) throw new LiveError('COMPONENT_NOT_FOUND', `Component '${componentId}' not found`)
+    this.assertClientWritable(component.constructor as LiveComponentClass, property)
+    component.setState?.({ [property]: value })
+  }
 
+  private assertClientWritable(componentClass: LiveComponentClass, property: string): void {
     // (1) Prototype-pollution defense — always rejected.
     if (property === '__proto__' || property === 'constructor' || property === 'prototype') {
       throw new LiveError('PROPERTY_REJECTED', `PROPERTY_UPDATE rejected: '${property}' is a reserved key`)
@@ -946,7 +960,6 @@ export class ComponentRegistry {
     }
 
     // (3) Allowlist check.
-    const componentClass = component.constructor as LiveComponentClass
     const explicit = componentClass.updatableFields
     const defaults = componentClass.defaultState ? Object.keys(componentClass.defaultState) : []
     const allowed = explicit ?? defaults
@@ -960,8 +973,6 @@ export class ComponentRegistry {
           `Declare it in 'static defaultState' or 'static updatableFields' to allow client writes.`,
       )
     }
-
-    component.setState?.({ [property]: value })
   }
 
   subscribeToRoom(componentId: string, roomId: string) {

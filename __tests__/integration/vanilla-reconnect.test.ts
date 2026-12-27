@@ -76,6 +76,20 @@ describe('LiveComponentHandle depois de uma queda', () => {
     expect(handle.state.count).toBe(1)
   })
 
+  it('login feito com authenticate() vale também depois da queda', async () => {
+    server.useAuth(slowAuth())
+    const conn = connection()
+    await until(() => conn.state.connected)
+    expect(await conn.authenticate({ token: 't' })).toBe(true)
+    const handle = await counter(conn)
+    await handle.call('increment')
+    await settle()
+    links[0]!.drop()
+    await until(() => handle.mounted)
+    expect(conn.state.authenticated).toBe(true)
+    expect(handle.state.count).toBe(1)
+  })
+
   it('unmount() explícito não é desfeito pela reconexão', async () => {
     const handle = await counter(connection())
     await handle.unmount()
