@@ -190,6 +190,8 @@ export interface WebSocketResponse {
     | 'FILE_UPLOAD_ERROR'
     | 'FILE_UPLOAD_START_RESPONSE'
     | 'COMPONENT_PONG'
+    // Resposta ao heartbeat `PING` do cliente
+    | 'PONG'
     // Auth system response
     | 'AUTH_RESPONSE'
     // Room system responses

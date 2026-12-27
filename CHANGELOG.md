@@ -69,6 +69,9 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **core**: lifecycle-hook and cluster-persistence errors in `ComponentRegistry` are logged instead of silently swallowed.
 - **core**: a key removed below `deepDiffDepth` (default 3) never disappeared, on the server or on clients. The delta now marks it, for component and room state.
 - **core**: singletons — using one twice on the same connection counts both uses, so unmounting one keeps the other, and `onClientJoin`/`onClientLeave` run once per connection; `onClientLeave` also runs when the connection drops; the `ERROR` event of a failed action goes only to its caller; a connection leaving no longer takes the singleton out of its rooms.
+- **core / client**: a connection that died without a close event stayed "connected" forever. The server now answers `PING` with `PONG`, and the client reconnects after 3 heartbeats in a row with nothing received (or that could not be sent). Servers that never sent a `PONG` on the connection (0.10) are not held to it, and 0.10 clients ignore the `PONG`. The first `PING` goes out as soon as the connection opens.
+- **client**: `disconnect()` and `reconnect()` reject in-flight requests with `CONNECTION_LOST` instead of leaving them to time out.
+- **client**: several `registerComponent` / `registerBinaryHandler` calls for the same id all receive messages (a singleton used twice on a page). The last one used to replace the others, and removing one silenced all.
 - Tests: Redis test files no longer share a database (parallel `flushdb` wiped each other); cluster tests wait on conditions instead of fixed sleeps; perf benchmarks get 30s timeouts.
 
 ## [0.9.0] - 2026-04-16

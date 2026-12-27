@@ -135,6 +135,23 @@ export interface LiveConnectionState {
 type StateChangeCallback = (state: LiveConnectionState) => void
 type ComponentCallback = (message: WebSocketResponse) => void
 
+/** Callbacks por componentId. Um id pode ter vários: singleton usado mais de uma vez na página. */
+type CallbackMap<T> = Map<string, Set<{ callback: T }>>
+
+function addCallback<T>(map: CallbackMap<T>, id: string, callback: T) {
+  const entry = { callback }
+  const entries = map.get(id) ?? new Set()
+  entries.add(entry)
+  map.set(id, entries)
+  return {
+    active: () => entries.has(entry) && map.get(id) === entries,
+    remove: () => {
+      entries.delete(entry)
+      if (entries.size === 0 && map.get(id) === entries) map.delete(id)
+    },
+  }
+}
+
 /**
  * Mensagens para um componente que ainda não registrou callback ficam
  * guardadas por pouco tempo e são entregues no `registerComponent`.
@@ -178,8 +195,8 @@ export class LiveConnection {
   /** true quando disconnect() foi chamado de propósito — bloqueia auto-reconnect */
   private intentionalClose = false
   private heartbeatInterval: ReturnType<typeof setInterval> | null = null
-  private componentCallbacks = new Map<string, ComponentCallback>()
-  private binaryCallbacks = new Map<string, (payload: Uint8Array) => void>()
+  private componentCallbacks: CallbackMap<ComponentCallback> = new Map()
+  private binaryCallbacks: CallbackMap<(payload: Uint8Array) => void> = new Map()
   private roomBinaryHandlers = new Set<(frame: Uint8Array) => void | boolean>()
   private _textDecoder = new TextDecoder()
   private pendingRequests = new Map<
@@ -340,12 +357,14 @@ export class LiveConnection {
           opened = true
           this.autoWsFailures = 0
           this.log('Connected', { transport: transport.kind })
+          this.beginAuthExchange()
           this.setState({ connected: true, connecting: false, transport: transport.kind })
           this.reconnectAttempts = 0
           this.startHeartbeat()
         },
         onMessage: (data) => {
           if (this.transport !== transport) return
+          this.heardFromServer = true
           this.handleIncoming(data)
         },
         onError: (error) => {
@@ -365,6 +384,7 @@ export class LiveConnection {
             auth: { authenticated: false, session: null },
           })
           this.stopHeartbeat()
+          this.endAuthExchange()
           // A resposta de um pedido em voo nunca chegará por uma conexão morta:
           // rejeita já, em vez de esperar o timeout (mount/rehydrate/action
           // ficavam parados até 5-10s antes de tentar na conexão nova).
@@ -446,6 +466,8 @@ export class LiveConnection {
     }
     this.reconnectAttempts = this.options.maxReconnectAttempts
     this.setState({ connected: false, connecting: false, connectionId: null })
+    this.endAuthExchange()
+    this.rejectPendingRequests('Connection closed')
   }
 
   /** Manual reconnect */
@@ -479,26 +501,73 @@ export class LiveConnection {
     }
   }
 
-  private consecutiveHeartbeatFailures = 0
+  /** PINGs seguidos que não puderam ser enviados. */
+  private failedBeats = 0
+  /** Intervalos seguidos sem receber nada. */
+  private silentBeats = 0
+  private heardFromServer = false
+  /** Já chegou um PONG nesta conexão. Servidores 0.10 não mandam: com eles, silêncio é normal. */
+  private serverAnswersPing = false
   private static readonly MAX_HEARTBEAT_FAILURES = 3
 
   private startHeartbeat(): void {
     this.stopHeartbeat()
-    this.consecutiveHeartbeatFailures = 0
+    this.failedBeats = 0
+    this.silentBeats = 0
+    this.heardFromServer = false
+    this.serverAnswersPing = false
+    // Já na abertura: sem o primeiro PONG, uma queda neste intervalo passaria despercebida.
+    this.beat()
     this.heartbeatInterval = setInterval(() => {
-      if (this.transport?.isOpen) {
-        this.sendMessage(clientMessages.ping()).catch(() => {
-          this.consecutiveHeartbeatFailures++
-          this.log(`Heartbeat failed (${this.consecutiveHeartbeatFailures}/${LiveConnection.MAX_HEARTBEAT_FAILURES})`)
-          if (this.consecutiveHeartbeatFailures >= LiveConnection.MAX_HEARTBEAT_FAILURES) {
-            this.log('Too many heartbeat failures, reconnecting...')
-            this.setState({ error: 'Heartbeat failed' })
-            this.reconnect()
-          }
-        })
-        this.consecutiveHeartbeatFailures = 0
-      }
+      if (!this.transport?.isOpen) return
+      if (this.heardFromServer) this.silentBeats = 0
+      else if (this.serverAnswersPing) this.silentBeats++
+      this.heardFromServer = false
+      if (this.silentBeats >= LiveConnection.MAX_HEARTBEAT_FAILURES) this.heartbeatLost()
+      else this.beat()
     }, this.options.heartbeatInterval)
+  }
+
+  private beat(): void {
+    this.sendMessage(clientMessages.ping()).then(
+      () => {
+        this.failedBeats = 0
+      },
+      () => {
+        this.failedBeats++
+        this.log(`Heartbeat failed (${this.failedBeats}/${LiveConnection.MAX_HEARTBEAT_FAILURES})`)
+        if (this.failedBeats >= LiveConnection.MAX_HEARTBEAT_FAILURES) this.heartbeatLost()
+      },
+    )
+  }
+
+  private heartbeatLost(): void {
+    this.log('Heartbeat lost, reconnecting...')
+    this.setState({ error: 'Heartbeat failed' })
+    this.reconnect()
+  }
+
+  private authExchange: Promise<void> = Promise.resolve()
+  private endAuthExchange: () => void = () => {}
+
+  private hasCredentials(): boolean {
+    const auth = this.options.auth
+    return !!auth && Object.keys(auth).some((k) => auth[k])
+  }
+
+  private beginAuthExchange(): void {
+    if (!this.hasCredentials()) return
+    this.authExchange = new Promise((resolve) => {
+      this.endAuthExchange = resolve
+    })
+  }
+
+  /**
+   * @internal Espera a resposta ao AUTH automático desta conexão (ou a queda dela).
+   * Sem credenciais, resolve logo. Estado assinado por um usuário logado só é aceito depois.
+   */
+  whenAuthSettled(): Promise<void> {
+    return this.authExchange
   }
 
   private stopHeartbeat(): void {
@@ -519,9 +588,9 @@ export class LiveConnection {
       })
 
       // Send AUTH message if credentials provided (always via socket, never in URL)
-      const auth = this.options.auth
-      if (auth && Object.keys(auth).some((k) => auth[k])) {
-        this.sendMessageAndWait(clientMessages.auth(auth))
+      if (this.hasCredentials()) {
+        const settled = this.endAuthExchange
+        this.sendMessageAndWait(clientMessages.auth(this.options.auth))
           .then((authResp) => {
             const result = readAuthPayload(authResp)
             if (result.authenticated) {
@@ -535,8 +604,11 @@ export class LiveConnection {
             }
           })
           .catch(() => {})
+          .finally(settled)
       }
     }
+
+    if (response.type === 'PONG') this.serverAnswersPing = true
 
     // Handle auth response
     if (response.type === 'AUTH_RESPONSE') {
@@ -574,19 +646,18 @@ export class LiveConnection {
 
     // Broadcast messages go to ALL components (not just sender)
     if (response.type === 'BROADCAST') {
-      this.componentCallbacks.forEach((callback, compId) => {
-        if (compId !== response.componentId) {
-          callback(response)
-        }
+      this.componentCallbacks.forEach((entries, compId) => {
+        if (compId === response.componentId) return
+        for (const { callback } of entries) callback(response)
       })
       return
     }
 
     // Route message to specific component
     if (response.componentId) {
-      const callback = this.componentCallbacks.get(response.componentId)
-      if (callback) {
-        callback(response)
+      const entries = this.componentCallbacks.get(response.componentId)
+      if (entries) {
+        for (const { callback } of entries) callback(response)
       } else {
         this.bufferUnrouted(response.componentId, response)
       }
@@ -732,8 +803,7 @@ export class LiveConnection {
       const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + idLen))
       const payload = buffer.subarray(2 + idLen)
 
-      const callback = this.binaryCallbacks.get(componentId)
-      if (callback) callback(payload)
+      for (const { callback } of this.binaryCallbacks.get(componentId) ?? []) callback(payload)
     } else if (frameType === 0x02 || frameType === 0x03) {
       // BINARY_ROOM_EVENT (0x02) or BINARY_ROOM_STATE (0x03): mesmo cabeçalho de id.
       // Route to all registered room binary handlers (RoomManager instances)
@@ -764,31 +834,28 @@ export class LiveConnection {
 
   /** Register a binary message handler for a component */
   registerBinaryHandler(componentId: string, callback: (payload: Uint8Array) => void): () => void {
-    this.binaryCallbacks.set(componentId, callback)
-    return () => {
-      this.binaryCallbacks.delete(componentId)
-    }
+    return addCallback(this.binaryCallbacks, componentId, callback).remove
   }
 
   /** Register a component message callback */
   registerComponent(componentId: string, callback: ComponentCallback): () => void {
     this.log('Registering component', componentId)
-    this.componentCallbacks.set(componentId, callback)
+    const registration = addCallback(this.componentCallbacks, componentId, callback)
     // Entrega o que chegou antes do registro (ex.: STATE_REHYDRATED, deltas do onMount).
     const buffered = this.unrouted.get(componentId)
     if (buffered) {
       this.unrouted.delete(componentId)
       if (Date.now() - buffered.at <= UNROUTED_TTL_MS) {
         for (const msg of buffered.messages) {
-          // O callback pode ter sido trocado/removido por uma mensagem anterior.
-          if (this.componentCallbacks.get(componentId) !== callback) break
+          // O callback pode ter sido removido por uma mensagem anterior.
+          if (!registration.active()) break
           if (msg instanceof Uint8Array) this.handleBinaryMessage(msg)
           else callback(msg)
         }
       }
     }
     return () => {
-      this.componentCallbacks.delete(componentId)
+      registration.remove()
       this.log('Unregistered component', componentId)
     }
   }
@@ -839,17 +906,13 @@ export class LiveConnection {
   /** Destroy the connection and clean up all resources */
   destroy(): void {
     this.destroyed = true
+    this.rejectPendingRequests('Connection destroyed')
     this.removeNetworkListeners()
     this.disconnect()
     this.componentCallbacks.clear()
     this.unrouted.clear()
     this.binaryCallbacks.clear()
     this.roomBinaryHandlers.clear()
-    for (const [, req] of this.pendingRequests) {
-      clearTimeout(req.timeout)
-      req.reject(new LiveError('CONNECTION_LOST', 'Connection destroyed'))
-    }
-    this.pendingRequests.clear()
     this.uploadAliases.clear()
     this.stateListeners.clear()
   }

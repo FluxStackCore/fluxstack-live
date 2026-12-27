@@ -509,9 +509,12 @@ export class LiveServer {
 
     // Validação de forma: cada tipo de mensagem precisa ter os campos que o
     // handler lê. Mensagem malformada → ERROR 'Invalid message' (nunca exceção).
-    // Heartbeat do cliente: só mantém a conexão ativa, não exige resposta.
-    // (Antes caía em "Unknown message type" a cada 30s.)
-    if (parsed.type === 'PING') return
+    // Heartbeat do cliente: sem a resposta ele não distingue conexão ociosa de conexão morta.
+    if (parsed.type === 'PING') {
+      const requestId = typeof parsed.requestId === 'string' ? parsed.requestId : undefined
+      sendImmediate(ws, JSON.stringify({ type: 'PONG', requestId }))
+      return
+    }
 
     const validation = parseClientMessage(parsed)
     if (!validation.ok) {
