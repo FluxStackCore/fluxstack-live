@@ -520,6 +520,12 @@ export function useLiveComponent<
     for (const key of keys) void sendPending(key)
   }, [componentId, connected, sendPending])
 
+  // A tela fechou antes de o servidor responder: sem isto o componente (e o lugar
+  // dele nas salas) ficaria no servidor até a conexão cair.
+  const discardOrphan = (id: string) => {
+    sendMessage(clientMessages.unmount(id)).catch(() => {})
+  }
+
   // ===== Mount =====
   const mount = useCallback(async () => {
     if (!connected || mountedRef.current || mountingRef.current || rehydratingRef.current || mountFailed) return
@@ -545,6 +551,7 @@ export function useLiveComponent<
       const result = response?.success ? readMountResult(response) : null
       if (result) {
         const newId = result.componentId
+        if (!hookAliveRef.current) return discardOrphan(newId)
         setComponentId(newId)
         lastComponentIdRef.current = newId
         mountedRef.current = true
@@ -629,6 +636,10 @@ export function useLiveComponent<
 
       const result = response?.success ? readRehydrateResult(response) : null
       if (result) {
+        if (!hookAliveRef.current) {
+          discardOrphan(result.newComponentId)
+          return true
+        }
         // O estado re-hidratado chega em STATE_REHYDRATED (entregue ao registrar o novo id).
         setComponentId(result.newComponentId)
         lastComponentIdRef.current = result.newComponentId

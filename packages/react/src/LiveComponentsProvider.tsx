@@ -71,6 +71,10 @@ export function LiveComponentsProvider({
   debug = false,
 }: LiveComponentsProviderProps) {
   const connectionRef = useRef<import('@fluxstack/live-client').LiveConnection | null>(null)
+  // Depois do unmount, a conexão devolvida ao pool. Os componentes avisam o servidor
+  // que saíram logo depois do provider, e outra página pode reaproveitar a conexão:
+  // sem este envio eles ficariam lá (e nas salas) até ela fechar.
+  const releasedConnRef = useRef<import('@fluxstack/live-client').LiveConnection | null>(null)
   // Pending registrations captured before the async LiveConnection import resolves.
   // Drained once connectionRef.current is set. Without this, any handler
   // registered synchronously in a child useEffect during the first render gets
@@ -180,6 +184,7 @@ export function LiveComponentsProvider({
       // Release the pooled connection. The pool handles the actual
       // disconnect after a short grace window — see connectionPool.ts.
       if (acquired) poolRelease(key)
+      releasedConnRef.current = localConn
       if (connectionRef.current === localConn) connectionRef.current = null
     }
   }, [])
@@ -188,7 +193,7 @@ export function LiveComponentsProvider({
   const getConn = () => connectionRef.current
 
   const sendMessage = useCallback(async (message: LiveOutgoingMessage) => {
-    const conn = getConn()
+    const conn = getConn() ?? (message.type === 'COMPONENT_UNMOUNT' ? releasedConnRef.current : null)
     if (!conn) throw new LiveError('NOT_CONNECTED', 'Not connected')
     return conn.sendMessage(message)
   }, [])
