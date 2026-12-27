@@ -619,15 +619,17 @@ export function useLiveComponent<
   }, [setProperty])
 
   // ===== Sync =====
+  // Envia já o que ainda não chegou ao servidor, sem esperar o debounce de cada campo.
   const sync = useCallback(async () => {
-    const promises: Promise<void>[] = []
-    for (const [key, value] of localFieldValues.current) {
-      if (value !== stateData[key]) {
-        promises.push(setProperty(key, value))
-      }
-    }
-    await Promise.all(promises)
-  }, [stateData, setProperty])
+    await Promise.all([...pendingChanges.current].map(async ([key, change]) => {
+      if (change.synced) return
+      const timer = debounceTimers.current.get(key)
+      if (timer) clearTimeout(timer)
+      await sendPending(key)
+      // O que foi digitado durante o envio continua valendo.
+      if (localFieldValues.current.get(key) === change.value) localFieldValues.current.delete(key)
+    }))
+  }, [sendPending])
 
   // ===== Field Binding =====
   const createFieldBinding = useCallback(<K extends keyof TState>(

@@ -58,6 +58,7 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **core**: assigning a whole object through the state proxy (`this.state.tags = {...}`) now emits a deep diff; removed keys used to survive on clients.
 - **core**: leaving a room twice, or leaving without being a member, no longer runs `onLeave` (wrong online counts); joining cancels the pending destruction of an empty room.
 - **client**: binary room frames that arrive before the component registers are kept and delivered, instead of lost.
+- **react**: `await $sync()` resolved before sending the fields (default sync mode), so a submit right after it could miss the last edit. It now sends pending fields immediately and waits for the server.
 - **react**: messages kept during mount were discarded, so after a reload the screen showed the initial state while the server had the restored one.
 - **client**: in-flight requests are rejected as soon as the transport closes instead of waiting for the timeout.
 - **vue / plugin-kit / cli**: 15 bugs found by new tests (see `.ai-notes/bugs/2026-09-26-testes-vue-pluginkit-cli.md`), incl. the CLI inspector never recognising mounts.
