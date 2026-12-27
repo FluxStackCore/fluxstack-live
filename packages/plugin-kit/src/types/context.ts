@@ -78,7 +78,14 @@ export interface RequestContext {
   headers: Record<string, string>
   query: Record<string, string>
   params: Record<string, string>
+  /**
+   * Corpo JSON já lido. Só é preenchido quando algum plugin registrado declara
+   * `requestBody: true` (ler o corpo em toda requisição custa caro). Prefira
+   * `readBody()`, que lê sob demanda.
+   */
   body?: unknown
+  /** Lê o corpo JSON sob demanda (uma vez; chamadas seguintes reusam). `undefined` se não for JSON. */
+  readBody?: () => Promise<unknown>
   user?: unknown
   startTime: number
   handled?: boolean

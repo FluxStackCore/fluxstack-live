@@ -44,6 +44,11 @@ export interface Plugin<TConfig = unknown> {
   author?: string
   dependencies?: string[]
   priority?: number | PluginPriority
+  /**
+   * O plugin lê `context.body` nos hooks de requisição. Quando nenhum plugin
+   * declara isso, o framework não lê o corpo antecipadamente (use `readBody()`).
+   */
+  requestBody?: boolean
   category?: string
   tags?: string[]
 
