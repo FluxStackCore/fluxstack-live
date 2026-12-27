@@ -1,230 +1,233 @@
-# @fluxstack/live
+# FluxStack Live
 
-Real-time server-client state synchronization for any Node.js framework.
+**State lives on the server. Screens follow it.**
 
-Live Components turn server-side classes into reactive state that syncs automatically with connected clients over WebSocket. Write your logic once on the server, and clients receive state updates in real-time.
+You write a class. Its state is synced to every connected browser, and its methods become functions the browser can call. Change a field on the server and the screens change, with no events to name, no payloads to version and no reducer to keep in step.
+
+```ts
+import { LiveComponent } from '@fluxstack/live'
+
+class Counter extends LiveComponent<typeof Counter.defaultState> {
+  static componentName = 'Counter'
+  static defaultState = { count: 0 }
+  static publicActions = ['increment'] as const
+
+  increment() {
+    this.state.count++ // every screen using this counter updates
+  }
+}
+```
+
+It runs on Bun or Node.js, with Elysia, Express or Fastify, and talks to React, Vue or plain JavaScript. It is also what powers real time in [FluxStack](https://github.com/FluxStackCore/FluxStack), the full-stack framework; if you are starting a project from scratch, `bunx create-fluxstack my-app` gives you all of this already wired.
+
+## Try it in two files
+
+No bundler, no framework on the screen:
+
+```bash
+npm install @fluxstack/live @fluxstack/live-express @fluxstack/live-client express ws
+```
+
+```js
+// server.mjs
+import { createServer } from 'node:http'
+import { fileURLToPath } from 'node:url'
+import express from 'express'
+import { LiveComponent, LiveServer } from '@fluxstack/live'
+import { ExpressTransport } from '@fluxstack/live-express'
+
+class Counter extends LiveComponent {
+  static componentName = 'Counter'
+  static singleton = true // one counter for everybody
+  static defaultState = { count: 0 }
+  static updatableFields = [] // the browser cannot write the state directly
+  static publicActions = ['increment'] // it can only call this
+
+  increment() {
+    this.state.count++
+  }
+}
+
+const app = express()
+const httpServer = createServer(app)
+
+const live = new LiveServer({
+  transport: new ExpressTransport(app, httpServer),
+  components: [Counter],
+})
+await live.start()
+
+const client = fileURLToPath(import.meta.resolve('@fluxstack/live-client/browser'))
+app.get('/live-client.js', (_req, res) => res.sendFile(client))
+app.use(express.static('public'))
+httpServer.listen(3000)
+```
+
+```html
+<!-- public/index.html -->
+<!doctype html>
+<button id="count">0</button>
+<script src="/live-client.js"></script>
+<script>
+  const button = document.getElementById('count')
+  const counter = FluxstackLive.useLive('Counter', { count: 0 })
+
+  counter.on((state) => (button.textContent = state.count))
+  button.onclick = () => counter.call('increment')
+</script>
+```
+
+Run `node server.mjs`, open <http://localhost:3000> in two windows and click.
+
+## The same counter in React
+
+```tsx
+import { LiveComponentsProvider, useLiveComponent } from '@fluxstack/live-react'
+
+function Counter() {
+  const counter = useLiveComponent('Counter', { count: 0 })
+
+  return (
+    <button disabled={!counter.$ready} onClick={() => counter.$call('increment')}>
+      {counter.$state.count}
+    </button>
+  )
+}
+
+export function App() {
+  return (
+    <LiveComponentsProvider>
+      <Counter />
+    </LiveComponentsProvider>
+  )
+}
+```
+
+Pass the class instead of the name, `Live.use(Counter)`, and the actions, payloads and return values are typed from the server code. That takes one Vite plugin to keep the class out of the browser: see [live-react](./packages/react/README.md#typed-from-the-server-class).
 
 ## Packages
 
-| Package | Description |
-|---|---|
-| `@fluxstack/live` | Framework-agnostic core (LiveServer, ComponentRegistry, auth, security, rooms) |
-| `@fluxstack/live-elysia` | Elysia.js transport adapter |
-| `@fluxstack/live-express` | Express transport adapter |
-| `@fluxstack/live-fastify` | Fastify transport adapter |
-| `@fluxstack/live-client` | Browser WebSocket client |
-| `@fluxstack/live-react` | React hooks and providers (`Live.use()`) |
-| `@fluxstack/live-vue` | Vue 3 composables (`useLive()`, `provideLiveConnection()`) |
-| `@fluxstack/live-redis` | Redis adapters for horizontal scaling (experimental) |
+Pick the core, one server adapter and one client.
 
-## Quick Start
+|                      | Package                                                    | What it is                                                                  |
+| -------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------- |
+| **Core**             | [`@fluxstack/live`](./packages/core)                       | `LiveComponent`, `LiveRoom`, `LiveServer`, auth, security                    |
+| **Server**           | [`@fluxstack/live-elysia`](./packages/elysia)              | Elysia (Bun)                                                                |
+|                      | [`@fluxstack/live-express`](./packages/express)            | Express                                                                     |
+|                      | [`@fluxstack/live-fastify`](./packages/fastify)            | Fastify                                                                     |
+| **Client**           | [`@fluxstack/live-react`](./packages/react)                | React: `Live.use()`                                                         |
+|                      | [`@fluxstack/live-vue`](./packages/vue)                    | Vue 3: `useLive()`                                                          |
+|                      | [`@fluxstack/live-client`](./packages/client)              | Any other screen, or none                                                   |
+| **When you need it** | [`@fluxstack/spatial-room`](./packages/spatial-room)       | Rooms for games: events reach only who is near                              |
+|                      | [`@fluxstack/live-cli`](./packages/cli)                    | Watch the traffic and call actions from the terminal                        |
+|                      | [`@fluxstack/live-redis`](./packages/redis)                | Several servers (experimental)                                              |
+|                      | [`@fluxstack/plugin-kit`](./packages/plugin-kit)           | The plugin system of FluxStack, usable on its own                           |
 
-### Server (Elysia)
+## What a component can be
 
-```typescript
-import { Elysia } from 'elysia'
-import { LiveServer } from '@fluxstack/live'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
-import { join } from 'path'
+- **Private to each visitor**, by default: every mount creates its own instance.
+- **Shared by everyone**, with `static singleton = true`.
+- **Shared by a group**, through a room: a chat, a match, a document.
 
-// Add this import AFTER first run (start() generates this file)
-import { liveComponentClasses } from './components/auto-generated-components'
+A typed room keeps state and events for its members, and secrets for itself:
 
-const app = new Elysia()
-const server = new LiveServer({
-  transport: new ElysiaTransport(app),
-  componentsPath: join(import.meta.dir, 'components'), // auto-discovers on start()
-  components: liveComponentClasses,                     // included in production bundle
-})
-
-await server.start()
-app.listen(3000)
-```
-
-> **First run:** Start the server with just `componentsPath` (without the import). `start()` generates `auto-generated-components.ts` in the components directory. Then add the import and `components: liveComponentClasses` to your code.
->
-> **Why both?** In dev, `componentsPath` discovers components via dynamic `import()` from the filesystem — no setup needed. But production bundlers (like `bun build`) compile everything into one file, so dynamic filesystem imports are lost and the server would start with 0 components. The `components[]` import gives the bundler a static import chain to follow, ensuring all component classes end up in the bundle.
-
-### Component
-
-```typescript
-import { LiveComponent } from '@fluxstack/live'
-
-export class Counter extends LiveComponent<{ count: number }> {
-  static componentName = 'Counter'
-  static defaultState = { count: 0 }
-  static publicActions = ['increment', 'decrement'] as const
-
-  increment() {
-    this.setState({ count: this.state.count + 1 })
-  }
-
-  decrement() {
-    this.setState({ count: this.state.count - 1 })
-  }
-}
-```
-
-### Client (React)
-
-```tsx
-import { Live } from '@fluxstack/live-react'
-import { Counter } from '@server/live/Counter'
-
-function App() {
-  const counter = Live.use(Counter)
-
-  return (
-    <div>
-      <p>Count: {counter.count}</p>
-      <button onClick={() => counter.increment()}>+</button>
-      <button onClick={() => counter.decrement()}>-</button>
-    </div>
-  )
-}
-```
-
-> Import the component **class** (not `import type`): `Live.use()` reads its name, initial state and actions from it. Add `liveStripPlugin()` from `@fluxstack/live/build` to your Vite config so the server code stays out of the browser bundle. It acts on `@server/live/*` imports made from files inside a `client/` folder.
-
-## Features
-
-- **Auto-discovery**: Point `componentsPath` to a directory — `start()` discovers components and generates `auto-generated-components.ts` automatically
-- **Singletons**: `static singleton = true` — one instance shared by all clients
-- **Typed Rooms**: `LiveRoom<TState, TMeta, TEvents>` with end-to-end type inference and binary msgpack codec
-- **Auth**: Per-component and per-action authorization (`static auth`, `static actionAuth`)
-- **State signing**: HMAC-SHA256 state signing for tamper detection + rehydration on reconnect
-- **Rate limiting**: Per-action rate limits (`static actionRateLimit`)
-- **Binary delta**: Deep diff + msgpack — only changed fields sent over the wire, zero npm dependencies
-- **Horizontal scaling** (experimental): Cluster adapter for multi-server singleton coordination
-
-## Typed Rooms (LiveRoom)
-
-Define rooms as classes with typed state, events, and metadata. The binary codec (msgpack) is used automatically — no configuration needed.
-
-### Room Definition
-
-```typescript
+```ts
+// live/rooms/ChatRoom.ts
 import { LiveRoom, type RoomJoinContext } from '@fluxstack/live'
 
-export interface Message { from: string; text: string; timestamp: number }
+export interface Message {
+  from: string
+  text: string
+}
 
-export class ChatRoom extends LiveRoom<
-  { messages: Message[]; userCount: number },                   // TState (synced)
-  { topic: string },                                            // TMeta (server-only)
-  { 'message:new': Message; 'user:joined': { name: string } }   // TEvents
-> {
-  static roomName = 'chat'  // rooms are created as "chat:{id}"
-  static defaultState = { messages: [] as Message[], userCount: 0 }
-  static defaultMeta = { topic: 'general' }
+export class ChatRoom extends LiveRoom<{ online: number }, { banned: string[] }, { message: Message }> {
+  static roomName = 'chat' // ids look like "chat:lobby"
+  static defaultState = { online: 0 } // synced to the members
+  static defaultMeta = { banned: [] as string[] } // never leaves the server
+  static $options = { maxMembers: 100, clientEvents: [] } // browsers cannot emit events themselves
 
   onJoin(ctx: RoomJoinContext) {
-    this.setState({ userCount: this.state.userCount + 1 })
-    this.emit('user:joined', { name: ctx.userId ?? 'Anonymous' })
+    if (ctx.session && this.meta.banned.includes(ctx.session.id)) return false // refused
+    this.setState({ online: this.state.online + 1 })
   }
 
   onLeave() {
-    this.setState({ userCount: this.state.userCount - 1 })
+    this.setState({ online: this.state.online - 1 })
   }
 
-  sendMessage(from: string, text: string) {
-    const msg = { from, text, timestamp: Date.now() }
-    this.emit('message:new', msg)  // binary msgpack broadcast to all members
-    return msg
+  say(message: Message) {
+    this.emit('message', message)
   }
 }
 ```
 
-### Server Component
-
-```typescript
+```ts
+// live/LiveChat.ts
 import { LiveComponent } from '@fluxstack/live'
 import { ChatRoom, type Message } from './rooms/ChatRoom'
 
-export class LiveChat extends LiveComponent<{ messages: Message[] }> {
+export class LiveChat extends LiveComponent<typeof LiveChat.defaultState> {
   static componentName = 'LiveChat'
   static defaultState = { messages: [] as Message[] }
+  static updatableFields = [] as const
   static publicActions = ['send'] as const
 
-  protected onMount() {
-    const room = this.$room(ChatRoom, 'general')  // fully typed
-    room.join()
-    room.on('message:new', (msg) => {              // msg is typed as Message
-      this.setState({ messages: [...this.state.messages, msg] })
+  protected async onMount() {
+    const room = this.$room(ChatRoom, 'lobby')
+    room.on('message', (message) => {
+      this.state.messages = [...this.state.messages.slice(-99), message]
     })
+    await room.join()
   }
 
   send(payload: { text: string }) {
-    const room = this.$room(ChatRoom, 'general')
-    room.emit('message:new', { from: 'user', text: payload.text, timestamp: Date.now() })
+    const from = this.$auth.session?.id ?? 'guest'
+    this.$room(ChatRoom, 'lobby').say({ from, text: String(payload.text).slice(0, 500) })
   }
 }
 ```
 
-### Client (React)
+Register both: `new LiveServer({ transport, components: [LiveChat], rooms: [ChatRoom] })`.
 
-```tsx
-import { Live } from '@fluxstack/live-react'
-import { useEffect } from 'react'
-import { LiveChat } from '@server/live/LiveChat'
-import type { ChatRoom } from '@server/live/rooms/ChatRoom'
+## On the wire
 
-function Chat() {
-  const chat = Live.use(LiveChat)
-  const { $room } = chat
+- **Transports.** WebSocket is always on. `sse: true` adds Server-Sent Events with POST, and `http: true` adds long-polling. The client takes one of them, a list in order of preference, or `'auto'` (WebSocket, then SSE, then HTTP). Auth, rooms and limits work the same on all three. Details in [transports](./specs/07-transports.md).
+- **Small messages.** State changes are sent as a diff. Room messages are encoded in msgpack once and delivered to every member.
+- **Reconnection.** The client keeps trying, and restores the component from a copy of its state signed by the server. A tampered copy is refused.
 
-  // Listen to binary room events (typed!)
-  useEffect(() => $room<ChatRoom>('chat:general').on('message:new', (msg) => {
-    console.log(msg.from, msg.text)  // fully typed
-  }), [$room])
+## Security
 
-  return (
-    <div>
-      {chat.messages.map(m => <p key={m.timestamp}>{m.text}</p>)}
-      <button onClick={() => chat.send({ text: 'Hello!' })}>Send</button>
-    </div>
-  )
-}
+- A browser can call only the methods in `publicActions`.
+- It can write only the fields in `updatableFields`. If you leave that out, every field of `defaultState` is writable, so set it.
+- Login, roles, permissions and custom checks go in `static auth` and `static actionAuth`.
+- `static actionSchemas` validates payloads, `static actionRateLimit` limits calls, and `allowedOrigins` restricts who connects.
+- The routes that list components and publish into rooms answer 403 until you pass `authorizeHttp`.
+
+TypeScript types do not exist at run time: check payloads inside the action, or with a schema.
+
+## Several servers (experimental)
+
+`@fluxstack/live-redis` coordinates singletons between servers: one server owns the instance, and the others forward actions to it.
+
+```ts
+import { Elysia } from 'elysia'
+import Redis from 'ioredis'
+import { LiveServer } from '@fluxstack/live'
+import { ElysiaTransport } from '@fluxstack/live-elysia'
+import { RedisClusterAdapter } from '@fluxstack/live-redis'
+import { Counter } from './live/Counter'
+
+const app = new Elysia()
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+
+const server = new LiveServer({
+  transport: new ElysiaTransport(app),
+  components: [Counter],
+  cluster: new RedisClusterAdapter({ redis }),
+})
 ```
 
-### Binary Protocol
-
-Room events and state updates are automatically serialized with msgpack (zero npm dependencies). The wire format:
-
-```
-[frameType:u8][compIdLen:u8][compId:utf8][roomIdLen:u8][roomId:utf8][eventLen:u16BE][event:utf8][payload:msgpack]
-```
-
-- Frame type `0x02`: Room event broadcast
-- Frame type `0x03`: Room state update (deep diff — only changed fields)
-
-The server encodes the payload once and prepends a per-member header, so broadcast cost is O(1) encode + O(n) header prepend.
-
-### Custom Codec
-
-Override the default msgpack codec per room:
-
-```typescript
-export class MyRoom extends LiveRoom<...> {
-  static roomName = 'my'
-  static $options = { codec: 'json' as const }  // JSON over binary frames
-  // or: static $options = { codec: myCustomCodec }  // { encode, decode }
-}
-```
-
-### State Delta Sync
-
-Room state updates use deep diff by default. When you call `setState({ score: 10 })`, the server:
-
-1. Computes `computeDeepDiff(currentState, updates)` — only changed fields
-2. Encodes the delta with msgpack
-3. Broadcasts the binary frame to all room members
-4. Client applies `deepMerge(localState, delta)` — preserves unchanged fields
-
-## Horizontal Scaling (Cluster)
-
-When running multiple server instances behind a load balancer, singletons need coordination — only one server should own the instance, and others must proxy to it.
-
-> **Experimental.** Known limits in 0.11:
+> **Known limits in 0.11:**
 >
 > - **Rooms do not cross instances.** Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server.
 > - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
@@ -232,125 +235,23 @@ When running multiple server instances behind a load balancer, singletons need c
 >
 > A single server is not affected by any of this.
 
-The cluster adapter coordinates this:
+How ownership, failover and the Redis keys work, and every option, is in [live-redis](./packages/redis/README.md). For another backend, implement `IClusterAdapter`.
 
-```typescript
-import { Elysia } from 'elysia'
-import Redis from 'ioredis'
-import { LiveServer } from '@fluxstack/live'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
-import { RedisClusterAdapter } from '@fluxstack/live-redis'
-
-const app = new Elysia()
-const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
-
-const server = new LiveServer({
-  transport: new ElysiaTransport(app),
-  componentsPath: './src/components',
-  cluster: new RedisClusterAdapter({ redis }),
-})
-```
-
-No changes to components or client code. The cluster adapter manages:
-
-- **Singleton ownership**: Atomic claim via Redis `SET NX EX`. First server wins, others create transparent proxies.
-- **Action forwarding**: Actions on proxy servers are forwarded to the owner via Redis pub/sub.
-- **State delta broadcasting**: Owner publishes state changes; proxy servers relay to their local clients.
-- **Failover recovery**: If the owner crashes, its claim expires (TTL). The next server claims ownership and recovers state from Redis.
-- **Split-brain protection**: Heartbeat verifies ownership before renewing. If another server took over, the old owner is notified and stops serving.
-
-### Architecture
-
-```
-                    Load Balancer
-                   /             \
-            Server A              Server B
-            (owner)               (proxy)
-               |                     |
-         [CounterSingleton]    [RemoteProxy]
-          state: {count: 5}     lastState: {count: 5}
-               |                     |
-            clients               clients
-            ws1, ws2              ws3, ws4
-               \                   /
-                \                 /
-              Redis (pub/sub + state mirror)
-              - singleton:Counter → "instA:live-xxx"
-              - singleton-state:Counter → {count: 5}
-```
-
-### Redis Keys
-
-| Key Pattern | TTL | Purpose |
-|---|---|---|
-| `fluxstack:cluster:singleton:{name}` | 30s (heartbeat) | Ownership claim (atomic SET NX) |
-| `fluxstack:cluster:singleton-state:{name}` | 1h | State mirror (survives crash) |
-| `fluxstack:cluster:state:{componentId}` | 1h | Per-component state snapshot |
-| `fluxstack:cluster:delta` (channel) | - | State delta pub/sub (global) |
-| `fluxstack:cluster:actions:{instanceId}` (channel) | - | Action forwarding (per-instance) |
-
-### Configuration
-
-```typescript
-new RedisClusterAdapter({
-  redis,                          // ioredis client (required)
-  subscriber: subscriberRedis,    // separate client for subscriptions (optional, auto-created)
-  prefix: 'fluxstack:cluster:',   // key prefix (default)
-  stateTtl: 3600,                 // state mirror TTL in seconds (default: 1h)
-  singletonTtl: 30,               // singleton claim TTL in seconds (default: 30s)
-  heartbeatInterval: 10_000,      // heartbeat interval in ms (default: 10s)
-  actionTimeout: 5_000,           // action forwarding timeout in ms (default: 5s)
-})
-```
-
-### Custom Adapter
-
-Implement `IClusterAdapter` to use a different backend (e.g., NATS, Kafka, etcd):
-
-```typescript
-import type { IClusterAdapter } from '@fluxstack/live'
-
-class MyClusterAdapter implements IClusterAdapter {
-  readonly instanceId: string
-  // ... implement all methods
-}
-```
-
-## Room Scaling
-
-For cross-instance room events (separate from singleton coordination):
-
-```typescript
-import { RedisRoomAdapter } from '@fluxstack/live-redis'
-
-const server = new LiveServer({
-  transport: new ElysiaTransport(app),
-  roomPubSub: new RedisRoomAdapter({ redis }),   // room events across instances
-  cluster: new RedisClusterAdapter({ redis }),    // singleton coordination
-})
-```
-
-## Development
+## Working on this repository
 
 ```bash
-# Install
 bun install
-
-# Build all packages
-bun run build
-
-# Build specific package
-bun run build:core
-bun run build:client
-bun run build:react
-
-# Run tests
-bunx vitest run
-
-# Type check
-bunx tsc -p packages/core/tsconfig.json --noEmit
+bun run build                                          # every package
+bun run build:core                                     # just one: build:client, build:react, build:adapters...
+bunx vitest run                                        # tests
+bunx tsc -p packages/core/tsconfig.json --noEmit       # types
+bun run lint
 ```
+
+The tests of `live-redis` need a Redis on port 16379: `docker run -d -p 16379:6379 redis:7-alpine`. The packages use each other through `dist/`, so rebuild one before testing another that depends on it.
+
+What changed: [CHANGELOG.md](./CHANGELOG.md). How each part works inside, in Portuguese: [specs](./specs/README.md).
 
 ## License
 
-MIT
+[MIT](./LICENSE)

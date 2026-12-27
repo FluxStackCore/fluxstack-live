@@ -1,6 +1,8 @@
 # @fluxstack/live-redis
 
-Redis adapters for `@fluxstack/live` horizontal scaling.
+**Several [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live) servers, one singleton.**
+
+One server owns the instance. The others forward actions to it through Redis and pass the state changes on to their own clients.
 
 > **Experimental.** Known limits in 0.11:
 >
@@ -10,124 +12,101 @@ Redis adapters for `@fluxstack/live` horizontal scaling.
 >
 > A single server is not affected by any of this.
 
-Provides two adapters:
-
-| Adapter               | Purpose                                                    |
-| --------------------- | ---------------------------------------------------------- |
-| `RedisRoomAdapter`    | Publishes room events and state to Redis                   |
-| `RedisClusterAdapter` | Singleton coordination, state mirroring, action forwarding |
-
-## Installation
+## Install
 
 ```bash
-bun add @fluxstack/live-redis ioredis
+bun add @fluxstack/live @fluxstack/live-redis ioredis
 ```
 
-## RedisClusterAdapter
+## Start
 
-Enables multiple server instances to share singleton components transparently. One server owns the singleton, others create proxies that forward actions and receive state updates.
-
-### Usage
-
-```typescript
+```ts
+import { Elysia } from 'elysia'
 import Redis from 'ioredis'
-import { LiveServer } from '@fluxstack/live'
+import { LiveComponent, LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
 import { RedisClusterAdapter } from '@fluxstack/live-redis'
 
+class Counter extends LiveComponent<typeof Counter.defaultState> {
+  static componentName = 'Counter'
+  static singleton = true // only singletons are shared between servers
+  static defaultState = { count: 0 }
+  static updatableFields = [] as const
+  static publicActions = ['increment'] as const
+
+  increment() {
+    this.state.count++
+  }
+}
+
+const app = new Elysia()
 const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
 
-const server = new LiveServer({
+const live = new LiveServer({
   transport: new ElysiaTransport(app),
-  componentsPath: './src/components',
+  components: [Counter],
   cluster: new RedisClusterAdapter({ redis }),
 })
+
+await live.start()
+app.listen(3000)
 ```
 
-### How It Works
+Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 
-1. **Client mounts a singleton** on Server A. Server A claims ownership via `SET NX EX` (atomic, with TTL).
-2. **Client mounts same singleton** on Server B. Server B sees the claim, creates a remote proxy instead of a local instance.
-3. **Client on Server B calls an action**. The action is forwarded to Server A via Redis pub/sub. Server A executes it and returns the result.
-4. **Server A's singleton changes state**. The delta is published via Redis pub/sub. Server B receives it and forwards to its local WebSocket clients.
-5. **Server A crashes**. The claim TTL (30s) expires. Server B mounts the singleton, claims it, and recovers state from `singleton-state:{name}` (persisted with 1h TTL).
+## The two adapters
 
-### Split-Brain Protection
+| Adapter               | `LiveServer` option | Purpose                                                    |
+| --------------------- | ------------------- | ---------------------------------------------------------- |
+| `RedisClusterAdapter` | `cluster`           | Singleton coordination, state mirroring, action forwarding |
+| `RedisRoomAdapter`    | `roomPubSub`        | Publishes room events, membership and state to Redis       |
 
-- **Heartbeat verification**: Every 10s, the owner verifies its claim still exists in Redis before renewing. If another instance took over, the owner stops serving and notifies clients.
-- **Action guard**: Before executing a forwarded action, the owner verifies ownership in Redis. Rejects with `OWNERSHIP_LOST` if stolen.
-- **Ownership lost callback**: When split-brain is detected, local singleton is destroyed and clients are notified.
+`RedisRoomAdapter` only publishes: members on other instances are not notified. If another process needs the events, call `adapter.subscribe()` there yourself. The two adapters can be used together, each created with `{ redis }`.
 
-### Options
+## How a singleton is shared
 
-```typescript
-interface RedisClusterAdapterOptions {
-  redis: Redis // ioredis client for commands
-  subscriber?: Redis // separate client for subscriptions (auto-created if omitted)
-  prefix?: string // key prefix (default: 'fluxstack:cluster:')
-  stateTtl?: number // state mirror TTL in seconds (default: 3600)
-  singletonTtl?: number // singleton claim TTL in seconds (default: 30)
-  heartbeatInterval?: number // heartbeat interval in ms (default: 10000)
-  actionTimeout?: number // action forwarding timeout in ms (default: 5000)
-}
-```
+1. **A client mounts it on server A.** A claims ownership with `SET NX EX`: atomic, with an expiry.
+2. **Another client mounts it on server B.** B sees the claim and creates a remote proxy instead of a second instance.
+3. **That client calls an action.** B forwards it to A through pub/sub, A executes it and returns the result.
+4. **The state changes on A.** The delta is published, and B sends it to its own clients.
+5. **A crashes.** Its claim expires (30 s). B mounts the singleton, claims it and recovers the last state, which Redis keeps for 1 h.
 
-### Redis Keys
+### If two servers think they are the owner
 
-| Key                                       | TTL            | Description                                      |
-| ----------------------------------------- | -------------- | ------------------------------------------------ |
-| `{prefix}singleton:{componentName}`       | `singletonTtl` | Ownership claim. Value: `instanceId:componentId` |
-| `{prefix}singleton-state:{componentName}` | `stateTtl`     | Last known state. Survives owner crash           |
-| `{prefix}state:{componentId}`             | `stateTtl`     | Per-component state snapshot                     |
-| `{prefix}delta` (pub/sub)                 | -              | State delta broadcast channel                    |
-| `{prefix}actions:{instanceId}` (pub/sub)  | -              | Action forwarding channel (per instance)         |
+- **Heartbeat.** Every 10 s the owner checks that the claim is still its own before renewing it.
+- **Action guard.** Before executing a forwarded action, the owner checks again. If it lost the claim, the action is refused with `OWNERSHIP_LOST`.
+- **Handover.** A server that lost ownership destroys its local instance and notifies the clients.
 
-## RedisRoomAdapter
+## Options
 
-Publishes room events, membership and state to Redis. `LiveRoomManager` does not subscribe to them yet, so members on other instances are not notified; call `adapter.subscribe()` yourself if you need the events elsewhere.
+`RedisClusterAdapter`:
 
-### Usage
+| Option              | Default                | Purpose                                                     |
+| ------------------- | ---------------------- | ----------------------------------------------------------- |
+| `redis`             | required               | `ioredis` client for commands                               |
+| `subscriber`        | created for you        | Separate client for subscriptions                           |
+| `prefix`            | `'fluxstack:cluster:'` | Prefix of the keys                                          |
+| `singletonTtl`      | `30`                   | Expiry of the ownership claim, in seconds                   |
+| `stateTtl`          | `3600`                 | How long the mirrored state is kept, in seconds             |
+| `heartbeatInterval` | `10000`                | Interval between ownership checks, in ms                    |
+| `actionTimeout`     | `5000`                 | How long to wait for a forwarded action, in ms              |
 
-```typescript
-import Redis from 'ioredis'
-import { LiveServer } from '@fluxstack/live'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
-import { RedisRoomAdapter } from '@fluxstack/live-redis'
+## Redis keys
 
-const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+| Key                                       | Expiry         | Content                                           |
+| ----------------------------------------- | -------------- | ------------------------------------------------- |
+| `{prefix}singleton:{componentName}`       | `singletonTtl` | Ownership claim: `instanceId:componentId`         |
+| `{prefix}singleton-state:{componentName}` | `stateTtl`     | Last known state. Survives a crash of the owner   |
+| `{prefix}state:{componentId}`             | `stateTtl`     | State of each component                           |
+| `{prefix}delta` (pub/sub)                 |                | Channel of state changes                          |
+| `{prefix}actions:{instanceId}` (pub/sub)  |                | Channel of forwarded actions, one per instance    |
 
-const server = new LiveServer({
-  transport: new ElysiaTransport(app),
-  roomPubSub: new RedisRoomAdapter({ redis }),
-})
-```
+## Another backend
 
-## Using both adapters
+Implement `IClusterAdapter`, exported by `@fluxstack/live`, and pass it in `cluster`.
 
-```typescript
-const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
+## Links
 
-const server = new LiveServer({
-  transport: new ElysiaTransport(app),
-  componentsPath: './src/components',
-  roomPubSub: new RedisRoomAdapter({ redis }),
-  cluster: new RedisClusterAdapter({ redis }),
-})
-```
-
-## Custom Adapter
-
-Implement `IClusterAdapter` from `@fluxstack/live` to use a different backend:
-
-```typescript
-import type { IClusterAdapter } from '@fluxstack/live'
-
-class NatsClusterAdapter implements IClusterAdapter {
-  readonly instanceId: string
-  // ... implement all IClusterAdapter methods
-}
-```
-
-## License
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · [Failover example](https://github.com/FluxStackCore/fluxstack-live/tree/main/examples/cluster-failover) · [Changelog](https://github.com/FluxStackCore/fluxstack-live/blob/main/CHANGELOG.md)
 
 MIT

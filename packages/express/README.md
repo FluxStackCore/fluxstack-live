@@ -1,112 +1,100 @@
 # @fluxstack/live-express
 
-Express transport adapter for `@fluxstack/live`.
+**Real-time components on the [Express](https://expressjs.com) app you already have.**
 
-## Installation
+The adapter that connects [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live) to Express, on Node.js or Bun. Your routes and middleware stay where they are.
+
+## Install
 
 ```bash
 npm install @fluxstack/live @fluxstack/live-express express ws
 ```
 
-## Usage
+Express 4 or newer, `ws` 8 or newer.
 
-### Middleware (Simplest)
+## Start
 
-```typescript
+```ts
+import { createServer } from 'node:http'
+import express from 'express'
+import { LiveComponent, LiveServer } from '@fluxstack/live'
+import { ExpressTransport } from '@fluxstack/live-express'
+
+class Counter extends LiveComponent<typeof Counter.defaultState> {
+  static componentName = 'Counter'
+  static singleton = true // one counter for everybody
+  static defaultState = { count: 0 }
+  static updatableFields = [] as const // the browser cannot write the state directly
+  static publicActions = ['increment'] as const // it can only call this
+
+  increment() {
+    this.state.count++
+  }
+}
+
+const app = express()
+const httpServer = createServer(app)
+
+const live = new LiveServer({
+  transport: new ExpressTransport(app, httpServer),
+  components: [Counter],
+  sse: true, // optional, next to WebSocket
+  http: true, // optional
+})
+
+await live.start()
+httpServer.listen(3000) // httpServer, not app
+```
+
+Now use `Counter` from [React](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#readme), [Vue](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/vue#readme) or [plain JavaScript](https://github.com/FluxStackCore/fluxstack-live#try-it-in-two-files). All the options are in [`LiveServer`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/core#liveserver-options).
+
+## Shortcuts
+
+Two helpers do the wiring for you. They load the components from a folder, with an absolute path, and serve the browser client at `/live-client.js` when running on Node.js.
+
+As a middleware:
+
+```ts
+import { join } from 'node:path'
 import express from 'express'
 import { live } from '@fluxstack/live-express'
 
 const app = express()
-app.use(live(app, { componentsPath: './components' }))
+app.use(live(app, { componentsPath: join(import.meta.dirname, 'components') }))
 app.listen(3000)
 ```
 
-### Factory (Access to LiveServer)
+Or as a function that hands you the server:
 
-```typescript
+```ts
+import { join } from 'node:path'
 import express from 'express'
 import { expressLive } from '@fluxstack/live-express'
 
-const app = express()
-const { httpServer, liveServer } = await expressLive(app, {
-  componentsPath: './components',
+const { httpServer, liveServer } = await expressLive(express(), {
+  componentsPath: join(import.meta.dirname, 'components'),
 })
 httpServer.listen(3000)
 ```
 
-### Advanced (Manual Wiring)
+They accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `clientPath`, `roomPubSub`, `cluster`, `debug` and the options below. For SSE, long-polling or a list of classes, wire it by hand as in the first example. On Windows with Node.js the folder scan finds nothing: use the list of classes.
 
-```typescript
+## WebSocket options
+
+```ts
+import { createServer } from 'node:http'
 import express from 'express'
-import { createServer } from 'http'
-import { LiveServer } from '@fluxstack/live'
 import { ExpressTransport } from '@fluxstack/live-express'
 
 const app = express()
-const httpServer = createServer(app)
-const transport = new ExpressTransport(app, httpServer)
-
-const liveServer = new LiveServer({
-  transport,
-  componentsPath: './components',
-})
-
-await liveServer.start()
-httpServer.listen(3000)
-```
-
-## How It Works
-
-`ExpressTransport` implements the `LiveTransport` interface from `@fluxstack/live`:
-
-- **WebSocket** — Creates a `ws` WebSocketServer attached to the HTTP server at `/api/live/ws`
-- **HTTP Routes** — Registers monitoring routes on the Express app
-- **Client Bundle** — Serves the browser IIFE bundle at `/live-client.js`
-
-All security logic is handled by `@fluxstack/live` core.
-
-## API
-
-### `live(app, options)`
-
-Express middleware that hooks `app.listen()` to capture the HTTP server and wires everything up:
-
-```typescript
-app.use(
-  live(app, {
-    componentsPath: './components',
-    debug: false,
-  }),
-)
-```
-
-### `expressLive(app, options)`
-
-Factory function that returns `{ httpServer, liveServer }`:
-
-```typescript
-const { httpServer, liveServer } = await expressLive(app, {
-  componentsPath: './components',
+const transport = new ExpressTransport(app, createServer(app), {
+  maxPayload: 1024 * 1024, // 1 MB; the default is 10 MB
+  perMessageDeflate: true, // compression; off by default
 })
 ```
 
-### `ExpressTransport`
+## Links
 
-Low-level transport class for manual wiring:
-
-```typescript
-new ExpressTransport(app, httpServer, {
-  maxPayload: 10 * 1024 * 1024, // 10MB (default)
-  perMessageDeflate: false, // Compression (default: off)
-})
-```
-
-## Requirements
-
-- Express `>=4.0.0`
-- ws `>=8.0.0`
-- Node.js or Bun runtime
-
-## License
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · Examples: [basic](https://github.com/FluxStackCore/fluxstack-live/tree/main/examples/express-basic), [with login](https://github.com/FluxStackCore/fluxstack-live/tree/main/examples/express-auth) · [Changelog](https://github.com/FluxStackCore/fluxstack-live/blob/main/CHANGELOG.md)
 
 MIT

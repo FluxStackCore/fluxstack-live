@@ -1,244 +1,211 @@
 # @fluxstack/live-react
 
-React bindings for `@fluxstack/live-client`.
+**Your server class, as a React hook.**
 
-## Installation
+`Live.use(Counter)` mounts a [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live) component and gives you its state and its actions. When the state changes on the server, the component renders again.
+
+## Install
 
 ```bash
 bun add @fluxstack/live-react @fluxstack/live-client @fluxstack/live react zustand
 ```
 
-## Quick Start
+React 18 or newer, Zustand 4 or newer. On the server you need one of the [adapters](https://github.com/FluxStackCore/fluxstack-live#packages).
 
-### 1. Provider
+## Start
 
 ```tsx
-import { LiveComponentsProvider } from '@fluxstack/live-react'
+import { LiveComponentsProvider, useLiveComponent } from '@fluxstack/live-react'
 
-function App() {
+function Counter() {
+  const counter = useLiveComponent('Counter', { count: 0 })
+
   return (
-    <LiveComponentsProvider url="ws://localhost:3000/api/live/ws" autoConnect={true} reconnectInterval={1000}>
-      <MyComponents />
+    <button disabled={!counter.$ready} onClick={() => counter.$call('increment')}>
+      {counter.$state.count}
+    </button>
+  )
+}
+
+export function App() {
+  return (
+    <LiveComponentsProvider>
+      <Counter />
     </LiveComponentsProvider>
   )
 }
 ```
 
-### 2. Use Components
+By name, it works with any server, but the actions are not typed. If server and client share a repository, there is something better.
+
+## Typed from the server class
+
+```ts
+// app/server/live/Counter.ts
+import { LiveComponent } from '@fluxstack/live'
+
+export class Counter extends LiveComponent<typeof Counter.defaultState> {
+  static componentName = 'Counter'
+  static defaultState = { count: 0 }
+  static updatableFields = [] as const // the browser cannot write the state directly
+  static publicActions = ['increment'] as const // it can only call this
+
+  increment() {
+    this.state.count++
+  }
+}
+```
 
 ```tsx
+// app/client/src/Counter.tsx
 import { Live } from '@fluxstack/live-react'
 import { Counter } from '@server/live/Counter'
 
-function CounterDemo() {
+export function CounterButton() {
   const counter = Live.use(Counter)
 
   return (
-    <div>
-      <p>Count: {counter.$state.count}</p>
-      <p>{counter.$connected ? 'Online' : 'Offline'}</p>
-      <button onClick={() => counter.increment()}>+</button>
-      <button onClick={() => counter.decrement()}>-</button>
-    </div>
+    <button disabled={!counter.$ready} onClick={() => counter.increment()}>
+      {counter.$state.count}
+    </button>
   )
 }
 ```
 
-> Import the component **class** (not `import type`). Add `liveStripPlugin()` from `@fluxstack/live/build` to your Vite config so the server code stays out of the browser bundle. It acts on `@server/live/*` imports made from files inside a `client/` folder.
+Import the class itself, not `import type`. A Vite plugin replaces it in the browser with its name, initial state and list of actions, so the server code never ships:
 
-### Typed actions
+```ts
+// vite.config.ts
+import { liveStripPlugin } from '@fluxstack/live/build'
+import { defineConfig } from 'vite'
 
-Only the methods listed in `publicActions` show up on the proxy, already typed as the client sees them: always `async`, with a single payload, whether or not the server method is `async`.
+export default defineConfig({
+  root: 'app/client',
+  plugins: [liveStripPlugin()],
+})
+```
 
-| Server method                                     | On the client                                    |
+The plugin follows this layout: components in `app/server/live/`, imported as `@server/live/...` by files inside a `client/` folder. Map `@server/*` to `./app/server/*` in the `paths` of your `tsconfig.json`. In a [FluxStack](https://github.com/FluxStackCore/FluxStack) project all of this is ready.
+
+> Write the state type as `typeof Counter.defaultState` or as a named type. With an object type inline, `LiveComponent<{ count: number }>`, the plugin does not find the initial state nor the actions.
+
+Actions arrive typed as the client sees them, always `async` and with one payload:
+
+| On the server                                     | On the client                                    |
 | ------------------------------------------------- | ------------------------------------------------ |
 | `increment() { this.state.count++ }`              | `() => Promise<void>`                            |
 | `total(p: { from: number }): number`              | `(payload: { from: number }) => Promise<number>` |
 | `remove(p: { id: string }, caller: ActionCaller)` | `(payload: { id: string }) => Promise<void>`     |
 
-Keep `as const` on `publicActions`: without it TypeScript forgets the names and every method of your class is suggested (the server still rejects the ones not listed).
+Keep `as const` on `publicActions`: without it TypeScript forgets the names and suggests every method of the class. The server still refuses the ones not listed.
 
-`$call`, `$callAndWait` and `$fire` take the action by name and follow the same types.
+## Wait for `$ready`
 
-### Errors
-
-A failed action rejects with a `LiveError`. Decide by its `code`, not by the text:
+`$connected` only says that the line is open. The server still has to create the component, and an action called in between fails. `$ready` covers both, so use it to enable buttons and to start effects:
 
 ```tsx
-import { isLiveError } from '@fluxstack/live-react'
+import { useEffect } from 'react'
+import { useLiveComponent } from '@fluxstack/live-react'
 
-try {
-  await shop.buy()
-} catch (error) {
-  if (isLiveError(error, 'OUT_OF_STOCK')) showSoldOut()
-  else throw error
+export function Presence() {
+  const presence = useLiveComponent('Presence', { online: 0 })
+
+  useEffect(() => {
+    if (!presence.$ready) return // not $connected
+    void presence.$call('hello')
+  }, [presence.$ready])
+
+  return <span>{presence.$state.online} online</span>
 }
 ```
 
-The last failure is also in `shop.$error` (text) and `shop.$errorCode` (e.g. `'AUTH_DENIED'`).
+`<Live.Boundary live={presence} loading={...} error={...} offline={...}>` does the same for a piece of screen: the children appear only when the component is ready. `<Live.Status live={presence} />` is a small connection badge. Their default look uses Tailwind classes.
 
-### Broadcasts
+| `$status`       | Meaning                                                  |
+| --------------- | -------------------------------------------------------- |
+| `connecting`    | The connection is opening                                |
+| `disconnected`  | The connection is down                                   |
+| `reconnecting`  | Connected again, restoring the previous state            |
+| `loading`       | The mount request is on its way                          |
+| `mounting`      | Connected, waiting for the server to create the component |
+| `synced`        | Ready: `$ready` is `true`                                |
+| `error`         | The mount failed                                         |
 
-`$onBroadcast` receives the events the server class declares in its third generic (`LiveComponent<State, Private, Events>`):
+## Forms
 
-```tsx
-const chat = Live.use(Chat, { room: 'lobby' })
-
-chat.$onBroadcast((event) => {
-  if (event.type === 'message') console.log(event.data.text)
-})
-```
-
-## API
-
-### `<LiveComponentsProvider>`
-
-Wraps your app and manages the WebSocket connection:
+`$field` binds an input to a field of the state:
 
 ```tsx
-;<LiveComponentsProvider
-  url="ws://localhost:3000/api/live/ws"
-  autoConnect={true}
-  reconnectInterval={1000}
-  debug={false}
-  auth={{ token: 'jwt-token', provider: 'jwt' }}
->
-  {children}
-</LiveComponentsProvider>
+import { useLiveComponent } from '@fluxstack/live-react'
+
+export function Profile() {
+  const form = useLiveComponent('Profile', { name: '', email: '' })
+
+  return (
+    <form>
+      <input {...form.$field('name', { syncOn: 'blur' })} />
+      <input {...form.$field('email', { syncOn: 'change', debounce: 500 })} />
+    </form>
+  )
+}
 ```
 
-### `Live.use(ComponentClass, options?)`
+The fields must be in the component's `updatableFields`. Text typed before the component mounts is kept and sent when it does. `await form.$sync()` sends what is pending right away.
 
-Mount a Live Component and get a reactive proxy:
+## Errors
+
+A failed action rejects with a `LiveError`. Decide by the code, not by the text:
 
 ```tsx
-const component = Live.use(MyComponent, {
-  room: 'optional-room',
-  initialState: { count: 0 },
-})
+import { isLiveError, useLiveComponent } from '@fluxstack/live-react'
 
-// Reactive state (triggers re-render on change)
-component.$state.count
+export function BuyButton() {
+  const shop = useLiveComponent('Shop', { stock: 0 })
 
-// Connection & loading status
-component.$connected // WebSocket open?         (transport-level)
-component.$ready // WebSocket open AND      (use this to gate actions)
-// server-side mount done
-component.$status // detailed lifecycle phase
-component.$loading
-component.$error
+  async function buy() {
+    try {
+      await shop.$call('buy')
+    } catch (error) {
+      if (isLiveError(error, 'OUT_OF_STOCK')) alert('Sold out')
+      else throw error
+    }
+  }
 
-// Call server actions (typed from the class)
-await component.increment()
-await component.sendMessage({ text: 'Hello' })
+  return <button onClick={buy}>Buy ({shop.$state.stock} left)</button>
+}
 ```
 
-### Wait for `$ready` before calling actions
+The last failure is also in `$error` (text) and `$errorCode`.
 
-`$connected` reflects only the underlying WebSocket. Live Components have a
-**second lifecycle step** — the server has to create the component instance
-and respond with its `componentId` — that runs **after** the WebSocket
-opens. Between those two events there's a brief window where `$connected`
-is already `true` but the component isn't mounted yet, and any action call
-will throw.
+## The provider
+
+It takes the options of [`LiveConnection`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/client#choosing-the-transport). With none, it opens a WebSocket on the current host and reconnects for as long as it takes.
 
 ```tsx
-// ❌ wrong — racy: actions fire during the "mounting" window
-useEffect(() => {
-  if (!hunt.$connected) return
-  hunt.move({ lat, lng }) // → "component not mounted yet"
-}, [hunt.$connected])
+import type { ReactNode } from 'react'
+import { LiveComponentsProvider } from '@fluxstack/live-react'
 
-// ✅ correct — waits until the server-side mount completes
-useEffect(() => {
-  if (!hunt.$ready) return
-  hunt.move({ lat, lng })
-}, [hunt.$ready])
+export function Realtime({ token, children }: { token: string; children: ReactNode }) {
+  return (
+    <LiveComponentsProvider transport={['sse', 'http']} auth={{ token }}>
+      {children}
+    </LiveComponentsProvider>
+  )
+}
 ```
 
-`$ready` is `true` iff `$status === 'synced'`. The full status progression:
+`useLiveComponents()` gives the connection itself: `connected`, `sendMessage`, `reconnect` and others.
 
-| `$status`      | meaning                                                |
-| -------------- | ------------------------------------------------------ |
-| `connecting`   | WebSocket still opening (or down)                      |
-| `reconnecting` | WebSocket open; restoring state from before disconnect |
-| `loading`      | mount request in flight                                |
-| `mounting`     | WebSocket open, waiting for the server `componentId`   |
-| `error`        | mount failed                                           |
-| `synced`       | **`$ready === true`** — safe to call actions           |
+## Also here
 
-If you call an action before `$ready`, the error message distinguishes the
-two failure modes (`WebSocket is not connected` vs `component '<name>' is
-not mounted yet`) so you can tell which signal to wait on.
+- **Options of `Live.use`**: `room`, `userId`, `initialState`, `persistState`, `persistKey`, `onMount`, `onError`, `onStateChange`.
+- **`$onBroadcast(handler)`** receives the events the class declares in its third generic, typed by `event.type`.
+- **`$call`, `$callAndWait`, `$fire`** call an action by name.
+- **Uploads**: `useChunkedUpload(componentId, options)` sends a file in pieces and reports `progress`, `uploading` and `error`. `useLiveChunkedUpload(live, options)` connects it to an upload component on the server.
+- **Server rendering**: `Live.use()` renders the initial state without connecting and hydrates without mismatches. That state ends up in the page's HTML, so never put protected data in `defaultState` or `initialState`.
 
-### `useLiveComponent(name, initialState, options?)`
+## Links
 
-Same proxy, by component name, for when the class is not available on the client (actions are not typed):
-
-```tsx
-const counter = useLiveComponent('Counter', { count: 0 })
-
-if (!counter.$ready) return <Spinner />     // gate actions on $ready, not $connected
-await counter.$call('increment')
-```
-
-### `$field(name, options?)`
-
-Form field binding with automatic sync:
-
-```tsx
-const form = Live.use(MyForm)
-
-// Sync on blur
-<input {...form.$field('name', { syncOn: 'blur' })} />
-
-// Sync on change with debounce
-<input {...form.$field('email', { syncOn: 'change', debounce: 500 })} />
-
-// Manual sync
-await form.$sync()
-```
-
-Text typed before the component is mounted stays in the field and is sent as soon as it mounts.
-
-### Server rendering
-
-`Live.use()` renders on the server with `defaultState` + `initialState` (no connection, no `localStorage`) and hydrates without mismatches. Until it mounts, `$componentId` is `null` and actions reject with `NOT_CONNECTED` / `NOT_MOUNTED`. Both states end up in public HTML: never put protected data in them.
-
-### `useChunkedUpload(componentId, options)`
-
-File upload over WebSocket (`useLiveChunkedUpload(live, options?)` wires the same hook to a server upload component):
-
-```tsx
-import { useChunkedUpload, useLiveComponents } from '@fluxstack/live-react'
-
-const { sendMessageAndWait } = useLiveComponents()
-const { uploadFile, progress, uploading, error } = useChunkedUpload(componentId, {
-  chunkSize: 64 * 1024,
-  sendMessageAndWait,
-})
-
-<input type="file" onChange={e => e.target.files && uploadFile(e.target.files[0])} />
-<p>Progress: {progress}%</p>
-```
-
-### `useLiveComponents()`
-
-Access the connection context:
-
-```tsx
-const { connected, sendMessage } = useLiveComponents()
-```
-
-## State Management
-
-Uses [Zustand](https://github.com/pmndrs/zustand) internally for reactive state. Each component gets its own store, ensuring efficient re-renders — only components that use changed state re-render.
-
-## Requirements
-
-- React `>=18.0.0`
-- Zustand `>=4.0.0`
-
-## License
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · [Writing the server class](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/core#readme) · [Changelog](https://github.com/FluxStackCore/fluxstack-live/blob/main/CHANGELOG.md)
 
 MIT

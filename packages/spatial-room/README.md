@@ -1,89 +1,92 @@
 # @fluxstack/spatial-room
 
-Interest management for `@fluxstack/live` rooms. Reduces broadcast cost from
-**O(N)** to **O(visible cells)** for games where players only need updates
-from nearby peers.
+**In a big world, nobody needs to hear about everybody.**
 
-Two ready-to-use room classes:
+A regular [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live) room sends each event to every member. That is right for a chat and wrong for a map with a thousand players moving. These rooms keep a grid of who is where and deliver events only to who is near.
 
-- **`SpatialLiveRoom`** — general 2D/3D grid. Top-down RPG, side-scroller,
-  `.io` games, MMO maps.
-- **`ChunkRoom`** — specialised 3D voxel/Minecraft-style chunks. Default
-  `cellSize=16` (Minecraft standard chunk), default view distance 1
-  (3×3×3 = 27 chunks visible).
+With 1000 players spread over the map, one movement reaches:
 
-## Why
+| World                                            | Regular room | Spatial room |
+| ------------------------------------------------ | ------------ | ------------ |
+| 2D, 1000×1000 units, cells of 100                | 999 players  | **86**       |
+| 3D voxel, 30×30×30 chunks, view distance 1       | 999 players  | **33**       |
 
-A LiveRoom with 1000 members fanouts every `emit()` to **all 1000** WebSocket
-connections. For chat/state updates that's fine; for player movement at
-30/60 Hz it crushes the server. Spatial rooms keep an internal grid and only
-deliver to members in the surrounding cells of the sender.
-
-Measured impact (see tests):
-
-- **2D, 1000 players in 1000×1000 world, cellSize=100**: broadcast reaches
-  **86 peers (8.6% of room)** instead of 999 (91% reduction).
-- **3D voxel, 1000 players in 30³ chunks, view distance 1**: broadcast reaches
-  **33 peers (3.3% of room)** instead of 999 (97% reduction).
+Both numbers are printed by this package's tests, which always use the same positions.
 
 ## Install
 
 ```bash
-bun add @fluxstack/spatial-room
+bun add @fluxstack/spatial-room @fluxstack/live
 ```
 
-## Quick start — 2D top-down
+## A 2D map
 
 ```ts
 import { SpatialLiveRoom } from '@fluxstack/spatial-room'
 
-interface GameState {
-  players: Record<string, { x: number; y: number; hp: number }>
-}
-
 interface GameEvents {
   moved: { id: string; x: number; y: number }
-  shot: { from: string; angle: number }
 }
 
-class GameRoom extends SpatialLiveRoom<GameState, Record<string, unknown>, GameEvents> {
+export class GameRoom extends SpatialLiveRoom<{ online: number }, {}, GameEvents> {
   static roomName = 'game'
-  static defaultState: GameState = { players: {} }
+  static defaultState = { online: 0 }
+  static $options = { clientEvents: [] } // browsers cannot emit events themselves
   static spatial = {
     dimensions: 2 as const,
     cellSize: 100, // world units per cell
-    defaultRange: 1, // 3×3 visible neighbourhood
+    defaultRange: 1, // sees its own cell and the 8 around it
   }
 
-  movePlayer(componentId: string, x: number, y: number) {
+  move(componentId: string, x: number, y: number) {
     this.setMemberPosition(componentId, [x, y])
-    this.state.players[componentId] = { ...this.state.players[componentId]!, x, y }
-    // Only players in the same or adjacent cells receive this:
-    this.emitNearby(componentId, 'moved', { id: componentId, x, y })
+    this.emitNearby(componentId, 'moved', { id: componentId, x, y }) // only who is near
   }
 }
 ```
 
-## Quick start — 3D voxel / Minecraft
+It is a normal `LiveRoom`. Register it in `new LiveServer({ rooms: [GameRoom] })`. In a component, enter with `await this.$room(GameRoom, 'map-1').join()` and move with `this.$room(GameRoom, 'map-1').move(this.id, x, y)`.
+
+The event goes straight to the browsers of the nearby players. Listen to it on the screen, with the full room id. In React:
+
+```tsx
+import { useEffect } from 'react'
+import { useLiveComponent } from '@fluxstack/live-react'
+
+export function Map() {
+  const player = useLiveComponent('Player', { hp: 100 })
+
+  useEffect(() => {
+    if (!player.$ready) return
+    return player.$room('game:map-1').on('moved', (move) => console.log(move))
+  }, [player.$ready])
+
+  return null
+}
+```
+
+`room.on` inside a server component does not receive these events, only the ones sent with `emit`.
+
+Room **state** still goes to every member. Keep it for what everyone needs, and send what happens at each point of the map as events. If you override `onLeave`, call `super.onLeave(ctx)`: that is what takes the player off the grid.
+
+## A voxel world
+
+`ChunkRoom` comes set for 3D: chunks of 16 and view distance 1, which makes 27 visible chunks.
 
 ```ts
 import { ChunkRoom } from '@fluxstack/spatial-room'
 
-class WorldRoom extends ChunkRoom<
-  {},
-  Record<string, unknown>,
-  {
-    blockPlaced: { x: number; y: number; z: number; type: number }
-  }
-> {
+interface WorldEvents {
+  blockPlaced: { x: number; y: number; z: number; type: number }
+}
+
+export class WorldRoom extends ChunkRoom<{}, {}, WorldEvents> {
   static roomName = 'world'
   static defaultState = {}
-  // Defaults: 3D, cellSize=16, range=1 → 27 chunks visible. Override
-  // `static spatial = { cellSize: ..., defaultRange: ... }` if needed.
+  static $options = { clientEvents: [] }
 
   placeBlock(componentId: string, x: number, y: number, z: number, type: number) {
-    this.setMemberWorldPosition(componentId, x, y, z) // updates the grid
-    // Only players in nearby chunks receive this:
+    this.setMemberWorldPosition(componentId, x, y, z)
     this.emitInChunkRange(componentId, 'blockPlaced', { x, y, z, type })
   }
 }
@@ -91,41 +94,32 @@ class WorldRoom extends ChunkRoom<
 
 ## API
 
-### `SpatialLiveRoom` (extends `LiveRoom`)
+### `SpatialLiveRoom`
 
-| method                                         | description                                                                                                                                                                                         |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `setMemberPosition(id, [x, y]` or `[x, y, z])` | place / move a member in the grid. Idempotent; returns `true` if the member crossed a cell boundary.                                                                                                |
-| `getMemberCell(id)`                            | current cell key (string), or `undefined`                                                                                                                                                           |
-| `emitNearby(senderId, event, data, opts?)`     | broadcast only to members within `opts.range` cells of the sender (default `defaultRange`). Sender excluded unless `includeSelf`. Falls back to global `emit()` if sender has no recorded position. |
-| `emitAtPosition([x, y], event, data, opts?)`   | broadcast to members near an arbitrary world point (no sender — useful for "explosion at X")                                                                                                        |
-| `getVisibleMembers(id, range?)`                | diagnostic: who can see this member                                                                                                                                                                 |
-| `getOccupiedCellCount()`                       | diagnostic: populated cells — useful to tune `cellSize`                                                                                                                                             |
+| Method                                         | What it does                                                                                                                                                                            |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setMemberPosition(id, [x, y])` or `[x, y, z]` | Places or moves a member. Returns `true` if it changed cell                                                                                                                             |
+| `emitNearby(id, event, data, opts?)`           | Sends to who is within `opts.range` cells of the member (default `defaultRange`), without the member itself unless `includeSelf`. A member with no position yet falls back to everyone   |
+| `emitAtPosition([x, y], event, data, opts?)`   | Sends to who is near a point: an explosion, a drop                                                                                                                                      |
+| `getMemberCell(id)`                            | Cell of the member, or `undefined`                                                                                                                                                      |
+| `getVisibleMembers(id, range?)`                | Who can see this member                                                                                                                                                                 |
+| `getOccupiedCellCount()`                       | How many cells have someone, to tune `cellSize`                                                                                                                                         |
 
-The `grid` property exposes the underlying `SpatialGrid` for advanced
-use (custom queries, manual indexing).
+### `ChunkRoom` adds
 
-### `ChunkRoom` (extends `SpatialLiveRoom` with 3D defaults)
+| Method                                          | What it does                                          |
+| ----------------------------------------------- | ----------------------------------------------------- |
+| `setMemberWorldPosition(id, x, y, z)`           | `setMemberPosition` with separate arguments           |
+| `setMemberChunk(id, [cx, cy, cz])`              | Places the member at the origin of a chunk            |
+| `getMemberChunk(id)`                            | Chunk of the member, or `undefined`                   |
+| `emitInChunkRange(id, event, data, opts?)`      | Another name for `emitNearby`                         |
+| `emitAtChunk([cx, cy, cz], event, data, opts?)` | Sends to who is near a chunk                          |
 
-Adds:
+`chunkToWorld(chunk, size)` and `worldToChunk(position, size)` convert between the two coordinates.
 
-| method                                           | description                                                  |
-| ------------------------------------------------ | ------------------------------------------------------------ |
-| `setMemberWorldPosition(id, x, y, z)`            | same as `setMemberPosition` but with explicit args           |
-| `setMemberChunk(id, [cx, cy, cz])`               | place a member by chunk coord (places at chunk origin)       |
-| `getMemberChunk(id)`                             | current chunk coord `[cx, cy, cz]` or `undefined`            |
-| `emitInChunkRange(senderId, event, data, opts?)` | alias of `emitNearby` with game-y naming                     |
-| `emitAtChunk([cx, cy, cz], event, data, opts?)`  | broadcast to members near a chunk (server-originated events) |
+### `SpatialGrid`, without a room
 
-Plus the helper functions:
-
-- `chunkToWorld([cx, cy, cz], chunkSize)` → world `[x, y, z]` at chunk origin
-- `worldToChunk([x, y, z], chunkSize)` → containing chunk `[cx, cy, cz]`
-
-### `SpatialGrid<M>` (low-level)
-
-If you want spatial indexing **without** the LiveRoom integration (e.g. for
-bots / NPCs / server-side AI):
+The index on its own, for bots, NPCs and anything else that needs neighbours:
 
 ```ts
 import { SpatialGrid } from '@fluxstack/spatial-room'
@@ -133,32 +127,26 @@ import { SpatialGrid } from '@fluxstack/spatial-room'
 const grid = new SpatialGrid<string>({ dimensions: 2, cellSize: 50 })
 grid.setPosition('npc-1', [120, 80])
 grid.setPosition('npc-2', [125, 85])
-grid.queryNear([100, 100], 1) // → Set { 'npc-1', 'npc-2' }
-grid.queryNearMember('npc-1') // → Set { 'npc-2' } (excludes self)
+
+grid.queryNear([100, 100], 1) // Set { 'npc-1', 'npc-2' }
+grid.queryNearMember('npc-1') // Set { 'npc-2' }
 ```
 
-## Tuning `cellSize`
+Inside a room, the same object is in `this.grid`.
 
-Rule of thumb: pick `cellSize` so that one cell contains the **interaction
-range** of a player. For a top-down shooter with bullets visible up to 500
-units away, `cellSize=500` and `range=1` (3×3 = 1500 units of coverage) is
-a good start.
+## Choosing `cellSize`
 
-Diagnostic: if `room.getOccupiedCellCount()` stays in single digits with
-hundreds of players, cells are **too big** (everyone in the same cell —
-filter does nothing). If it explodes to thousands with few players, cells
-are **too small** (lookups walk many empty cells).
+Start with the distance at which players interact. If bullets are visible up to 500 units away, `cellSize: 500` with range 1 covers a square of 1500.
 
-## What it does NOT do
+Then look at `getOccupiedCellCount()`. A handful of cells for hundreds of players means cells too big: everyone is together and nothing is filtered. Thousands of cells for few players means cells too small.
 
-- **State broadcast**: `setState` still goes to all members. Interest
-  management here is for **events** (`emit`), not the shared room state.
-  Most games keep state as "world data" (replicated everywhere) and use
-  events for per-player updates anyway.
-- **Custom shapes**: only axis-aligned cells. No circles, no view cones,
-  no occlusion. Build those on top by combining `queryNear` results with
-  your own filters.
-- **Dynamic load balancing**: cells are uniform. If you have a dense club
-  next to an empty desert, the club's cell will be a hotspot. For that
-  case, look at quadtree / R-tree libraries — this package intentionally
-  stays simple.
+## What it does not do
+
+- **Shapes.** Cells are squares or cubes: no circles, view cones or occlusion. Filter the result of `queryNear` for that.
+- **Balancing.** All cells have the same size, so a crowded square next to an empty desert stays crowded. That case asks for a quadtree or an R-tree.
+
+## Links
+
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · [Changelog](https://github.com/FluxStackCore/fluxstack-live/blob/main/CHANGELOG.md)
+
+MIT

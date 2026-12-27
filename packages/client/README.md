@@ -1,18 +1,50 @@
 # @fluxstack/live-client
 
-Framework-agnostic browser client for `@fluxstack/live`.
+**The browser side of [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live), without a UI framework.**
 
-Works with any UI framework (React, Vue, Svelte, vanilla JS) or no framework at all. For React-specific bindings, see `@fluxstack/live-react`.
+Mount a server component from any page, listen to its state and call its actions. Reconnection, authentication, rooms and uploads are included. Svelte, a `<script>` tag or a Node.js bot: if it runs JavaScript, it can take part.
 
-## Installation
+Using React or Vue? [`live-react`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#readme) and [`live-vue`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/vue#readme) wrap this package.
 
-### NPM/Bun
+## Install
 
 ```bash
 bun add @fluxstack/live-client
 ```
 
-### Browser (IIFE)
+## A counter
+
+```ts
+import { onConnectionChange, useLive } from '@fluxstack/live-client'
+
+const button = document.querySelector('button')!
+const counter = useLive('Counter', { count: 0 })
+
+counter.on((state) => {
+  button.textContent = String(state.count)
+})
+button.onclick = () => counter.call('increment')
+
+onConnectionChange((connected) => {
+  document.body.classList.toggle('offline', !connected)
+})
+```
+
+`'Counter'` is the `componentName` of the class on the server.
+
+The connection is shared by every `useLive` on the page. It goes to `/api/live/ws` on the current host. **On an HTTPS page, pass the address yourself**, with `wss://`:
+
+```ts
+import { useLive } from '@fluxstack/live-client'
+
+const counter = useLive('Counter', { count: 0 }, { url: `wss://${location.host}/api/live/ws` })
+```
+
+Other options: `room`, `userId`, `autoMount` (default `true`) and `debug`. `counter.destroy()` unmounts it.
+
+### Without a bundler
+
+`dist/live-client.browser.global.js` exposes everything in a `FluxstackLive` global:
 
 ```html
 <script src="/live-client.js"></script>
@@ -21,162 +53,67 @@ bun add @fluxstack/live-client
 </script>
 ```
 
-The IIFE bundle is served automatically by any transport adapter at `/live-client.js`.
+On Node.js, the `live()` and `expressLive()`/`fastifyLive()` helpers of the Express and Fastify adapters serve it at `/live-client.js`. Anywhere else, serve the file yourself: its import path is `@fluxstack/live-client/browser`.
 
-## Quick Start
+## Choosing the transport
 
-### Vanilla JS (useLive)
+For anything beyond the defaults, create the connection:
 
-```typescript
-import { useLive, onConnectionChange } from '@fluxstack/live-client'
+```ts
+import { LiveComponentHandle, LiveConnection } from '@fluxstack/live-client'
 
-// Mount a component (uses singleton connection)
-const counter = useLive('Counter', { count: 0 })
-
-// Listen for state changes
-counter.on((state) => {
-  document.getElementById('count')!.textContent = String(state.count)
+const connection = new LiveConnection({
+  transport: ['sse', 'http'], // in order of preference; the server needs sse: true, http: true
+  auth: { token: 'my-token' },
 })
 
-// Call server actions
-document.getElementById('btn')!.onclick = () => counter.call('increment')
-
-// Connection status
-onConnectionChange((connected) => {
-  console.log(connected ? 'Online' : 'Offline')
-})
+const counter = new LiveComponentHandle(connection, 'Counter', { initialState: { count: 0 } })
+counter.onStateChange((state) => console.log(state.count))
 ```
 
-### Manual Connection
+It connects and mounts on its own. `counter.call()` works once `counter.mounted` is `true`.
 
-```typescript
-import { LiveConnection, LiveComponentHandle } from '@fluxstack/live-client'
+| `LiveConnection` option    | Default        | Purpose                                                                 |
+| -------------------------- | -------------- | ----------------------------------------------------------------------- |
+| `transport`                | `'websocket'`  | `'websocket'`, `'sse'`, `'http'`, `'auto'` (in that order) or a list    |
+| `url`, `sseUrl`, `httpUrl` | current host   | Addresses; here `wss://` is picked on HTTPS pages                       |
+| `auth`                     |                | Credentials sent to the server's auth provider                          |
+| `autoConnect`              | `true`         | Connect when created                                                    |
+| `reconnectInterval`        | `1000`         | Base delay between attempts, in ms                                      |
+| `maxReconnectAttempts`     | `Infinity`     | Leave it alone unless you really want to give up                        |
+| `heartbeatInterval`        | `30000`        | Ping interval, in ms                                                    |
+| `debug`                    | `false`        | Logs                                                                    |
 
-const conn = new LiveConnection({
-  url: 'ws://localhost:3000/api/live/ws',
-  reconnectInterval: 1000,
-})
-// Connects automatically (autoConnect defaults to true)
+## When an action fails
 
-const counter = new LiveComponentHandle(conn, 'Counter', {
-  initialState: { count: 0 },
-})
+The promise rejects with a `LiveError`. Decide by the code:
 
-counter.onStateChange((state) => console.log('Count:', state.count))
-await counter.call('increment') // the component must be mounted first
+```ts
+import { isLiveError, useLive } from '@fluxstack/live-client'
+
+const shop = useLive('Shop', { stock: 0 })
+
+try {
+  await shop.call('buy')
+} catch (error) {
+  if (isLiveError(error, 'OUT_OF_STOCK')) alert('Sold out')
+  else throw error
+}
 ```
 
-## API
+## Building blocks
 
-### `useLive(componentName, defaultState, options?)`
+What the React and Vue packages are made of, for when you write your own bindings:
 
-High-level API using a shared connection singleton:
+| Export                                                      | Purpose                                                                                                     |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `getConnection(url?)`                                       | The connection shared by `useLive`                                                                          |
+| `RoomManager`                                               | Rooms of a mounted component: `createHandle(roomId)` gives `join`, `leave`, `on` and `emit`                  |
+| `ChunkedUploader`                                           | Sends a file in pieces, with progress: `new ChunkedUploader(componentId, { sendMessageAndWait, onProgress })` |
+| `persistState`, `getPersistedState`, `clearPersistedState`  | The signed state kept in `localStorage`, used to continue after a page reload                               |
 
-```typescript
-const handle = useLive('Counter', { count: 0 }, {
-  url: 'ws://localhost:3000/api/live/ws',  // Auto-detected if omitted
-  room: 'my-room',                          // Optional room
-  autoMount: true,                          // Mount when connected (default)
-})
+## Links
 
-handle.on(state => { ... })    // State change listener
-handle.call('action', payload) // Call server action
-handle.destroy()               // Unmount component
-```
-
-### `onConnectionChange(callback)`
-
-Subscribe to connection status changes:
-
-```typescript
-const unsubscribe = onConnectionChange(connected => { ... })
-```
-
-### `getConnection()`
-
-Access the shared connection singleton:
-
-```typescript
-const conn = getConnection()
-```
-
-### `LiveConnection`
-
-WebSocket connection manager with auto-reconnect, state rehydration, and message routing:
-
-```typescript
-const conn = new LiveConnection({
-  url: 'ws://localhost:3000/api/live/ws',
-  reconnectInterval: 1000,
-  auth: {
-    token: 'my-jwt-token',
-    provider: 'jwt',
-  },
-})
-```
-
-### `LiveComponentHandle`
-
-Handle to a remote component. Manages mounting, state updates, and action calls:
-
-```typescript
-const handle = new LiveComponentHandle(conn, 'Counter', {
-  initialState: { count: 0 },
-  room: 'optional-room',
-})
-
-handle.onStateChange(state => { ... })  // State listener
-handle.call('action', payload)          // Call action
-handle.state                            // Current state
-handle.mounted                          // Mounted on the server?
-handle.destroy()                        // Unmount
-```
-
-### `RoomManager`
-
-Client-side room event management:
-
-```typescript
-const rooms = new RoomManager({
-  componentId,                                                      // server-assigned component ID
-  sendMessage: msg => conn.sendMessage(msg),
-  sendMessageAndWait: (msg, timeout) => conn.sendMessageAndWait(msg, timeout),
-  onMessage: subscribeToRoomMessages,                               // (handler) => unsubscribe
-})
-const room = rooms.createHandle('chat-room')
-await room.join()
-room.on('message:new', data => { ... })
-room.emit('typing', { user: 'Alice' })
-await room.leave()
-```
-
-### `ChunkedUploader`
-
-Stream file uploads over WebSocket:
-
-```typescript
-const uploader = new ChunkedUploader(componentId, {
-  chunkSize: 64 * 1024,
-  sendMessageAndWait: (msg, timeout) => conn.sendMessageAndWait(msg, timeout),
-  onProgress: (progress) => { ... },
-})
-await uploader.uploadFile(file)
-```
-
-### State Persistence
-
-```typescript
-import { persistState, getPersistedState, clearPersistedState } from '@fluxstack/live-client'
-
-persistState(true, 'Counter', signedState) // (enabled, componentName, signedState, room?, userId?)
-const saved = getPersistedState(true, 'Counter')
-clearPersistedState(true, 'Counter')
-```
-
-## Browser IIFE Build
-
-The package includes a pre-built browser bundle at `dist/live-client.browser.global.js` that exposes a `FluxstackLive` global with all exports. Transport adapters serve this automatically at `/live-client.js`.
-
-## License
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · [Transports](https://github.com/FluxStackCore/fluxstack-live/blob/main/specs/07-transports.md) · [Changelog](https://github.com/FluxStackCore/fluxstack-live/blob/main/CHANGELOG.md)
 
 MIT

@@ -1,59 +1,86 @@
 # @fluxstack/live-elysia
 
-Elysia transport adapter for `@fluxstack/live`.
+**Real-time components on your [Elysia](https://elysiajs.com) server.**
 
-## Installation
+The adapter that connects [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live) to Elysia, using Bun's native WebSocket. It adds a route; the rest of your app stays as it is.
+
+## Install
 
 ```bash
 bun add @fluxstack/live @fluxstack/live-elysia elysia
 ```
 
-## Quick Start
+It needs Bun and Elysia 1 or newer.
 
-```typescript
+## Start
+
+```ts
 import { Elysia } from 'elysia'
-import { LiveServer } from '@fluxstack/live'
+import { LiveComponent, LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
+
+class Counter extends LiveComponent<typeof Counter.defaultState> {
+  static componentName = 'Counter'
+  static singleton = true // one counter for everybody
+  static defaultState = { count: 0 }
+  static updatableFields = [] as const // the browser cannot write the state directly
+  static publicActions = ['increment'] as const // it can only call this
+
+  increment() {
+    this.state.count++
+  }
+}
 
 const app = new Elysia()
 
-const server = new LiveServer({
+const live = new LiveServer({
   transport: new ElysiaTransport(app),
-  componentsPath: './src/components',
+  components: [Counter],
+  sse: true, // optional, next to WebSocket
+  http: true, // optional
 })
 
-await server.start()
+await live.start()
 app.listen(3000)
 ```
 
-## How It Works
+Now use `Counter` from [React](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#readme), [Vue](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/vue#readme) or [plain JavaScript](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/client#readme).
 
-`ElysiaTransport` implements the `LiveTransport` interface from `@fluxstack/live`:
+## What it adds to the app
 
-- **WebSocket** — Registers a WebSocket route at `/api/live/ws` using Elysia's native `ws()` plugin
-- **HTTP Routes** — Maps `GET`/`POST`/`PUT`/`DELETE` monitoring routes (e.g. `/api/live/stats`)
-- **Client Bundle** — Serves the browser IIFE bundle at `/live-client.js` for vanilla JS usage
+| Address                             | When                                                                              |
+| ----------------------------------- | --------------------------------------------------------------------------------- |
+| `/api/live/ws`                      | Always. Change it with `wsPath`                                                   |
+| `/api/live/sse/*`, `/api/live/http/*` | With `sse: true` and `http: true`                                               |
+| `/api/live/stats` and others        | Monitoring. They answer 403 until you pass `authorizeHttp`                        |
 
-All security logic (auth, rate limiting, state signing, payload sanitization) is handled by `@fluxstack/live` core — the transport adapter is a thin pass-through wrapper.
+All the options are in [`LiveServer`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/core#liveserver-options). Authentication, limits and state signing happen in the core, so they are the same in every adapter.
 
-## API
+## Message size
 
-### `ElysiaTransport`
-
-```typescript
+```ts
+import { Elysia } from 'elysia'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
 
-const transport = new ElysiaTransport(app)
-
-// Optional: limit the size of a WebSocket frame (default: 4MB)
-const limited = new ElysiaTransport(app, { maxPayloadLength: 1024 * 1024 })
+const app = new Elysia()
+const transport = new ElysiaTransport(app, { maxPayloadLength: 1024 * 1024 }) // 1 MB; the default is 4 MB
 ```
 
-## Requirements
+Bun has a single limit per server, so it also applies to your other `.ws()` routes.
 
-- Elysia `>=1.0.0`
-- Bun runtime
+## A page without a bundler
 
-## License
+Install `@fluxstack/live-client` and serve its browser file:
+
+```ts
+import { Elysia } from 'elysia'
+
+const bundle = Bun.resolveSync('@fluxstack/live-client/browser', import.meta.dir)
+const app = new Elysia().get('/live-client.js', () => Bun.file(bundle))
+```
+
+## Links
+
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · [Example app](https://github.com/FluxStackCore/fluxstack-live/tree/main/examples/elysia-basic) · [FluxStack, the full-stack framework on Elysia](https://github.com/FluxStackCore/FluxStack)
 
 MIT

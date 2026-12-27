@@ -1,115 +1,75 @@
 # @fluxstack/live-fastify
 
-Fastify transport adapter for `@fluxstack/live`.
+**Real-time components on your [Fastify](https://fastify.dev) server.**
 
-## Installation
+The adapter that connects [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live) to Fastify, on Node.js or Bun, through `@fastify/websocket`.
+
+## Install
 
 ```bash
 npm install @fluxstack/live @fluxstack/live-fastify fastify @fastify/websocket
 ```
 
-## Usage
+Fastify 4 or newer, `@fastify/websocket` 10 or newer.
 
-### Plugin (Recommended)
+## Start
 
-```typescript
+```ts
+import websocket from '@fastify/websocket'
+import Fastify from 'fastify'
+import { LiveComponent, LiveServer } from '@fluxstack/live'
+import { FastifyTransport } from '@fluxstack/live-fastify'
+
+class Counter extends LiveComponent<typeof Counter.defaultState> {
+  static componentName = 'Counter'
+  static singleton = true // one counter for everybody
+  static defaultState = { count: 0 }
+  static updatableFields = [] as const // the browser cannot write the state directly
+  static publicActions = ['increment'] as const // it can only call this
+
+  increment() {
+    this.state.count++
+  }
+}
+
+const app = Fastify()
+await app.register(websocket, { options: { maxPayload: 1024 * 1024 } }) // message limit: 1 MB
+
+const live = new LiveServer({
+  transport: new FastifyTransport(app),
+  components: [Counter],
+  sse: true, // optional, next to WebSocket
+  http: true, // optional
+})
+
+await live.start()
+await app.listen({ port: 3000 })
+```
+
+Size limit and compression belong to `@fastify/websocket`, so they go in its `options`.
+
+Now use `Counter` from [React](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#readme), [Vue](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/vue#readme) or [plain JavaScript](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/client#readme). All the options are in [`LiveServer`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/core#liveserver-options).
+
+## Shortcuts
+
+As a Fastify plugin, which loads the components from a folder (absolute path) and serves the browser client at `/live-client.js` when running on Node.js:
+
+```ts
+import { join } from 'node:path'
 import Fastify from 'fastify'
 import { live } from '@fluxstack/live-fastify'
 
 const app = Fastify()
-await app.register(live, { componentsPath: './components' })
+await app.register(live, { componentsPath: join(import.meta.dirname, 'components') })
 await app.listen({ port: 3000 })
 ```
 
-The `liveServer` instance is accessible via `app.liveServer` after registration.
+The `LiveServer` is in `app.liveServer`. If you prefer a function, `const { liveServer } = await fastifyLive(app, options)` does the same.
 
-### Factory (Access to LiveServer)
+Both accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `clientPath`, `roomPubSub`, `cluster` and `debug`. For SSE, long-polling or a list of classes, wire it by hand as in the first example. On Windows with Node.js the folder scan finds nothing: use the list of classes.
 
-```typescript
-import Fastify from 'fastify'
-import { fastifyLive } from '@fluxstack/live-fastify'
+## Links
 
-const app = Fastify()
-const { liveServer } = await fastifyLive(app, {
-  componentsPath: './components',
-})
-await app.listen({ port: 3000 })
-```
-
-### Advanced (Manual Wiring)
-
-```typescript
-import Fastify from 'fastify'
-import websocket from '@fastify/websocket'
-import { LiveServer } from '@fluxstack/live'
-import { FastifyTransport } from '@fluxstack/live-fastify'
-
-const app = Fastify()
-await app.register(websocket)
-
-const transport = new FastifyTransport(app)
-const liveServer = new LiveServer({
-  transport,
-  componentsPath: './components',
-})
-
-await liveServer.start()
-await app.listen({ port: 3000 })
-```
-
-## How It Works
-
-`FastifyTransport` implements the `LiveTransport` interface from `@fluxstack/live`:
-
-- **WebSocket** — Registers a WebSocket route via `@fastify/websocket` at `/api/live/ws`
-- **HTTP Routes** — Registers monitoring routes on the Fastify instance
-- **Client Bundle** — Serves the browser IIFE bundle at `/live-client.js`
-
-All security logic is handled by `@fluxstack/live` core.
-
-## API
-
-### `live`
-
-Fastify plugin (via `fastify-plugin`):
-
-```typescript
-await app.register(live, {
-  componentsPath: './components',
-  debug: false,
-})
-
-// Access LiveServer after registration
-app.liveServer
-```
-
-### `fastifyLive(app, options)`
-
-Factory function that returns `{ liveServer }`:
-
-```typescript
-const { liveServer } = await fastifyLive(app, {
-  componentsPath: './components',
-})
-```
-
-### `FastifyTransport`
-
-Low-level transport class for manual wiring:
-
-```typescript
-new FastifyTransport(app, {
-  maxPayload: 10 * 1024 * 1024, // 10MB (default)
-  perMessageDeflate: false, // Compression (default: off)
-})
-```
-
-## Requirements
-
-- Fastify `>=4.0.0`
-- @fastify/websocket `>=10.0.0`
-- Node.js or Bun runtime
-
-## License
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · [Example app](https://github.com/FluxStackCore/fluxstack-live/tree/main/examples/fastify-basic) · [Changelog](https://github.com/FluxStackCore/fluxstack-live/blob/main/CHANGELOG.md)
 
 MIT

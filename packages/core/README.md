@@ -1,122 +1,123 @@
 # @fluxstack/live
 
-Framework-agnostic core for real-time server-client state synchronization.
+**State that lives on the server and shows up on every screen.**
 
-Live Components turn server-side classes into reactive state that syncs automatically with connected clients over WebSocket. Write your logic once on the server, and clients receive state updates in real-time.
+You write a class. When one of its fields changes, the connected browsers receive the change. Its methods become functions they can call, and only the ones you list.
 
-## Installation
+This is the core: it knows nothing about React or Express. Add one server adapter and one client.
+
+| Server                                                                                                           | Client                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [`@fluxstack/live-elysia`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/elysia#readme)     | [`@fluxstack/live-react`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#readme)   |
+| [`@fluxstack/live-express`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/express#readme)   | [`@fluxstack/live-vue`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/vue#readme)       |
+| [`@fluxstack/live-fastify`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/fastify#readme)   | [`@fluxstack/live-client`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/client#readme) |
+
+## Install
 
 ```bash
-bun add @fluxstack/live
+bun add @fluxstack/live @fluxstack/live-elysia elysia
 ```
 
-## Quick Start
+## A shared to-do list
 
-```typescript
-import { LiveServer, LiveComponent } from '@fluxstack/live'
-
-// 1. Define a component
-class Counter extends LiveComponent<{ count: number }> {
-  static componentName = 'Counter'
-  static defaultState = { count: 0 }
-  static publicActions = ['increment', 'decrement'] as const
-
-  increment() {
-    this.state.count++
-  }
-
-  decrement() {
-    this.state.count--
-  }
-}
-
-// 2. Create server with your transport adapter
+```ts
+import { Elysia } from 'elysia'
+import { LiveComponent, LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
 
-const server = new LiveServer({
-  transport: new ElysiaTransport(app),
-  componentsPath: './src/components',
-})
+interface Todo {
+  id: string
+  text: string
+  done: boolean
+}
 
-await server.start()
-```
-
-## Features
-
-- **LiveComponent** — Base class with reactive state proxy, auto-sync, and lifecycle hooks
-- **LiveServer** — Orchestrator that wires transport, components, auth, rooms, and cluster
-- **ComponentRegistry** — Auto-discovers components from a directory or manual registration
-- **Rooms** — Built-in room system with typed events and cross-instance pub/sub
-- **Auth** — Per-component and per-action authorization (`static auth`, `static actionAuth`)
-- **State Signing** — HMAC-SHA256 state signing with hybrid nonce replay protection
-- **Rate Limiting** — Token bucket rate limiter per connection
-- **Security** — Payload sanitization against prototype pollution, message size limits
-- **Binary Delta** — Efficient binary state diffs for high-frequency updates
-- **File Upload** — Chunked file upload over WebSocket
-- **Cluster** — `IClusterAdapter` interface for horizontal scaling (singleton coordination, action forwarding, state mirroring)
-- **Monitoring** — Performance monitor with per-component metrics
-
-## Transport Adapters
-
-This package is framework-agnostic. Use it with any transport adapter:
-
-| Adapter | Package                   |
-| ------- | ------------------------- |
-| Elysia  | `@fluxstack/live-elysia`  |
-| Express | `@fluxstack/live-express` |
-| Fastify | `@fluxstack/live-fastify` |
-
-## LiveComponent
-
-```typescript
-import { LiveComponent } from '@fluxstack/live'
-
-export class TodoList extends LiveComponent<typeof TodoList.defaultState> {
+class TodoList extends LiveComponent<typeof TodoList.defaultState> {
   static componentName = 'TodoList'
-  static singleton = true
-  static publicActions = ['addTodo', 'toggleTodo'] as const
-  static defaultState = {
-    todos: [] as { id: string; text: string; done: boolean }[],
-  }
-
-  declare todos: (typeof TodoList.defaultState)['todos']
+  static singleton = true // one list for everybody; leave it out for one per visitor
+  static defaultState = { todos: [] as Todo[] }
+  static updatableFields = [] as const // the browser cannot write the state directly
+  static publicActions = ['addTodo', 'toggleTodo'] as const // it can only call these
 
   addTodo(payload: { text: string }) {
-    this.todos = [...this.todos, { id: crypto.randomUUID(), text: payload.text, done: false }]
+    const text = String(payload.text).trim().slice(0, 200)
+    if (!text) return
+    this.state.todos = [...this.state.todos, { id: crypto.randomUUID(), text, done: false }]
   }
 
   toggleTodo(payload: { id: string }) {
-    this.todos = this.todos.map((t) => (t.id === payload.id ? { ...t, done: !t.done } : t))
+    this.state.todos = this.state.todos.map((todo) => (todo.id === payload.id ? { ...todo, done: !todo.done } : todo))
+  }
+}
+
+const app = new Elysia()
+const server = new LiveServer({
+  transport: new ElysiaTransport(app),
+  components: [TodoList],
+})
+
+await server.start()
+app.listen(3000)
+```
+
+**Reassign, don't mutate in depth.** The state notices `this.state.todos = [...]`, not `this.state.todos.push(...)`. If you prefer to mutate nested objects, turn on `static $options = { recursiveProxy: true }`.
+
+## Three kinds of state
+
+| Where           | The browser                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| `this.state`    | Reads it. Writes the fields in `updatableFields`, or **any field** if you do not declare the list |
+| `this.$private` | Never sees it                                                                                     |
+| `this.$auth`    | Sees who is logged in. Set by the server's auth provider, cannot be changed                       |
+
+## Who may do what
+
+```ts
+import { z } from 'zod'
+import { LiveComponent } from '@fluxstack/live'
+
+export class AdminPanel extends LiveComponent<typeof AdminPanel.defaultState> {
+  static componentName = 'AdminPanel'
+  static defaultState = { banned: [] as string[] }
+  static updatableFields = [] as const
+  static publicActions = ['ban'] as const
+
+  static auth = { required: true, roles: ['moderator'] } // to open the component
+  static actionAuth = { ban: { roles: ['admin'] } } // to call this action
+  static actionSchemas = { ban: z.object({ userId: z.string().min(1) }) } // what it accepts
+  static actionRateLimit = { maxCalls: 10, windowMs: 1000 }
+
+  ban(payload: { userId: string }) {
+    this.state.banned = [...this.state.banned, payload.userId]
   }
 }
 ```
 
-### Lifecycle Hooks
+`actionAuth` also takes `authorize: (auth, payload) => boolean` for rules such as "only the owner". Any object with a `safeParse` method works as a schema. Teach the server to recognize your users with `server.useAuth(provider)`, where the provider implements `LiveAuthProvider`.
 
-```typescript
-class MyComponent extends LiveComponent<State> {
-  protected onConnect() {} // WebSocket connected
-  protected async onMount() {} // Component fully mounted (async)
-  protected onRehydrate(prev: State) {} // State restored from client
-  protected onStateChange(changes: Partial<State>) {} // After state mutation
-  protected onRoomJoin(roomId: string) {} // Joined a room
-  protected onRoomLeave(roomId: string) {} // Left a room
-  protected onAction(action: string, payload: unknown) {} // Before action (return false to cancel)
-  protected onDisconnect() {} // Connection lost
-  protected onDestroy() {} // Before cleanup (sync)
-}
-```
+## Lifecycle
 
-### Errors with a code
+| Hook                                                  | When                                             |
+| ----------------------------------------------------- | ------------------------------------------------ |
+| `onConnect()`                                         | The connection is established                    |
+| `onMount()`                                           | The component is ready; may be `async`           |
+| `onRehydrate(previousState)`                          | The state came back after a reconnection         |
+| `onStateChange(changes)`                              | After a state change                             |
+| `onAction(action, payload)`                           | Before an action; return `false` to cancel it    |
+| `onRoomJoin(roomId)`, `onRoomLeave(roomId)`           | Entering and leaving a room                      |
+| `onDisconnect()`                                      | The connection was lost                          |
+| `onDestroy()`                                         | Before cleanup; synchronous                      |
 
-Every error sent to the client carries a stable `code` besides its text. Throw a `LiveError` to choose your own:
+All of them are `protected`. A singleton is destroyed when its last client leaves: save what must survive.
 
-```typescript
+## Errors with a code
+
+```ts
 import { LiveComponent, LiveError } from '@fluxstack/live'
 
-class Shop extends LiveComponent<{ stock: number }> {
+export class Shop extends LiveComponent<typeof Shop.defaultState> {
   static componentName = 'Shop'
   static defaultState = { stock: 3 }
+  static updatableFields = [] as const
   static publicActions = ['buy'] as const
 
   buy() {
@@ -126,121 +127,79 @@ class Shop extends LiveComponent<{ stock: number }> {
 }
 ```
 
-A plain `Error` reaches the client as `ACTION_FAILED`. The framework's own codes are in the `LiveErrorCode` type: `AUTH_DENIED`, `RATE_LIMITED`, `INVALID_PAYLOAD`, `COMPONENT_NOT_FOUND`, ...
+The client decides by the code, not by the text. A plain `Error` arrives as `ACTION_FAILED`; the framework's own codes (`AUTH_DENIED`, `RATE_LIMITED`, `INVALID_PAYLOAD`, `COMPONENT_NOT_FOUND`...) are in the `LiveErrorCode` type.
 
-### Typed broadcasts
+## Talking to other components
 
-Declare the events in the third generic and both sides are checked: `this.broadcast()` here and `$onBroadcast` in React. Broadcasts reach the other components mounted with the same `room` option.
+**Broadcasts** reach the components mounted with the same `room` option. Declare the events in the third generic and both sides are checked, here and in `$onBroadcast` on React:
 
-```typescript
+```ts
 import { LiveComponent } from '@fluxstack/live'
 
 interface ChatEvents {
   message: { text: string }
-  typing: { user: string }
 }
 
-class Chat extends LiveComponent<{ count: number }, {}, ChatEvents> {
+export class Chat extends LiveComponent<typeof Chat.defaultState, {}, ChatEvents> {
   static componentName = 'Chat'
-  static defaultState = { count: 0 }
+  static defaultState = { sent: 0 }
+  static updatableFields = [] as const
   static publicActions = ['send'] as const
 
   send(payload: { text: string }) {
-    this.broadcast('message', payload)
+    this.state.sent++
+    this.broadcast('message', { text: String(payload.text).slice(0, 500) })
   }
 }
 ```
 
-## LiveServer Options
+**Rooms** (`LiveRoom`) have their own state, private data, member limit and typed events. There is a full example in the [repository README](https://github.com/FluxStackCore/fluxstack-live#what-a-component-can-be). Declare `clientEvents` in the room's `$options`: without it, a member's browser may emit any event.
 
-```typescript
-new LiveServer({
-  transport, // Required: transport adapter
-  componentsPath: './src/live', // Auto-discover components from directory
-  components: liveComponentClasses, // Static component classes (for production bundles)
-  wsPath: '/api/live/ws', // WebSocket endpoint (default)
-  debug: false, // Debug mode
-  rooms: [ChatRoom, CounterRoom], // LiveRoom classes to register
-  cluster: clusterAdapter, // IClusterAdapter for horizontal scaling
-  roomPubSub: roomAdapter, // IRoomPubSubAdapter for cross-instance rooms
-  allowedOrigins: ['https://...'], // CSRF protection
-  rateLimitMaxTokens: 100, // Rate limiter max tokens
-  rateLimitRefillRate: 10, // Tokens refilled per second
-  httpPrefix: '/api/live', // HTTP monitoring and room routes; false turns them off
-  authorizeHttp: (req) => req.headers.authorization === `Bearer ${process.env.LIVE_API_TOKEN}`, // without it they answer 403
-})
-```
+## `LiveServer` options
 
-## Component Registration
+| Option                                      | Default           | Purpose                                                                              |
+| ------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------ |
+| `transport`                                 | required          | The adapter of your HTTP server                                                      |
+| `components`                                | `[]`              | Component classes                                                                    |
+| `componentsPath`                            |                   | Folder to scan for components in development                                         |
+| `rooms`                                     | `[]`              | `LiveRoom` classes                                                                   |
+| `wsPath`                                    | `/api/live/ws`    | WebSocket address                                                                    |
+| `sse`, `http`                               | `false`           | Turn on [SSE and long-polling](https://github.com/FluxStackCore/fluxstack-live/blob/main/specs/07-transports.md) |
+| `httpPrefix`                                | `/api/live`       | Prefix of the monitoring and room routes; `false` removes them                       |
+| `authorizeHttp`                             |                   | `(req) => boolean` that opens those routes. Without it they answer 403               |
+| `allowedOrigins`                            |                   | Sites allowed to connect                                                             |
+| `rateLimitMaxTokens`, `rateLimitRefillRate` | `100`, `10`       | Messages per connection: burst, and refill per second                                |
+| `cluster`, `roomPubSub`                     |                   | [Redis adapters](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/redis#readme) (experimental) |
+| `debug`                                     | `false`           | Logs                                                                                 |
 
-There are two ways to register components, designed to work together:
+### Finding components by folder
 
-### Auto-discovery (dev)
+`componentsPath` imports the components in a folder and writes an `auto-generated-components.ts` with their list. Give it an absolute path. A bundler cannot follow imports made at run time, so for production pass that list too:
 
-Pass `componentsPath` and `LiveServer.start()` will:
-
-1. Scan the directory for `extends LiveComponent` classes
-2. Generate an `auto-generated-components.ts` file with all imports
-3. Register all components at runtime via dynamic imports
-
-```typescript
-const server = new LiveServer({
-  transport,
-  componentsPath: join(import.meta.dir, 'live'),
-})
-await server.start() // discovers and registers components automatically
-```
-
-### Static registration (production bundles)
-
-In dev mode, `componentsPath` uses dynamic `import()` to load components from the filesystem at runtime. This works fine in dev, but **production bundlers** (like `bun build`) compile everything into a single file — dynamic filesystem imports are lost and the bundled server starts with 0 components.
-
-To solve this, import the `auto-generated-components.ts` file (created automatically on the first `start()` call) and pass the classes via `components[]`. This gives the bundler a static import chain it can follow:
-
-> **Note:** On the very first run, this file doesn't exist yet. Start the server with just `componentsPath` first — `start()` generates the file. Then add the import.
-
-```typescript
-// Add this import AFTER first run (start() generates this file)
-import { liveComponentClasses } from './live/auto-generated-components'
+```ts
+import { join } from 'node:path'
+import { Elysia } from 'elysia'
+import { LiveServer } from '@fluxstack/live'
+import { ElysiaTransport } from '@fluxstack/live-elysia'
+import { liveComponentClasses } from './live/auto-generated-components' // written by the first start()
 
 const server = new LiveServer({
-  transport,
-  componentsPath: join(import.meta.dir, 'live'), // dev: runtime discovery
-  components: liveComponentClasses, // prod: static in bundle
+  transport: new ElysiaTransport(new Elysia()),
+  componentsPath: join(import.meta.dirname, 'live'), // development
+  components: liveComponentClasses, // production bundle
 })
 ```
 
-Both options can be used together. `components[]` registers classes immediately in the constructor, while `componentsPath` triggers auto-discovery in `start()` (skips duplicates). In a production bundle, `componentsPath` still runs but finds no files (they're inside the bundle) — the components from `components[]` are already registered.
+On the first run the file does not exist yet: start once without the import. On Node.js for Windows the folder scan finds nothing, so use `components`.
 
-### Build utilities
+In your own build pipeline, `generateLiveComponentsFile({ componentsDir, outFile, importPrefix })` from `@fluxstack/live/build` writes the same file. That subpath also has `liveStripPlugin()`, the Vite plugin that [keeps server code out of the browser](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#typed-from-the-server-class).
 
-The `@fluxstack/live/build` subpath exports `generateLiveComponentsFile()` for custom build pipelines:
+## Also in the box
 
-```typescript
-import { generateLiveComponentsFile } from '@fluxstack/live/build'
+State signed with HMAC-SHA256 and protected against replay, payload sanitizing against prototype pollution, message size limits, chunked uploads, binary deltas for high-frequency updates and per-component metrics.
 
-generateLiveComponentsFile({
-  componentsDir: './src/live',
-  // Optional: custom output path and import prefix
-  outFile: './src/generated/components.ts',
-  importPrefix: '@app/live',
-})
-```
+## Links
 
-## Horizontal Scaling
-
-```typescript
-import { RedisClusterAdapter, RedisRoomAdapter } from '@fluxstack/live-redis'
-
-const server = new LiveServer({
-  transport,
-  cluster: new RedisClusterAdapter({ redis }),
-  roomPubSub: new RedisRoomAdapter({ redis }),
-})
-```
-
-See `@fluxstack/live-redis` for details.
-
-## License
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · [Changelog](https://github.com/FluxStackCore/fluxstack-live/blob/main/CHANGELOG.md) · [FluxStack, the full-stack framework built on it](https://github.com/FluxStackCore/FluxStack)
 
 MIT

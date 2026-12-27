@@ -1,228 +1,141 @@
 # @fluxstack/live-vue
 
-Vue 3 bindings for `@fluxstack/live-client`.
+**A Vue composable whose state lives on the server.**
 
-## Installation
+`useLive('Counter', { count: 0 })` mounts a [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live) component and returns reactive state. The server changes it, your template follows.
+
+## Install
 
 ```bash
 bun add @fluxstack/live-vue @fluxstack/live-client @fluxstack/live vue
 ```
 
-## Quick Start
+Vue 3.3 or newer. On the server you need one of the [adapters](https://github.com/FluxStackCore/fluxstack-live#packages).
 
-### 1. Provide Connection (Root Component)
+## Start
+
+Open the connection once, in the root component:
 
 ```vue
-<script setup>
+<!-- App.vue -->
+<script setup lang="ts">
 import { provideLiveConnection } from '@fluxstack/live-vue'
+import TodoList from './TodoList.vue'
 
-provideLiveConnection({
-  url: 'ws://localhost:3000/api/live/ws',
-  autoConnect: true,
-  reconnectInterval: 1000,
-})
+provideLiveConnection()
 </script>
 
 <template>
-  <router-view />
+  <TodoList />
 </template>
 ```
 
-### 2. Use Components
+Then use any server component below it:
 
 ```vue
-<script setup>
+<!-- TodoList.vue -->
+<script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useLive } from '@fluxstack/live-vue'
 
-const { state, call, connected, error } = useLive('Counter', {
-  count: 0,
-  lastAction: null,
-})
+interface Todo {
+  id: string
+  text: string
+  done: boolean
+}
+
+const { state, call, mounted, error } = useLive('TodoList', { todos: [] as Todo[] })
+
+const left = computed(() => state.todos.filter((todo) => !todo.done).length)
+const text = ref('')
+
+async function add() {
+  if (!text.value.trim()) return
+  await call('addTodo', { text: text.value })
+  text.value = ''
+}
 </script>
 
 <template>
-  <div>
-    <p>Count: {{ state.count }}</p>
-    <p>{{ connected ? 'Online' : 'Offline' }}</p>
-    <button @click="call('increment')">+</button>
-    <button @click="call('decrement')">-</button>
-    <button @click="call('reset')">Reset</button>
-    <p v-if="error" class="error">{{ error }}</p>
-  </div>
+  <form @submit.prevent="add">
+    <input v-model="text" placeholder="What now?" />
+    <button :disabled="!mounted">Add</button>
+  </form>
+
+  <ul>
+    <li v-for="todo in state.todos" :key="todo.id" @click="call('toggleTodo', { id: todo.id })">
+      {{ todo.done ? '✓' : '·' }} {{ todo.text }}
+    </li>
+  </ul>
+
+  <p>{{ left }} left</p>
+  <p v-if="error">{{ error }}</p>
 </template>
 ```
 
-## API
+The server class for this list is in the [`@fluxstack/live` README](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/core#a-shared-to-do-list). Open it in two windows.
 
-### `provideLiveConnection(options)`
+## `useLive(name, initialState, options?)`
 
-Provides a `LiveConnection` to all child components via Vue's `provide/inject`. Call in your root component's `setup()`:
+`useLiveComponent` is the same function.
 
-```typescript
-const ctx = provideLiveConnection({
-  url: 'ws://localhost:3000/api/live/ws',
-  autoConnect: true,
-  reconnectInterval: 1000,
-  auth: { token: 'jwt-token', provider: 'jwt' },
-})
+| Returns                                | What it is                                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------------------- |
+| `state`                                | Reactive and read-only. To change it, call an action                                |
+| `call(action, payload?)`               | Calls an action and returns its result                                              |
+| `mounted`                              | Ready to receive actions. `connected` only says the line is open                    |
+| `error`, `errorCode`                   | The last failure: text, and code such as `'AUTH_DENIED'`                            |
+| `mounting`, `rehydrating`, `connected` | What is going on                                                                    |
+| `componentId`, `signedState`           | Id given by the server, and the signed copy of the state                            |
+| `mount()`, `unmount()`                 | Manual control, with `autoMount: false`                                             |
 
-// ctx.connected    - Ref<boolean>
-// ctx.connecting   - Ref<boolean>
-// ctx.error        - Ref<string | null>
-// ctx.connectionId - Ref<string | null>
-// ctx.authenticated - Ref<boolean>
-// ctx.reconnect()  - Force reconnect
-// ctx.authenticate(credentials) - Authenticate
-```
+| Option               | Default                      | Purpose                                                            |
+| -------------------- | ---------------------------- | ------------------------------------------------------------------ |
+| `room`, `userId`     |                              | Room to join and user identification                               |
+| `autoMount`          | `true`                       | Mount when connected                                               |
+| `persistState`       | `true`                       | Continue from the last state after a reconnection or a page reload |
+| `persistKey`         | room + user + initial state  | Name of the saved state. Set it if the initial state is random     |
+| `onRehydrate`        |                              | Called when the state came back                                    |
+| `debug`              | `false`                      | Logs                                                               |
 
-Automatically disconnects and cleans up on component unmount.
+After a dropped connection the composable sends the last state signed by the server and carries on from there. If the server refuses it, the component mounts from scratch.
 
-### `useLiveConnection()`
+### Typed actions
 
-Access the connection context from any child component:
+Pass the server class as the second type and `call` checks the name, the payload and the return:
 
-```vue
-<script setup>
-import { useLiveConnection } from '@fluxstack/live-vue'
-
-const { connected, error, reconnect } = useLiveConnection()
-</script>
-```
-
-### `useLive(componentName, initialState, options?)`
-
-Composable to use a Live Component. Returns reactive state that auto-syncs with the server:
-
-```typescript
-const {
-  state, // DeepReadonly<TState> - reactive, use in templates
-  mounted, // Ref<boolean> - component mounted on server
-  mounting, // Ref<boolean> - currently mounting
-  rehydrating, // Ref<boolean> - COMPONENT_REHYDRATE in flight
-  signedState, // Ref<SignedState | null> - latest server-signed state
-  connected, // Ref<boolean> - WebSocket connected
-  error, // Ref<string | null> - last error
-  errorCode, // Ref<AnyLiveErrorCode | null> - its code (e.g. 'AUTH_DENIED')
-  componentId, // Ref<string | null> - server-assigned ID
-  call, // (action, payload?) => Promise<R> - call server action
-  mount, // () => Promise<void> - manual mount
-  unmount, // () => Promise<void> - manual unmount
-} = useLive(
-  'Counter',
-  { count: 0 },
-  {
-    room: 'optional-room',
-    userId: 'user-123',
-    autoMount: true, // Mount when connected (default: true)
-    debug: false, // Log to console (default: false)
-    persistState: true, // Rehydrate after reconnect/reload (default: true)
-    persistKey: 'item-1', // Saved-state identity; default: room + user + initial state
-    onRehydrate: () => {},
-  },
-)
-```
-
-After a reconnection the composable sends `COMPONENT_REHYDRATE` with the latest
-`signedState` (from mount, `STATE_REHYDRATED` or the throttled `STATE_SIGNATURE`
-renewal) and continues from the current state; if the server refuses it, it falls back
-to a normal mount. With `persistState` (default) the token is also kept in
-`localStorage` (same key/TTL as the React hook) to survive a page reload.
-
-`useLiveComponent` is an alias for `useLive`.
-
-Pass the server class as the second type argument to have `call` checked (action name, payload and return):
-
-```typescript
+```ts
 import type { Counter } from '@server/live/Counter'
+import { useLive } from '@fluxstack/live-vue'
 
 const { call } = useLive<{ count: number }, typeof Counter>('Counter', { count: 0 })
 const total = await call('add', { by: 1 })
 ```
 
-A failed `call` rejects with a `LiveError`; use `isLiveError(error, 'SOME_CODE')`, exported by this package.
+A failed `call` rejects with a `LiveError`. This package also exports `isLiveError(error, 'SOME_CODE')`.
 
-### State Reactivity
+## `provideLiveConnection(options?)`
 
-The `state` object is a Vue `reactive()` wrapped in `readonly()`. It updates automatically when the server pushes `STATE_UPDATE` or `STATE_DELTA` messages:
+It takes the options of [`LiveConnection`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/client#choosing-the-transport): `url`, `transport`, `auth` and others. With none, it opens a WebSocket on the current host. It connects when the component mounts, never while rendering on the server, and closes when it unmounts.
 
-```vue
-<template>
-  <!-- Reactive - re-renders on server state changes -->
-  <p>{{ state.count }}</p>
-  <p>{{ state.users.length }} users online</p>
-
-  <!-- Computed works too -->
-  <p>{{ doubleCount }}</p>
-</template>
-
-<script setup>
-import { computed } from 'vue'
-import { useLive } from '@fluxstack/live-vue'
-
-const { state } = useLive('Counter', { count: 0 })
-const doubleCount = computed(() => state.count * 2)
-</script>
-```
-
-### Auto-Reconnect
-
-When the WebSocket connection drops and reconnects, `useLive` automatically re-mounts the component and resumes state sync. No manual handling needed.
-
-## Complete Example
+Any component below it can read the connection:
 
 ```vue
-<script setup>
-import { ref } from 'vue'
-import { useLive } from '@fluxstack/live-vue'
+<script setup lang="ts">
+import { useLiveConnection } from '@fluxstack/live-vue'
 
-const { state, call, connected, error } = useLive('TodoList', {
-  todos: [],
-})
-
-const newTodo = ref('')
-
-async function addTodo() {
-  if (!newTodo.value.trim()) return
-  await call('addTodo', { text: newTodo.value })
-  newTodo.value = ''
-}
-
-async function toggleTodo(id: string) {
-  await call('toggleTodo', { id })
-}
+const { connected, reconnect } = useLiveConnection()
 </script>
 
 <template>
-  <div>
-    <span :class="connected ? 'online' : 'offline'">
-      {{ connected ? 'Connected' : 'Disconnected' }}
-    </span>
-
-    <form @submit.prevent="addTodo">
-      <input v-model="newTodo" placeholder="New todo..." />
-      <button type="submit">Add</button>
-    </form>
-
-    <ul>
-      <li
-        v-for="todo in state.todos"
-        :key="todo.id"
-        :class="{ done: todo.done }"
-        @click="toggleTodo(todo.id)"
-      >
-        {{ todo.text }}
-      </li>
-    </ul>
-
-    <p v-if="error" class="error">{{ error }}</p>
-  </div>
+  <button v-if="!connected" @click="reconnect">Offline. Try now</button>
 </template>
 ```
 
-## Requirements
+`connecting`, `error`, `connectionId`, `authenticated`, `transport` and `authenticate(credentials)` are there too.
 
-- Vue `>=3.3.0`
+## Links
 
-## License
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · [Example app](https://github.com/FluxStackCore/fluxstack-live/tree/main/examples/vue-basic) · [Changelog](https://github.com/FluxStackCore/fluxstack-live/blob/main/CHANGELOG.md)
 
 MIT

@@ -1,65 +1,80 @@
 # @fluxstack/plugin-kit
 
-Plugin system for FluxStack: the types used to write a plugin and the runtime that loads and runs
-it. Used by the FluxStack app and by external plugin packages. No runtime dependencies.
+**A plugin is an object with a name and the hooks it cares about.**
 
-## Writing a plugin
+The plugin system of [FluxStack](https://github.com/FluxStackCore/FluxStack): the types to write a plugin and the runtime that sets plugins up, calls them in order and shuts them down. It has no dependencies and works outside FluxStack too.
+
+## Install
+
+```bash
+bun add @fluxstack/plugin-kit
+```
+
+## Write a plugin
 
 ```ts
 import type { Plugin } from '@fluxstack/plugin-kit'
 
-export const myPlugin: Plugin = {
-  name: 'my-plugin',
-  dependencies: ['database'], // set up first, stopped last
+export const requestLog: Plugin = {
+  name: 'request-log',
+  dependencies: [], // names of plugins to set up before this one
   setup: async (ctx) => {
-    ctx.logger.info('Plugin ready')
+    ctx.logger.info('Ready')
   },
   onRequest: async (ctx) => {
-    // ctx.path, ctx.method, ctx.headers, await ctx.readBody?.()
+    console.log(ctx.method, ctx.path)
   },
 }
 ```
 
-In a FluxStack app, register it with `framework.use(myPlugin)`.
+In a FluxStack app, register it in `app/server/index.ts` with `.use(requestLog)`.
 
-## Running plugins
+Need the body of the request? Call `await ctx.readBody?.()`, or set `requestBody: true` on the plugin to receive it ready in `ctx.body`.
+
+## Run plugins in your own app
 
 ```ts
-import { PluginManager } from '@fluxstack/plugin-kit'
+import { type Logger, type Plugin, PluginManager } from '@fluxstack/plugin-kit'
 
-const manager = new PluginManager({ config, settings: { allowedPlugins: [] }, logger, clientHooks })
-await manager.registerPlugin(myPlugin)
-await manager.initialize() // runs every setup, in dependency order
-await manager.executeHook('onRequest', requestContext)
+declare const logger: Logger // yours
+declare const requestLog: Plugin
+
+const manager = new PluginManager({
+  config: { appName: 'my-app' }, // reaches every plugin as ctx.config
+  settings: { allowedPlugins: [] },
+  logger,
+  clientHooks: { register: (hook, code) => console.log(hook, code.length) }, // scripts for the browser
+})
+
+await manager.registerPlugin(requestLog)
+await manager.initialize() // every setup, in dependency order
+// manager.executeHook('onRequest', context) on each request
 await manager.shutdown() // onServerStop, in reverse order
 ```
 
-- One plugin failing does not stop the others, except those that depend on it: they are not set up.
+- If a plugin fails, the others go on, except those that depend on it.
 - Each hook has a timeout (30 s by default) and optional retries.
-- `initialize()` does not read the file system. Plugins are registered explicitly.
+- Plugins are registered by you. `initialize()` does not look for them on disk.
 
-## npm plugins and the whitelist
+## npm plugins need permission
 
-A package installed from npm runs with full access to the process, so it must be listed by name:
+A package from npm runs with full access to your process, so it must be allowed by name in `settings.allowedPlugins`:
 
-- `PluginRegistry` / `PluginManager`: `settings.allowedPlugins`. Plugins named `@scope/...` or
-  `fluxstack-plugin-*` are refused at registration when they are not listed.
-- `PluginDiscovery`: the `allowedPlugins` option. Unlisted packages in `node_modules` are refused
-  without being imported.
+- `PluginManager` and `PluginRegistry` refuse a plugin named `@scope/...` or `fluxstack-plugin-*` that is not on the list.
+- `PluginDiscovery` takes its own `allowedPlugins` and refuses unlisted packages without importing them.
 
-`enforceNpmWhitelist: false` turns this off in both.
+`enforceNpmWhitelist: false` turns the check off in both.
 
-## Relationship to `@fluxstack/sdk`
+## Coming from `@fluxstack/sdk`
 
-`@fluxstack/sdk@1.0.0` is the predecessor of this package. Use plugin-kit instead.
+This package replaces it.
 
-## Building
+## For maintainers
 
-```bash
-bun run build:plugin-kit                    # from the monorepo root → dist/ (ESM, CJS and types)
-bunx vitest run --project plugin-kit        # tests, also from the root
-cd packages/plugin-kit && bun run typecheck
-```
+It has its own version and is not in `scripts/publish.sh`. From the repository root, `bun run build:plugin-kit` builds it and `bunx vitest run --project plugin-kit` tests it. Publish with `npm publish` in `packages/plugin-kit`, which builds first.
 
-This package has its own version and is not in `scripts/publish.sh`. Publish it with
-`cd packages/plugin-kit && npm publish`, which builds first.
+## Links
+
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · Plugins built with it: [CSRF protection](https://github.com/FluxStackCore/csrf-protection), [crypto auth](https://github.com/FluxStackCore/crypto-auth)
+
+MIT
