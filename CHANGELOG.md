@@ -72,6 +72,8 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **core / client**: a connection that died without a close event stayed "connected" forever. The server now answers `PING` with `PONG`, and the client reconnects after 3 heartbeats in a row with nothing received (or that could not be sent). Servers that never sent a `PONG` on the connection (0.10) are not held to it, and 0.10 clients ignore the `PONG`. The first `PING` goes out as soon as the connection opens.
 - **client**: `disconnect()` and `reconnect()` reject in-flight requests with `CONNECTION_LOST` instead of leaving them to time out.
 - **client**: several `registerComponent` / `registerBinaryHandler` calls for the same id all receive messages (a singleton used twice on a page). The last one used to replace the others, and removing one silenced all.
+- **client**: `LiveComponentHandle` / `useLive` came back dead after a reconnection (`mounted` stayed `true` and every call failed with `COMPONENT_REHYDRATION_REQUIRED`). It now resumes from the last signed state, or mounts from scratch if the server refuses it, also with `autoMount: false` if it had been mounted. While disconnected `mounted` is `false`, `componentId` is `null` and `call()` fails with `NOT_MOUNTED`. After an explicit `unmount()` it stays unmounted. Its binary decoder follows the new id.
+- **client / react / vue**: a singleton resumed after a reconnection takes the current shared state from the response, also when used twice on the page.
 - Tests: Redis test files no longer share a database (parallel `flushdb` wiped each other); cluster tests wait on conditions instead of fixed sleeps; perf benchmarks get 30s timeouts.
 
 ## [0.9.0] - 2026-04-16

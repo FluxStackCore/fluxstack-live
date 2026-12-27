@@ -531,6 +531,8 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
       }
 
       clearFailure()
+      // Singleton: o estado vem na resposta; os demais recebem STATE_REHYDRATED no registro.
+      if (result.initialState) Object.assign(state, result.initialState)
       bindComponent(result.newComponentId)
       log('Rehydrated', { componentId: result.newComponentId })
       onRehydrate?.()

@@ -623,7 +623,9 @@ export function useLiveComponent<
 
       const result = response?.success ? readRehydrateResult(response) : null
       if (result) {
-        // O estado re-hidratado chega em STATE_REHYDRATED (entregue ao registrar o novo id).
+        // O estado re-hidratado chega em STATE_REHYDRATED (entregue ao registrar o novo id);
+        // o de um singleton vem na resposta.
+        if (result.initialState) updateState(result.initialState as TState)
         setComponentId(result.newComponentId)
         lastComponentIdRef.current = result.newComponentId
         mountedRef.current = true
@@ -639,7 +641,17 @@ export function useLiveComponent<
       rehydratingRef.current = false
       setRehydrating(false)
     }
-  }, [connected, componentName, persistEnabled, persistName, room, userId, sendMessageAndWait, onRehydrate])
+  }, [
+    connected,
+    componentName,
+    persistEnabled,
+    persistName,
+    room,
+    userId,
+    sendMessageAndWait,
+    updateState,
+    onRehydrate,
+  ])
 
   // Build a precise error explaining WHY an action can't run right now.
   // Differentiates "WebSocket down" from "component not mounted yet" (#35).

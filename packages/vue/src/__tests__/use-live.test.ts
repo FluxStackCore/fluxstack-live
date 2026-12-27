@@ -398,6 +398,24 @@ describe('useLive — re-hidratação', () => {
     expect(live.error.value).toBeNull()
   })
 
+  it('singleton: o estado vem na resposta da re-hidratação', async () => {
+    const { t, live } = setup()
+    t.current().accept()
+    await answerSignedMount(t.current(), 'cmp-1')
+
+    await dropAndReconnect(t)
+    await vi.waitFor(() => expect(t.current().lastSent('COMPONENT_REHYDRATE')).toBeDefined())
+    t.current().serverSend({
+      type: 'COMPONENT_REHYDRATED',
+      componentId: 'cmp-1',
+      requestId: t.current().lastSent('COMPONENT_REHYDRATE')!.requestId,
+      success: true,
+      result: { newComponentId: 'cmp-2', initialState: { ...initial, count: 7 } },
+    })
+    await vi.waitFor(() => expect(live.mounted.value).toBe(true))
+    expect(live.state.count).toBe(7)
+  })
+
   it('persistState: false → nunca re-hidrata (reconexão monta do zero)', async () => {
     const { t, live } = setup({ persistState: false })
     t.current().accept()
