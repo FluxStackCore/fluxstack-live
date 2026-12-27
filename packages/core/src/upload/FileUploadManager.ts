@@ -120,6 +120,7 @@ export class FileUploadManager {
     try {
       // Campos vêm do cliente: cada um é validado antes do uso.
       const { uploadId, componentId, filename, fileType, fileSize, chunkSize = 64 * 1024 } = message
+      const maxChunkSize = message.maxChunkSize ?? chunkSize
 
       if (typeof uploadId !== 'string' || uploadId.length === 0 || uploadId.length > 128) {
         throw new Error('Invalid uploadId')
@@ -140,6 +141,14 @@ export class FileUploadManager {
         chunkSize > MAX_UPLOAD_CHUNK_SIZE
       ) {
         throw new Error(`Invalid chunkSize: ${chunkSize} (allowed ${MIN_UPLOAD_CHUNK_SIZE}-${MAX_UPLOAD_CHUNK_SIZE})`)
+      }
+      if (
+        typeof maxChunkSize !== 'number' ||
+        !Number.isSafeInteger(maxChunkSize) ||
+        maxChunkSize < chunkSize ||
+        maxChunkSize > MAX_UPLOAD_CHUNK_SIZE
+      ) {
+        throw new Error(`Invalid maxChunkSize: ${maxChunkSize} (allowed ${chunkSize}-${MAX_UPLOAD_CHUNK_SIZE})`)
       }
 
       // Quota: usuário autenticado; senão, por conexão (anônimos não ficam sem limite).
@@ -203,6 +212,7 @@ export class FileUploadManager {
         lastChunkTime: Date.now(),
         ...(connectionId !== undefined ? { ownerConnectionId: connectionId } : {}),
         chunkSize,
+        maxChunkSize,
       }
 
       this.activeUploads.set(uploadId, upload)
@@ -251,7 +261,7 @@ export class FileUploadManager {
         chunk = data
         chunkBytes = Buffer.from(data, 'base64').length
       }
-      const maxChunk = upload.chunkSize ?? Infinity
+      const maxChunk = upload.maxChunkSize ?? upload.chunkSize ?? Infinity
       if (chunkBytes > maxChunk) {
         throw new Error(`Chunk too large: ${chunkBytes} > ${maxChunk}`)
       }

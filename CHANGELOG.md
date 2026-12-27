@@ -76,6 +76,7 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **client / react / vue**: a singleton resumed after a reconnection takes the current shared state from the response, also when used twice on the page.
 - **elysia**: `allowedOrigins` refused every WebSocket, the allowed origins included (code 4003), because the origin was never read from the upgrade request.
 - **elysia**: `maxPayloadLength` had no effect. Bun has a single limit per server, so it now applies to every `.ws()` route of the app; a limit already set in `new Elysia({ websocket })` is kept unless the option is given. Frames above it close the connection. With the default (4MB), raising `maxMessageSize` also requires raising `maxPayloadLength`.
+- **core / client**: `adaptiveChunking: true` failed as soon as a chunk grew past the declared size (`Chunk too large`). The client now declares `maxChunkSize` in `FILE_UPLOAD_START` (up to 1MB) and the server accepts chunks up to it. Adaptive uploads from 0.10 clients do not declare it and are still refused.
 - Tests: Redis test files no longer share a database (parallel `flushdb` wiped each other); cluster tests wait on conditions instead of fixed sleeps; perf benchmarks get 30s timeouts.
 
 ## [0.9.0] - 2026-04-16

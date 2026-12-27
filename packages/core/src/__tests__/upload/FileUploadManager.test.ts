@@ -664,6 +664,16 @@ describe('FileUploadManager — posse e limites', () => {
     await expect(mgr.receiveChunk(chunk(0, 80))).rejects.toThrow(/too large/i)
   })
 
+  it('maxChunkSize declarado permite pedaços maiores, até o teto do servidor', async () => {
+    mgr = makeMgr({ allowedTypes: [] }).mgr
+    expect((await start(mgr, { maxChunkSize: 80 })).success).toBe(true)
+    await expect(mgr.receiveChunk(chunk(0, 81))).rejects.toThrow(/too large/i)
+    expect((await mgr.receiveChunk(chunk(0, 80)))?.bytesUploaded).toBe(80)
+    for (const [i, maxChunkSize] of [10, 2 * 1024 * 1024, '80', NaN].entries()) {
+      expect((await start(mgr, { uploadId: `m${i}`, maxChunkSize })).success).toBe(false)
+    }
+  })
+
   it('não aceita mais bytes que o fileSize declarado', async () => {
     mgr = makeMgr({ allowedTypes: [] }).mgr
     await start(mgr, { fileSize: 60, chunkSize: 50 })
