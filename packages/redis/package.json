@@ -28,9 +28,9 @@
     "ioredis": ">=5.0.0"
   },
   "devDependencies": {
-    "ioredis": "^5.6.1",
-    "tsup": "^8.4.0",
-    "typescript": "^5.8.3"
+    "ioredis": "^6.2.0",
+    "tsup": "^9.0.0",
+    "typescript": "~6.0.3"
   },
   "publishConfig": {
     "access": "public"

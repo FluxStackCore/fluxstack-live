@@ -1,5 +1,12 @@
-import { bench, describe } from 'vitest'
+import { describe, test } from 'vitest'
 import { computeDeepDiff, deepAssign } from '../../utils/deepDiff'
+
+// Vitest 5: `bench` deixou de ser global e vem do contexto do teste.
+function bench(name: string, fn: () => void): void {
+  test(name, async (ctx) => {
+    await ctx.bench(name, fn).run()
+  })
+}
 
 // ---------------------------------------------------------------------------
 // Helpers to build realistic state objects

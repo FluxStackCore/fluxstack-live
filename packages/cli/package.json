@@ -28,8 +28,8 @@
     "@fluxstack/live": "^0.11.0"
   },
   "devDependencies": {
-    "tsup": "^8.4.0",
-    "typescript": "^5.8.3"
+    "tsup": "^9.0.0",
+    "typescript": "~6.0.3"
   },
   "publishConfig": {
     "access": "public"
