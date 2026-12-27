@@ -14,9 +14,28 @@
 
 import { existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
-import { execSync } from 'child_process'
+import { execFileSync, execSync } from 'child_process'
 
 import type { Logger } from '../types/logger'
+import { PluginError } from './errors'
+import { rangesOverlap } from './version-range'
+
+// Nome e versão vêm do manifest de um plugin e chegam à linha de comando do
+// gerenciador de pacotes. Lista de permitidos: cobre semver, tags, `npm:`,
+// `workspace:`, `file:` e git, sem nenhum caractere que o shell interprete
+// dentro de aspas. O nome não pode começar com `-` (viraria opção) nem com `.`.
+const SAFE_NAME = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i
+const SAFE_VERSION = /^[\w.+~^<>=|* :/#@-]*$/
+
+function assertSafeDependency({ name, version }: PluginDependency): void {
+  if (typeof name !== 'string' || typeof version !== 'string' || !SAFE_NAME.test(name) || !SAFE_VERSION.test(version)) {
+    throw new PluginError(
+      `Refusing to install dependency with invalid name or version: ${JSON.stringify(`${name}@${version}`)}`,
+      'INVALID_DEPENDENCY',
+      400,
+    )
+  }
+}
 
 export interface PluginDependency {
   name: string
@@ -189,6 +208,8 @@ export class PluginDependencyManager {
     const allDeps = [...regularDeps, ...peerDeps]
     if (allDeps.length === 0) return
 
+    for (const dep of allDeps) assertSafeDependency(dep)
+
     const toInstall = allDeps.filter((dep) => {
       const depPath = join(pluginPath, 'node_modules', dep.name, 'package.json')
       if (!existsSync(depPath)) {
@@ -199,7 +220,7 @@ export class PluginDependencyManager {
         const installedPkg = JSON.parse(readFileSync(depPath, 'utf-8'))
         const installedVersion = installedPkg.version
 
-        if (!this.isVersionCompatible(installedVersion, dep.version)) {
+        if (!rangesOverlap(installedVersion, dep.version)) {
           this.logger?.debug(`📦 Dependency '${dep.name}' is outdated (${installedVersion} → ${dep.version})`)
           return true
         }
@@ -215,18 +236,21 @@ export class PluginDependencyManager {
       return
     }
 
-    const packages = toInstall.map((d) => `${d.name}@${d.version}`).join(' ')
-    const command = this.getInstallCommand(packages, false)
+    const packages = toInstall.map((d) => `${d.name}@${d.version}`)
+    const { command, args } = this.getInstallCommand(packages)
 
-    this.logger?.debug(`🔧 Installing ${toInstall.length} dependencies: ${command}`, {
+    this.logger?.debug(`🔧 Installing ${toInstall.length} dependencies: ${command} ${args.join(' ')}`, {
       cwd: pluginPath,
     })
 
     try {
-      execSync(command, {
-        cwd: pluginPath,
-        stdio: 'inherit',
-      })
+      if (process.platform === 'win32') {
+        // npm/yarn/pnpm são `.cmd`, que só rodam pelo cmd.exe. Entre aspas ele
+        // trata `<`, `>`, `^` e `|` como texto; `%` e `"` não passam na validação.
+        execSync(`${command} ${args.map((arg) => `"${arg}"`).join(' ')}`, { cwd: pluginPath, stdio: 'inherit' })
+      } else {
+        execFileSync(command, args, { cwd: pluginPath, stdio: 'inherit' })
+      }
       this.logger?.debug(`✅ Packages installed locally in ${pluginPath}`)
     } catch (error) {
       this.logger?.error('❌ Failed to install dependencies locally', { error, pluginPath })
@@ -286,7 +310,7 @@ export class PluginDependencyManager {
         if (otherPlugin === pluginName) continue
 
         const conflictingDep = otherDeps.find((d) => d.name === dep.name)
-        if (conflictingDep && !this.isVersionCompatible(conflictingDep.version, dep.version)) {
+        if (conflictingDep && !rangesOverlap(conflictingDep.version, dep.version)) {
           existingVersions.push({
             plugin: otherPlugin,
             version: conflictingDep.version,
@@ -310,20 +334,14 @@ export class PluginDependencyManager {
     return conflicts
   }
 
-  private getInstallCommand(packages: string, dev: boolean): string {
-    const devFlag = dev ? '--save-dev' : ''
-
+  private getInstallCommand(packages: string[]): { command: string; args: string[] } {
     switch (this.config.packageManager) {
-      case 'npm':
-        return `npm install ${devFlag} ${packages}`
       case 'yarn':
-        return `yarn add ${dev ? '--dev' : ''} ${packages}`
       case 'pnpm':
-        return `pnpm add ${devFlag} ${packages}`
       case 'bun':
-        return `bun add ${devFlag} ${packages}`
+        return { command: this.config.packageManager, args: ['add', ...packages] }
       default:
-        return `npm install ${devFlag} ${packages}`
+        return { command: 'npm', args: ['install', ...packages] }
     }
   }
 
@@ -351,37 +369,6 @@ export class PluginDependencyManager {
     } catch (error) {
       this.logger?.warn('Error loading main package.json', { error })
     }
-  }
-
-  private isVersionCompatible(installed: string, required: string): boolean {
-    // Simple implementation — production should use semver
-    if (required.startsWith('^') || required.startsWith('~')) {
-      const requiredVersion = required.slice(1)
-      return this.compareVersions(installed, requiredVersion) >= 0
-    }
-
-    return installed === required
-  }
-
-  private compareVersions(a: string, b: string): number {
-    const aParts = a
-      .replace(/[^\d.]/g, '')
-      .split('.')
-      .map(Number)
-    const bParts = b
-      .replace(/[^\d.]/g, '')
-      .split('.')
-      .map(Number)
-
-    for (let i = 0; i < Math.max(aParts.length, bParts.length); i++) {
-      const aPart = aParts[i] || 0
-      const bPart = bParts[i] || 0
-
-      if (aPart > bPart) return 1
-      if (aPart < bPart) return -1
-    }
-
-    return 0
   }
 
   private getPluginNameFromPath(pluginPath: string): string {

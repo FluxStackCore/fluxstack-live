@@ -171,7 +171,94 @@ describe('PluginManager — ciclo de vida', () => {
   })
 })
 
+describe('PluginManager — setup, dependências e parada', () => {
+  it('initialize concorrente roda cada setup uma vez e todos esperam terminar', async () => {
+    const { manager } = makeManager()
+    let done = false
+    const setup = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 10))
+      done = true
+    })
+    manager.getRegistry().registerSync(plugin('a', { setup }))
+    const first = manager.initialize()
+    await manager.initialize()
+    expect(done).toBe(true)
+    await first
+    expect(setup).toHaveBeenCalledTimes(1)
+  })
+
+  it('setup que falha pula o setup de quem depende dele, inclusive por tabela', async () => {
+    const { manager } = makeManager()
+    const direct = vi.fn()
+    const transitive = vi.fn()
+    const free = vi.fn()
+    const reg = manager.getRegistry()
+    reg.registerSync(
+      plugin('db', {
+        setup: () => {
+          throw new Error('sem banco')
+        },
+      }),
+    )
+    reg.registerSync(plugin('repo', { dependencies: ['db'], setup: direct }))
+    reg.registerSync(plugin('sem-setup', { dependencies: ['db'] }))
+    reg.registerSync(plugin('api', { dependencies: ['sem-setup'], setup: transitive }))
+    reg.registerSync(plugin('livre', { setup: free }))
+    const errors: Array<{ plugin: string; error: { code?: string } }> = []
+    manager.on('plugin:error', (e) => errors.push(e))
+
+    await manager.initialize()
+
+    expect(direct).not.toHaveBeenCalled()
+    expect(transitive).not.toHaveBeenCalled()
+    expect(free).toHaveBeenCalledTimes(1)
+    expect(errors.filter((e) => e.error.code === 'DEPENDENCY_SETUP_FAILED').map((e) => e.plugin)).toEqual([
+      'repo',
+      'api',
+    ])
+
+    const late = vi.fn()
+    await manager.registerPlugin(plugin('tardio', { dependencies: ['db'], setup: late }))
+    expect(late).not.toHaveBeenCalled()
+  })
+
+  it('shutdown para na ordem inversa da carga', async () => {
+    const { manager } = makeManager()
+    const calls: string[] = []
+    const reg = manager.getRegistry()
+    reg.registerSync(plugin('db', { onServerStop: () => void calls.push('db') }))
+    reg.registerSync(plugin('api', { dependencies: ['db'], onServerStop: () => void calls.push('api') }))
+    await manager.initialize()
+    await manager.shutdown()
+    expect(calls).toEqual(['api', 'db'])
+  })
+
+  it('plugin desabilitado registrado depois do initialize não roda setup', async () => {
+    const { manager } = makeManager({ disabled: ['off'] })
+    await manager.initialize()
+    const setup = vi.fn()
+    await manager.registerPlugin(plugin('off', { setup }))
+    expect(setup).not.toHaveBeenCalled()
+  })
+})
+
 describe('PluginManager — executeHook', () => {
+  it('hook que lança de forma síncrona não deixa o timer do timeout armado', async () => {
+    const { manager } = makeManager()
+    manager.getRegistry().registerSync(
+      plugin('a', {
+        onRequest: () => {
+          throw new Error('síncrono')
+        },
+      }),
+    )
+    await manager.initialize()
+    vi.useFakeTimers()
+    const [res] = await manager.executeHook('onRequest', {})
+    expect(res.error?.message).toBe('síncrono')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('erro num plugin não derruba os outros (contrato padrão)', async () => {
     const { manager } = makeManager()
     const after = vi.fn()

@@ -79,6 +79,9 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
   private metrics: Map<string, PluginMetrics> = new Map()
   private contexts: Map<string, PluginContext<TConfig>> = new Map()
   private initialized = false
+  private initializing: Promise<void> | undefined
+  /** Plugins cujo setup falhou ou foi pulado por causa de uma dependência */
+  private failedSetups: Set<string> = new Set()
 
   constructor(options: PluginManagerConfig<TConfig>) {
     super()
@@ -110,12 +113,22 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
    * exist, and prevented bundlers from statically including plugin code.
    * Static registration makes dev and prod behave identically and lets
    * the bundler tree-shake correctly.
+   *
+   * Concurrent calls share the same run. A plugin whose dependency failed its
+   * `setup` is not set up either (`DEPENDENCY_SETUP_FAILED`).
    */
   async initialize(): Promise<void> {
     if (this.initialized) {
       return
     }
 
+    this.initializing ??= this.runInitialize().finally(() => {
+      this.initializing = undefined
+    })
+    return this.initializing
+  }
+
+  private async runInitialize(): Promise<void> {
     this.logger.debug('Initializing plugin manager')
 
     try {
@@ -176,8 +189,8 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
     await this.registry.register(plugin)
     this.setupPluginContext(plugin)
 
-    if (this.initialized && plugin.setup) {
-      await this.executePluginHook(plugin, 'setup')
+    if (this.initialized && this.isEnabled(plugin)) {
+      await this.runSetup(plugin)
     }
   }
 
@@ -188,10 +201,43 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
     await this.registry.unregister(name)
     this.contexts.delete(name)
     this.metrics.delete(name)
+    this.failedSetups.delete(name)
   }
 
   /**
-   * Execute a hook on all enabled plugins.
+   * Run a plugin's `setup`, unless a plugin it depends on failed its own.
+   */
+  private async runSetup(
+    plugin: Plugin,
+    context?: unknown,
+    options: { timeout?: number; retries?: number } = {},
+  ): Promise<PluginHookResult> {
+    const failedDependency = plugin.dependencies?.find((name) => this.failedSetups.has(name))
+    if (failedDependency === undefined || !plugin.setup) {
+      const result = await this.executePluginHook(plugin, 'setup', context, options)
+      if (result.success && failedDependency === undefined) {
+        this.failedSetups.delete(plugin.name)
+      } else {
+        this.failedSetups.add(plugin.name)
+      }
+      return result
+    }
+
+    this.failedSetups.add(plugin.name)
+    const error = new PluginError(
+      `Plugin '${plugin.name}' setup skipped: dependency '${failedDependency}' failed to set up`,
+      'DEPENDENCY_SETUP_FAILED',
+      500,
+    )
+    this.logger.error(error.message, { plugin: plugin.name, dependency: failedDependency })
+    this.updatePluginMetrics(plugin.name, 'setup', 0, false)
+    this.emit('plugin:error', { plugin: plugin.name, hook: 'setup', error })
+    return { success: false, error, duration: 0, plugin: plugin.name, hook: 'setup' }
+  }
+
+  /**
+   * Execute a hook on all enabled plugins, in load order. The stop hooks run
+   * in reverse, so a plugin stops before the ones it depends on.
    */
   async executeHook(
     hook: PluginHook,
@@ -202,6 +248,7 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
 
     const results: PluginHookResult[] = []
     const loadOrder = this.registry.getLoadOrder()
+    if (hook === 'onBeforeServerStop' || hook === 'onServerStop') loadOrder.reverse()
     const enabledPlugins = this.getEnabledPlugins()
     const enabledSet = new Set(enabledPlugins.map((p) => p.name))
 
@@ -220,6 +267,10 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
           plugin: plugin.name,
           hook,
         }
+      }
+
+      if (hook === 'setup') {
+        return this.runSetup(plugin, context, { timeout, retries })
       }
 
       return this.executePluginHook(plugin, hook, context, { timeout, retries })
@@ -327,28 +378,28 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
           }, timeout)
         })
 
-        let hookPromise: Promise<unknown>
-
-        switch (hook) {
-          case 'setup':
-          case 'onServerStart':
-          case 'onServerStop':
-            hookPromise = Promise.resolve((hookFunction as Function)(pluginContext))
-            break
-          case 'onRequest':
-          case 'onResponse':
-          case 'onError':
-            hookPromise = Promise.resolve((hookFunction as Function)(context))
-            break
-          case 'onBuild':
-          case 'onBuildComplete':
-            hookPromise = Promise.resolve((hookFunction as Function)(context))
-            break
-          default:
-            hookPromise = Promise.resolve((hookFunction as Function)(context || pluginContext))
-        }
-
+        // O hook roda dentro do try: se lançar de forma síncrona, o timer também
+        // é cancelado (antes ficava armado e rejeitava sem ninguém ouvindo).
         try {
+          let hookPromise: Promise<unknown>
+
+          switch (hook) {
+            case 'setup':
+            case 'onServerStart':
+            case 'onServerStop':
+              hookPromise = Promise.resolve((hookFunction as Function)(pluginContext))
+              break
+            case 'onRequest':
+            case 'onResponse':
+            case 'onError':
+            case 'onBuild':
+            case 'onBuildComplete':
+              hookPromise = Promise.resolve((hookFunction as Function)(context))
+              break
+            default:
+              hookPromise = Promise.resolve((hookFunction as Function)(context || pluginContext))
+          }
+
           await Promise.race([hookPromise, timeoutPromise])
         } finally {
           clearTimeout(timeoutId)
@@ -422,22 +473,16 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
     return this.metrics
   }
 
-  private getEnabledPlugins(): Plugin[] {
-    const allPlugins = this.registry.getAll()
+  private isEnabled(plugin: Plugin): boolean {
     const enabledNames = this.settings.enabled ?? []
     const disabledNames = this.settings.disabled ?? []
 
-    return allPlugins.filter((plugin) => {
-      if (disabledNames.includes(plugin.name)) {
-        return false
-      }
+    if (disabledNames.includes(plugin.name)) return false
+    return enabledNames.length === 0 || enabledNames.includes(plugin.name)
+  }
 
-      if (enabledNames.length === 0) {
-        return true
-      }
-
-      return enabledNames.includes(plugin.name)
-    })
+  private getEnabledPlugins(): Plugin[] {
+    return this.registry.getAll().filter((plugin) => this.isEnabled(plugin))
   }
 
   private setupPluginContexts(): void {

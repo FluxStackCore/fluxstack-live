@@ -110,6 +110,23 @@ describe('PluginRegistry — ordem de carga', () => {
     expect((err as PluginError).code).toBe('CIRCULAR_DEPENDENCY')
   })
 
+  it('registro recusado por ciclo é desfeito e não trava os seguintes', async () => {
+    const reg = new PluginRegistry()
+    reg.registerSync(plugin('a', { dependencies: ['b'] }))
+    const b = plugin('b', { dependencies: ['a'] })
+    expect(() => reg.registerSync(b)).toThrow(/Circular dependency/)
+    await expect(reg.register(b, { name: 'b' } as PluginManifest)).rejects.toMatchObject({
+      code: 'CIRCULAR_DEPENDENCY',
+    })
+    expect(reg.has('b')).toBe(false)
+    expect(reg.getManifest('b')).toBeUndefined()
+    expect(reg.getDependents('a')).toEqual([])
+
+    reg.registerSync(plugin('c'))
+    await reg.register(plugin('b'))
+    expect(reg.getLoadOrder()).toEqual(['c', 'b', 'a'])
+  })
+
   it('auto-dependência também é ciclo', () => {
     const reg = new PluginRegistry()
     expect(() => reg.registerSync(plugin('self', { dependencies: ['self'] }))).toThrow(/Circular dependency/)
@@ -117,13 +134,10 @@ describe('PluginRegistry — ordem de carga', () => {
 
   it('refreshLoadOrder cai para ordem de inserção se o sort falhar', () => {
     const reg = new PluginRegistry()
-    reg.registerSync(plugin('a', { dependencies: ['b'] }))
-    try {
-      reg.registerSync(plugin('b', { dependencies: ['a'] }))
-    } catch {
-      /* ciclo */
-    }
-    // o plugin com ciclo ficou no mapa: refresh não lança e usa inserção
+    const a = plugin('a')
+    reg.registerSync(a)
+    reg.registerSync(plugin('b', { dependencies: ['a'] }))
+    a.dependencies = ['b'] // ciclo criado depois do registro
     expect(() => reg.refreshLoadOrder()).not.toThrow()
     expect(reg.getLoadOrder()).toEqual(['a', 'b'])
   })
@@ -389,6 +403,24 @@ describe('PluginRegistry — descoberta no filesystem', () => {
     const results = await reg.discoverNpmPlugins()
     expect(results).toEqual([{ success: false, error: expect.stringMatching(/not in the allowed plugins whitelist/) }])
     expect(reg.getAll()).toHaveLength(0)
+  })
+
+  it('loadPlugin de node_modules não importa pacote fora da whitelist', async () => {
+    const evil = (name: string) => `globalThis.__kitEvil = true\n${pluginModule(name)}`
+    dir = tempDir({
+      'node_modules/fluxstack-plugin-evil/index.js': evil('nome-inocente'),
+      'node_modules/@acme/pay/index.js': evil('pay'),
+    })
+    const probe = globalThis as { __kitEvil?: boolean }
+    const reg = new PluginRegistry({ settings: { allowedPlugins: ['@acme/pay'] } })
+    expect(await reg.loadPlugin(`${dir.root}/node_modules/fluxstack-plugin-evil`)).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/fluxstack-plugin-evil.*whitelist/),
+    })
+    expect(probe.__kitEvil).toBeUndefined()
+
+    expect(await reg.loadPlugin(`${dir.root}/node_modules/@acme/pay`)).toMatchObject({ success: true })
+    delete probe.__kitEvil
   })
 
   it('discoverNpmPlugins desligado ou sem node_modules devolve []', async () => {

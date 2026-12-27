@@ -22,7 +22,7 @@ describe('PluginDiscovery', () => {
       'node_modules/fluxstack-plugin-extra/index.js': pluginModule('fluxstack-plugin-extra'),
       'node_modules/outra-lib/index.js': pluginModule('outra-lib'),
     })
-    const d = new PluginDiscovery({ baseDir: dir.root })
+    const d = new PluginDiscovery({ baseDir: dir.root, allowedPlugins: ['fluxstack-plugin-extra'] })
     const results = await d.discoverAll()
     expect(results.every((r) => r.success)).toBe(true)
     expect(results.map((r) => r.plugin!.name)).toEqual(['logger', 'meu', 'fluxstack-plugin-extra'])
@@ -36,6 +36,39 @@ describe('PluginDiscovery', () => {
     const d = new PluginDiscovery({ baseDir: dir.root })
     expect((await d.discoverAll({ includeExternal: false })).map((r) => r.plugin!.name)).toEqual(['a'])
     expect((await d.discoverAll({ includeBuiltIn: false })).map((r) => r.plugin!.name)).toEqual(['b'])
+  })
+
+  describe('pacotes npm e a whitelist', () => {
+    const probe = globalThis as { __kitDiscoveryEvil?: boolean }
+    const evil = `globalThis.__kitDiscoveryEvil = true\n${pluginModule('nome-inocente')}`
+    afterEach(() => {
+      delete probe.__kitDiscoveryEvil
+    })
+
+    it('includeNpm: false não importa nada de node_modules', async () => {
+      dir = tempDir({ 'node_modules/fluxstack-plugin-evil/index.js': evil })
+      const d = new PluginDiscovery({ baseDir: dir.root, allowedPlugins: ['fluxstack-plugin-evil'] })
+      expect(await d.discoverAll({ includeNpm: false })).toEqual([])
+      expect(probe.__kitDiscoveryEvil).toBeUndefined()
+    })
+
+    it('fora da whitelist é recusado sem importar (discoverAll, discoverNpmPlugins e loadPlugin)', async () => {
+      dir = tempDir({ 'node_modules/fluxstack-plugin-evil/index.js': evil, 'plugins/ok/index.js': pluginModule('ok') })
+      const d = new PluginDiscovery({ baseDir: dir.root })
+      const blocked = { success: false, error: expect.stringMatching(/fluxstack-plugin-evil.*whitelist/) }
+      expect(await d.discoverAll({ includeExternal: false, includeNpm: true })).toEqual([blocked])
+      expect(await d.discoverNpmPlugins()).toEqual([blocked])
+      expect(await d.loadPlugin('evil')).toEqual(blocked)
+      // o nome não pode sair de plugins/ para alcançar node_modules
+      expect(await d.loadPlugin('../node_modules/fluxstack-plugin-evil')).toMatchObject({ success: false })
+      expect(probe.__kitDiscoveryEvil).toBeUndefined()
+    })
+
+    it('enforceNpmWhitelist: false confia em todos', async () => {
+      dir = tempDir({ 'node_modules/fluxstack-plugin-x/index.js': pluginModule('fluxstack-plugin-x') })
+      const d = new PluginDiscovery({ baseDir: dir.root, enforceNpmWhitelist: false })
+      expect(await d.discoverNpmPlugins()).toMatchObject([{ success: true }])
+    })
   })
 
   it('diretórios inexistentes resultam em lista vazia', async () => {
@@ -136,7 +169,10 @@ describe('PluginDiscovery', () => {
           version: '1.0.0',
         }),
       })
-      const results = await new PluginDiscovery({ baseDir: dir.root }).discoverNpmPlugins()
+      const results = await new PluginDiscovery({
+        baseDir: dir.root,
+        allowedPlugins: ['fluxstack-plugin-a', 'fluxstack-plugin-b'],
+      }).discoverNpmPlugins()
       const byName = Object.fromEntries(results.map((r) => [r.plugin!.name, r.warnings]))
       expect(byName['fluxstack-plugin-a']).toEqual([])
       expect(byName['fluxstack-plugin-b']).toEqual(['No plugin manifest found'])
@@ -192,7 +228,7 @@ describe('PluginDiscovery', () => {
         'plugins/so-ext/index.js': pluginModule('so-ext'),
         'node_modules/fluxstack-plugin-npmzinho/index.js': pluginModule('fluxstack-plugin-npmzinho'),
       })
-      const d = new PluginDiscovery({ baseDir: dir.root })
+      const d = new PluginDiscovery({ baseDir: dir.root, allowedPlugins: ['fluxstack-plugin-npmzinho'] })
       expect((await d.loadPlugin('dup')).plugin!.name).toBe('dup-builtin')
       expect((await d.loadPlugin('so-ext')).plugin!.name).toBe('so-ext')
       expect((await d.loadPlugin('npmzinho')).plugin!.name).toBe('fluxstack-plugin-npmzinho')

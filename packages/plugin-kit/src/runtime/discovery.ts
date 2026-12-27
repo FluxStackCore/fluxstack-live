@@ -10,15 +10,18 @@
  *                        `core/plugins/built-in/` in FluxStack)
  *   2. **External**   — plugins in a user-owned `plugins/` directory
  *   3. **npm**        — packages in `node_modules/` whose name starts
- *                        with `fluxstack-plugin-`
+ *                        with `fluxstack-plugin-`. Only packages listed in
+ *                        `allowedPlugins` are imported.
  */
 
 import type { PluginManifest, PluginLoadResult, PluginDiscoveryOptions } from '../types'
 import type { Logger } from '../types/logger'
 import type { ErasedPlugin } from './erased-plugin'
 import { readdir, readFile } from 'fs/promises'
-import { join, resolve } from 'path'
+import { basename, join, resolve } from 'path'
 import { existsSync } from 'fs'
+import { pathToFileURL } from 'url'
+import { npmPackageName } from './npm-package'
 
 // TConfig apagado — ver erased-plugin.ts
 type Plugin = ErasedPlugin
@@ -29,6 +32,13 @@ export interface PluginDiscoveryConfig {
   builtInDir?: string
   externalDir?: string
   nodeModulesDir?: string
+  /**
+   * npm packages allowed to be imported (package names). Anything else in
+   * `node_modules` is refused without running its code.
+   */
+  allowedPlugins?: string[] | undefined
+  /** Set to false to trust every npm package. Default: true. */
+  enforceNpmWhitelist?: boolean | undefined
 }
 
 export class PluginDiscovery {
@@ -37,6 +47,8 @@ export class PluginDiscovery {
   private builtInDir: string
   private externalDir: string
   private nodeModulesDir: string
+  private allowedPlugins: string[]
+  private enforceNpmWhitelist: boolean
 
   constructor(config: PluginDiscoveryConfig = {}) {
     this.logger = config.logger
@@ -44,14 +56,18 @@ export class PluginDiscovery {
     this.builtInDir = config.builtInDir || join(this.baseDir, 'core/plugins/built-in')
     this.externalDir = config.externalDir || join(this.baseDir, 'plugins')
     this.nodeModulesDir = config.nodeModulesDir || join(this.baseDir, 'node_modules')
+    this.allowedPlugins = config.allowedPlugins ?? []
+    this.enforceNpmWhitelist = config.enforceNpmWhitelist ?? true
   }
 
   /**
    * Discover all available plugins across the configured sources.
+   *
+   * `includeNpm` follows `includeExternal` when omitted.
    */
   async discoverAll(options: PluginDiscoveryOptions = {}): Promise<PluginLoadResult[]> {
     const results: PluginLoadResult[] = []
-    const { includeBuiltIn = true, includeExternal = true } = options
+    const { includeBuiltIn = true, includeExternal = true, includeNpm = includeExternal } = options
 
     if (includeBuiltIn) {
       const builtInResults = await this.discoverBuiltInPlugins()
@@ -61,7 +77,9 @@ export class PluginDiscovery {
     if (includeExternal) {
       const externalResults = await this.discoverExternalPlugins()
       results.push(...externalResults)
+    }
 
+    if (includeNpm) {
       const npmResults = await this.discoverNpmPlugins()
       results.push(...npmResults)
     }
@@ -116,6 +134,11 @@ export class PluginDiscovery {
    * Load a specific plugin by name, trying all sources.
    */
   async loadPlugin(name: string): Promise<PluginLoadResult> {
+    // `..` sairia do diretório de plugins
+    if (name.split(/[\\/]/).includes('..')) {
+      return { success: false, error: `Invalid plugin name '${name}'` }
+    }
+
     const builtInPath = join(this.builtInDir, name)
     if (existsSync(builtInPath)) {
       return this.loadPluginFromDirectory(builtInPath, 'built-in')
@@ -168,6 +191,14 @@ export class PluginDiscovery {
     pluginDir: string,
     source: 'built-in' | 'external' | 'npm',
   ): Promise<PluginLoadResult> {
+    if (source === 'npm' && this.enforceNpmWhitelist) {
+      const packageName = npmPackageName(pluginDir) ?? basename(pluginDir)
+      if (!this.allowedPlugins.includes(packageName)) {
+        this.logger?.warn(`NPM plugin '${packageName}' blocked: Not in whitelist (allowedPlugins)`)
+        return { success: false, error: `Plugin '${packageName}' is not in the allowed plugins whitelist` }
+      }
+    }
+
     try {
       const manifest = await this.loadPluginManifest(pluginDir)
 
@@ -179,7 +210,7 @@ export class PluginDiscovery {
         }
       }
 
-      const pluginModule = await import(resolve(pluginFile))
+      const pluginModule = await import(pathToFileURL(resolve(pluginFile)).href)
       const plugin: Plugin = pluginModule.default || pluginModule
 
       if (!this.isValidPlugin(plugin)) {

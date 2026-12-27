@@ -2,7 +2,8 @@
 // PluginDependencyManager (sem instalar nada: só caminhos que não chamam o
 // gerenciador de pacotes) e PluginError.
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { join } from 'path'
+import { chmodSync, existsSync, readdirSync, readFileSync } from 'fs'
+import { delimiter, join } from 'path'
 import { createPluginUtils } from '../runtime/utils'
 import { PluginModuleResolver } from '../runtime/module-resolver'
 import { PluginDependencyManager } from '../runtime/dependency-manager'
@@ -204,8 +205,17 @@ describe('PluginDependencyManager', () => {
         ],
       },
     ])
-    // ^1.0.0 aceita 2.0.0 e 1.0.0 (comparação simples >=)
-    expect((await dm.resolvePluginDependencies(join(dir.root, 'c'))).resolved).toBe(true)
+    // ^1.0.0 aceita o 1.0.0 de "b", mas não o 2.0.0 de "a"
+    const c = await dm.resolvePluginDependencies(join(dir.root, 'c'))
+    expect(c.conflicts).toEqual([
+      {
+        package: 'lib',
+        versions: [
+          { plugin: 'a', version: '2.0.0' },
+          { plugin: 'c', version: '^1.0.0' },
+        ],
+      },
+    ])
   })
 
   it('autoInstall: false não instala nada', async () => {
@@ -227,6 +237,88 @@ describe('PluginDependencyManager', () => {
       { name: 'opcional', version: '1', type: 'peerDependency', optional: true },
     ])
     expect(logger.messages('debug')).toContain('✅ All plugin dependencies are already installed')
+  })
+
+  describe('instalação', () => {
+    // `bun` falso no PATH: grava os argumentos recebidos e não instala nada
+    const install = async (deps: Record<string, string>) => {
+      dir = tempDir({
+        'bin/rec.cjs': `require('fs').writeFileSync(process.env.KIT_ARGS, JSON.stringify(process.argv.slice(2)))`,
+        'bin/bun.cmd': '@node "%~dp0rec.cjs" %*\r\n',
+        'bin/bun': '#!/bin/sh\nexec node "$(dirname "$0")/rec.cjs" "$@"\n',
+        'p/package.json': '{}',
+      })
+      chmodSync(join(dir.root, 'bin/bun'), 0o755)
+      const argsFile = join(dir.root, 'args.json')
+      vi.stubEnv('KIT_ARGS', argsFile)
+      vi.stubEnv('PATH', `${join(dir.root, 'bin')}${delimiter}${process.env.PATH}`)
+      const cwd = join(dir.root, 'p')
+      const dm = new PluginDependencyManager({ workspaceRoot: dir.root })
+      const error = await dm.installDependenciesInPath(cwd, deps).then(
+        () => undefined,
+        (e: unknown) => e,
+      )
+      return {
+        error,
+        args: existsSync(argsFile) ? JSON.parse(readFileSync(argsFile, 'utf-8')) : undefined,
+        files: readdirSync(cwd),
+      }
+    }
+
+    it('faixas com espaço, <, >, ^ e | chegam inteiras ao gerenciador', async () => {
+      const { error, args, files } = await install({ a: '>=4 <5', '@s/b': '^1.0.0 || ^2.0.0', c: 'npm:d@~1.2' })
+      expect(error).toBeUndefined()
+      expect(args).toEqual(['add', 'a@>=4 <5', '@s/b@^1.0.0 || ^2.0.0', 'c@npm:d@~1.2'])
+      expect(files).toEqual(['package.json'])
+    })
+
+    it.each([
+      ['versão com &', { lib: '1.0.0 & echo x> pwned.txt' }],
+      ['versão com ;', { lib: '1.0.0; echo x > pwned.txt' }],
+      ['versão com $()', { lib: '$(echo x > pwned.txt)' }],
+      ['versão com aspas', { lib: '1.0.0" & echo x> pwned.txt & "' }],
+      ['versão com variável', { lib: '%PATH%' }],
+      ['versão com quebra de linha', { lib: '1.0.0\necho x > pwned.txt' }],
+      ['nome com comando', { 'lib & echo x> pwned.txt &': '1.0.0' }],
+      ['nome que vira opção', { '--registry=http://evil.test/': '1.0.0' }],
+      ['nome que sobe de pasta', { '../../lib': '1.0.0' }],
+    ])('%s é recusada sem executar nada', async (_label, deps) => {
+      const { error, args, files } = await install(deps as Record<string, string>)
+      expect(files).toEqual(['package.json'])
+      expect(args).toBeUndefined()
+      expect(error).toMatchObject({ code: 'INVALID_DEPENDENCY' })
+    })
+  })
+
+  it.each([
+    ['^1.0.0', '1.9.3', true],
+    ['^1.0.0', '2.0.0', false],
+    ['^0.10.0', '0.11.0', false],
+    ['^0.0.3', '0.0.4', false],
+    ['^1.0.0', '1.0.0-beta.1', false],
+    ['^1.0.0-beta.2', '1.0.0-beta.10', true],
+    ['~1.2.3', '1.2.9', true],
+    ['~1.2.3', '1.3.0', false],
+    ['~1', '1.9.0', true],
+    ['>=4 <5', '4.7.0', true],
+    ['>= 4 < 5', '5.0.0', false],
+    ['>1.2', '1.2.9', false],
+    ['<=1.2', '1.2.9', true],
+    ['1.x', '1.4.0', true],
+    ['1.2.0 - 1.4', '1.4.9', true],
+    ['^1.0.0 || ^3.0.0', '3.1.0', true],
+    ['^1.0.0 || ^3.0.0', '2.1.0', false],
+    ['*', '9.9.9', true],
+    ['', '9.9.9', true],
+    ['github:org/lib', '1.0.0', false],
+  ])('faixa %j com %s instalado → compatível: %s', async (range, installed, ok) => {
+    dir = tempDir({ 'p/node_modules/lib/package.json': JSON.stringify({ version: installed }) })
+    const logger = memoryLogger()
+    // sem gerenciador no PATH: precisar instalar vira erro, sem tocar a rede
+    vi.stubEnv('PATH', dir.root)
+    const dm = new PluginDependencyManager({ workspaceRoot: dir.root, logger })
+    await dm.installDependenciesInPath(join(dir.root, 'p'), { lib: range }).catch(() => {})
+    expect(logger.messages('debug').includes('✅ All plugin dependencies are already installed')).toBe(ok)
   })
 
   it('getStats reflete o package.json do workspace e as dependências registradas', () => {
@@ -254,7 +346,8 @@ describe('PluginError e barrel', () => {
   })
 
   it('index exporta o runtime e a versão', () => {
-    expect(barrel.VERSION).toMatch(/^\d+\.\d+\.\d+$/)
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'))
+    expect(barrel.VERSION).toBe(pkg.version)
     for (const name of [
       'PluginManager',
       'PluginRegistry',

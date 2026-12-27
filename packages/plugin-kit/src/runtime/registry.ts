@@ -19,9 +19,11 @@ import type { Logger } from '../types/logger'
 import type { ErasedPlugin } from './erased-plugin'
 import { PluginError } from './errors'
 import { PluginDependencyManager } from './dependency-manager'
+import { npmPackageName } from './npm-package'
 import { readdir, readFile } from 'fs/promises'
 import { join, resolve, sep } from 'path'
 import { existsSync, readFileSync } from 'fs'
+import { pathToFileURL } from 'url'
 
 // Plugin com TConfig apagado. Host apps com Plugin<HostConfig> registram
 // direto via `registerSync`/`register` — ver erased-plugin.ts para o porquê.
@@ -124,18 +126,7 @@ export class PluginRegistry {
     // (antes só o caminho síncrono checava — PluginManager.registerPlugin() furava).
     this.enforceWhitelist(plugin)
     this.validatePlugin(plugin)
-
-    this.plugins.set(plugin.name, plugin)
-
-    if (manifest) {
-      this.manifests.set(plugin.name, manifest)
-    }
-
-    if (plugin.dependencies) {
-      this.dependencies.set(plugin.name, plugin.dependencies)
-    }
-
-    this.updateLoadOrder()
+    this.addPlugin(plugin, manifest)
 
     this.logger?.debug(`Plugin '${plugin.name}' registered successfully`, {
       plugin: plugin.name,
@@ -269,13 +260,27 @@ export class PluginRegistry {
 
     this.enforceWhitelist(plugin)
     this.validatePlugin(plugin)
+    this.addPlugin(plugin)
+  }
+
+  /**
+   * Store a validated plugin and recompute the load order. A plugin that
+   * closes a dependency cycle is removed again: left in the map, it would make
+   * every later registration fail with CIRCULAR_DEPENDENCY.
+   */
+  private addPlugin(plugin: FluxStackPlugin, manifest?: PluginManifest): void {
     this.plugins.set(plugin.name, plugin)
+    if (manifest) this.manifests.set(plugin.name, manifest)
+    if (plugin.dependencies) this.dependencies.set(plugin.name, plugin.dependencies)
 
-    if (plugin.dependencies) {
-      this.dependencies.set(plugin.name, plugin.dependencies)
+    try {
+      this.updateLoadOrder()
+    } catch (error) {
+      this.plugins.delete(plugin.name)
+      this.manifests.delete(plugin.name)
+      this.dependencies.delete(plugin.name)
+      throw error
     }
-
-    this.updateLoadOrder()
   }
 
   /**
@@ -655,9 +660,22 @@ export class PluginRegistry {
 
   /**
    * Load a plugin from a file path.
+   *
+   * A path inside `node_modules` is checked against the whitelist BEFORE the
+   * import: `register()` only runs after the package's code has executed.
    */
   async loadPlugin(pluginPath: string): Promise<PluginLoadResult> {
     try {
+      const packageName = npmPackageName(pluginPath)
+      if (
+        packageName &&
+        this.settings?.enforceNpmWhitelist !== false &&
+        !this.settings?.allowedPlugins?.includes(packageName)
+      ) {
+        this.logger?.warn(`NPM plugin '${packageName}' blocked: Not in whitelist (allowedPlugins)`)
+        return { success: false, error: `Plugin '${packageName}' is not in the allowed plugins whitelist` }
+      }
+
       const manifestPath = join(pluginPath, 'plugin.json')
       let manifest: PluginManifest | undefined
 
@@ -715,7 +733,8 @@ export class PluginRegistry {
 
       // Importa o arquivo de entrada (não o diretório): import de diretório só
       // resolve `index.*`, e `plugin.{ts,js}` — aceito na descoberta — falhava.
-      const pluginModule = await import(resolve(findEntryFile(pluginPath) ?? pluginPath))
+      // URL `file:` porque o Node no Windows recusa `C:\...` no import().
+      const pluginModule = await import(pathToFileURL(resolve(findEntryFile(pluginPath) ?? pluginPath)).href)
       const plugin: FluxStackPlugin = pluginModule.default || pluginModule
 
       if (!plugin || typeof plugin !== 'object' || !plugin.name) {
