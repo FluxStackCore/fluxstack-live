@@ -214,6 +214,8 @@ export interface ExpressLiveOptions extends ExpressTransportOptions {
   wsPath?: string
   /** HTTP monitoring routes prefix. Defaults to '/api/live'. Set to false to disable. */
   httpPrefix?: string | false
+  /** Who may use the `httpPrefix` routes. Without it they answer 403. */
+  authorizeHttp?: import('@fluxstack/live').LiveServerOptions['authorizeHttp']
   /** Enable debug mode. Defaults to false. */
   debug?: boolean
   /** URL path to serve the browser client bundle. Defaults to '/live-client.js'. Set to false to disable. */
@@ -288,7 +290,17 @@ export async function expressLive(app: Express, options: ExpressLiveOptions = {}
   const { LiveServer } = await import('@fluxstack/live')
   const { createServer } = await import('http')
 
-  const { componentsPath, wsPath, httpPrefix, debug, clientPath, roomPubSub, cluster, ...transportOpts } = options
+  const {
+    componentsPath,
+    wsPath,
+    httpPrefix,
+    authorizeHttp,
+    debug,
+    clientPath,
+    roomPubSub,
+    cluster,
+    ...transportOpts
+  } = options
 
   registerClientBundle(app, clientPath)
 
@@ -300,6 +312,7 @@ export async function expressLive(app: Express, options: ExpressLiveOptions = {}
     componentsPath,
     wsPath,
     httpPrefix,
+    authorizeHttp,
     debug,
     roomPubSub,
     cluster,
@@ -354,7 +367,17 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
     const httpServer = (originalListen as ListenFn)(...args)
 
     // Attach live system to the server (async, WS can attach to a running server)
-    const { componentsPath, wsPath, httpPrefix, debug, clientPath: _, roomPubSub, cluster, ...transportOpts } = options
+    const {
+      componentsPath,
+      wsPath,
+      httpPrefix,
+      authorizeHttp,
+      debug,
+      clientPath: _,
+      roomPubSub,
+      cluster,
+      ...transportOpts
+    } = options
     const transport = new ExpressTransport(app, httpServer, transportOpts)
 
     import('@fluxstack/live').then(({ LiveServer }) => {
@@ -363,6 +386,7 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
         componentsPath,
         wsPath,
         httpPrefix,
+        authorizeHttp,
         debug,
         roomPubSub,
         cluster,

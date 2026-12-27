@@ -213,6 +213,8 @@ export interface FastifyLiveOptions extends FastifyTransportOptions {
   wsPath?: string
   /** HTTP monitoring routes prefix. Defaults to '/api/live'. Set to false to disable. */
   httpPrefix?: string | false
+  /** Who may use the `httpPrefix` routes. Without it they answer 403. */
+  authorizeHttp?: import('@fluxstack/live').LiveServerOptions['authorizeHttp']
   /** Enable debug mode. Defaults to false. */
   debug?: boolean
   /** URL path to serve the browser client bundle. Defaults to '/live-client.js'. Set to false to disable. */
@@ -290,7 +292,17 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     })
   }
 
-  const { componentsPath, wsPath, httpPrefix, debug, clientPath, roomPubSub, cluster, ...transportOpts } = options
+  const {
+    componentsPath,
+    wsPath,
+    httpPrefix,
+    authorizeHttp,
+    debug,
+    clientPath,
+    roomPubSub,
+    cluster,
+    ...transportOpts
+  } = options
 
   registerClientBundle(app, clientPath)
 
@@ -301,6 +313,7 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     componentsPath,
     wsPath,
     httpPrefix,
+    authorizeHttp,
     debug,
     roomPubSub,
     cluster,

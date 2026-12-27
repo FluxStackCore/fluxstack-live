@@ -99,6 +99,14 @@ export interface RawHttpRoute {
   method: 'GET' | 'POST'
   path: string
   handler: (request: Request) => Response | Promise<Response>
+  metadata?: RouteMetadata
+}
+
+/** Documentação da rota; o adapter do Elysia a mostra no Swagger. */
+export interface RouteMetadata {
+  summary?: string
+  description?: string
+  tags?: string[]
 }
 
 // ===== HTTP Route Abstraction =====
@@ -111,11 +119,7 @@ export interface HttpRouteDefinition {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE'
   path: string
   handler: (request: HttpRequest) => HttpResponse | Promise<HttpResponse>
-  metadata?: {
-    summary?: string
-    description?: string
-    tags?: string[]
-  }
+  metadata?: RouteMetadata
 }
 
 /**

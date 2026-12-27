@@ -5,7 +5,13 @@
 //   const server = new LiveServer({ transport: new ElysiaTransport(app) })
 //   await server.start()
 
-import type { LiveTransport, GenericWebSocket, WebSocketConfig, HttpRouteDefinition } from '../transport/types'
+import type {
+  LiveTransport,
+  GenericWebSocket,
+  WebSocketConfig,
+  HttpRequest,
+  HttpRouteDefinition,
+} from '../transport/types'
 import type { ClientMessageOf, FileUploadChunkMessage, WebSocketResponse } from '../protocol/messages'
 import { isRecord, parseClientMessage } from '../protocol/validation'
 
@@ -91,6 +97,14 @@ export interface LiveServerOptions {
   componentsPath?: string | undefined
   /** HTTP monitoring routes prefix. Set to false to disable. Defaults to '/api/live' */
   httpPrefix?: string | false | undefined
+  /**
+   * Quem pode usar as rotas de `httpPrefix`: `/stats` e `/components` mostram nomes de
+   * salas e ids, e `/rooms/:roomId/*` publica em qualquer sala, inclusive com senha.
+   * Sem esta função elas respondem 403.
+   *
+   *   authorizeHttp: (req) => req.headers.authorization === `Bearer ${process.env.LIVE_TOKEN}`
+   */
+  authorizeHttp?: ((request: HttpRequest) => boolean | Promise<boolean>) | undefined
   /** Allowed origins for WebSocket connections (CSRF protection).
    *  When set, connections from unlisted origins are rejected.
    *  Example: ['https://myapp.com', 'http://localhost:3000'] */
@@ -291,7 +305,7 @@ export class LiveServer {
     // Register HTTP routes
     if (this.options.httpPrefix !== false) {
       const prefix = this.options.httpPrefix ?? '/api/live'
-      await this.transport.registerHttpRoutes(this.buildHttpRoutes(prefix))
+      await this.transport.registerHttpRoutes(this.buildHttpRoutes(prefix).map((route) => this.protectRoute(route)))
     }
 
     // Cluster adapter startup
@@ -899,6 +913,20 @@ export class LiveServer {
 
   // ===== HTTP Monitoring Routes =====
 
+  private protectRoute(route: HttpRouteDefinition): HttpRouteDefinition {
+    const { authorizeHttp } = this.options
+    return {
+      ...route,
+      handler: async (request) => {
+        if (await authorizeHttp?.(request)) return route.handler(request)
+        const error = authorizeHttp
+          ? 'Not authorized.'
+          : 'Disabled. Pass `authorizeHttp` to LiveServer to choose who can use this route.'
+        return { status: 403, body: { success: false, error } }
+      },
+    }
+  }
+
   private buildHttpRoutes(prefix: string): HttpRouteDefinition[] {
     return [
       {
@@ -913,7 +941,12 @@ export class LiveServer {
             performance: this.performanceMonitor.getStats(),
           },
         }),
-        metadata: { summary: 'Live Components system statistics', tags: ['live'] },
+        metadata: {
+          tags: ['Live'],
+          summary: 'Estatísticas do servidor Live',
+          description:
+            'Componentes montados, salas com seus membros, conexões, uploads e desempenho. Só responde a quem `authorizeHttp` aceitar.',
+        },
       },
       {
         method: 'GET',
@@ -921,7 +954,11 @@ export class LiveServer {
         handler: () => ({
           body: { names: this.registry.getRegisteredComponentNames() },
         }),
-        metadata: { summary: 'List registered component names', tags: ['live'] },
+        metadata: {
+          tags: ['Live'],
+          summary: 'Listar componentes registrados',
+          description: 'Nomes dos Live Components que o servidor conhece. Só responde a quem `authorizeHttp` aceitar.',
+        },
       },
       {
         method: 'POST',
@@ -931,7 +968,12 @@ export class LiveServer {
           this.roomManager.emitToRoom(roomId, 'message:new', req.body)
           return { body: { success: true, roomId } }
         },
-        metadata: { summary: 'Send message to room via HTTP', tags: ['live', 'rooms'] },
+        metadata: {
+          tags: ['Live'],
+          summary: 'Publicar mensagem na sala',
+          description:
+            'Emite o corpo como evento `message:new` para todos na sala. Só responde a quem `authorizeHttp` aceitar.',
+        },
       },
       {
         method: 'POST',
@@ -946,7 +988,11 @@ export class LiveServer {
           this.roomManager.emitToRoom(roomId, event, body.data)
           return { body: { success: true, roomId, event } }
         },
-        metadata: { summary: 'Emit custom event to room via HTTP', tags: ['live', 'rooms'] },
+        metadata: {
+          tags: ['Live'],
+          summary: 'Emitir evento na sala',
+          description: 'Corpo: `{ "event": "nome", "data": ... }`. Só responde a quem `authorizeHttp` aceitar.',
+        },
       },
     ]
   }

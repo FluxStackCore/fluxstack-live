@@ -163,8 +163,28 @@ export class SseConnectionHub {
   /** Rotas a registrar no framework HTTP. */
   routes(): RawHttpRoute[] {
     return [
-      { method: 'GET', path: this.path, handler: (req) => this.handleStream(req) },
-      { method: 'POST', path: `${this.path}/send`, handler: (req) => this.handleSend(req) },
+      {
+        method: 'GET',
+        path: this.path,
+        handler: (req) => this.handleStream(req),
+        metadata: {
+          tags: ['Live'],
+          summary: 'Abrir conexão SSE',
+          description:
+            'Stream `text/event-stream` por onde o servidor envia as mensagens. O primeiro evento traz o token da conexão, exigido em `/send`. Usada pelo cliente dos Live Components; não é para chamar à mão.',
+        },
+      },
+      {
+        method: 'POST',
+        path: `${this.path}/send`,
+        handler: (req) => this.handleSend(req),
+        metadata: {
+          tags: ['Live'],
+          summary: 'Enviar mensagem pela conexão SSE',
+          description:
+            'Corpo: uma mensagem do protocolo, em JSON ou binário. Exige o token da conexão no header `x-live-session`. Responde 204 sem corpo.',
+        },
+      },
     ]
   }
 

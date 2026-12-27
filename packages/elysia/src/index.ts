@@ -103,8 +103,9 @@ export class ElysiaTransport implements LiveTransport {
       // Com `AnyElysia` o contexto chega como `{ [x: string]: any }`; recebemos
       // como `object` e estreitamos para o subconjunto que usamos.
       const handler = (context: object) => route.handler((context as { request: Request }).request)
-      if (route.method === 'GET') this.app.get(route.path, handler)
-      else this.app.post(route.path, handler, { parse: 'none' })
+      const detail = route.metadata ?? {}
+      if (route.method === 'GET') this.app.get(route.path, handler, { detail })
+      else this.app.post(route.path, handler, { parse: 'none', detail })
     }
   }
 
@@ -207,18 +208,19 @@ export class ElysiaTransport implements LiveTransport {
         }
       }
 
+      const hook = { detail: route.metadata ?? {} }
       switch (route.method) {
         case 'GET':
-          this.app.get(route.path, handler)
+          this.app.get(route.path, handler, hook)
           break
         case 'POST':
-          this.app.post(route.path, handler)
+          this.app.post(route.path, handler, hook)
           break
         case 'PUT':
-          this.app.put(route.path, handler)
+          this.app.put(route.path, handler, hook)
           break
         case 'DELETE':
-          this.app.delete(route.path, handler)
+          this.app.delete(route.path, handler, hook)
           break
       }
     }

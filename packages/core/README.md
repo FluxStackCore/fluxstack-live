@@ -166,7 +166,8 @@ new LiveServer({
   allowedOrigins: ['https://...'], // CSRF protection
   rateLimitMaxTokens: 100, // Rate limiter max tokens
   rateLimitRefillRate: 10, // Tokens refilled per second
-  httpPrefix: '/api/live', // HTTP monitoring routes
+  httpPrefix: '/api/live', // HTTP monitoring and room routes; false turns them off
+  authorizeHttp: (req) => req.headers.authorization === `Bearer ${process.env.LIVE_API_TOKEN}`, // without it they answer 403
 })
 ```
 

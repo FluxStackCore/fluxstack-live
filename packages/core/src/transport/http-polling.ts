@@ -175,10 +175,47 @@ export class HttpPollingHub {
 
   routes(): RawHttpRoute[] {
     return [
-      { method: 'GET', path: this.path, handler: (req) => this.handleConnect(req) },
-      { method: 'GET', path: `${this.path}/poll`, handler: (req) => this.handlePoll(req) },
-      { method: 'POST', path: `${this.path}/send`, handler: (req) => this.handleSend(req) },
-      { method: 'POST', path: `${this.path}/close`, handler: (req) => this.handleClose(req) },
+      {
+        method: 'GET',
+        path: this.path,
+        handler: (req) => this.handleConnect(req),
+        metadata: {
+          tags: ['Live'],
+          summary: 'Abrir conexão por HTTP',
+          description:
+            'Último recurso, para redes que bloqueiam WebSocket e SSE. Devolve o token da conexão, exigido nas outras rotas no header `x-live-session`. Usada pelo cliente dos Live Components.',
+        },
+      },
+      {
+        method: 'GET',
+        path: `${this.path}/poll`,
+        handler: (req) => this.handlePoll(req),
+        metadata: {
+          tags: ['Live'],
+          summary: 'Esperar mensagens',
+          description: 'Fica aberta até haver mensagens ou o tempo acabar. Exige o header `x-live-session`.',
+        },
+      },
+      {
+        method: 'POST',
+        path: `${this.path}/send`,
+        handler: (req) => this.handleSend(req),
+        metadata: {
+          tags: ['Live'],
+          summary: 'Enviar mensagem',
+          description: 'Corpo: uma mensagem do protocolo, em JSON ou binário. Exige o header `x-live-session`.',
+        },
+      },
+      {
+        method: 'POST',
+        path: `${this.path}/close`,
+        handler: (req) => this.handleClose(req),
+        metadata: {
+          tags: ['Live'],
+          summary: 'Encerrar conexão',
+          description: 'Avisa que o cliente saiu, sem esperar o tempo limite. Exige o header `x-live-session`.',
+        },
+      },
     ]
   }
 
