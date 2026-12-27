@@ -115,7 +115,7 @@ export class ExpressTransport implements LiveTransport {
   registerRawRoutes(routes: RawHttpRoute[]): void {
     for (const route of routes) {
       const handler = (req: Request, res: Response) => {
-        handleNodeWithFetch(req as never, res as never, route.handler).catch((error: unknown) => {
+        handleNodeWithFetch(req, res, route.handler).catch((error: unknown) => {
           if (!res.headersSent) res.status(500).json({ error: error instanceof Error ? error.message : String(error) })
         })
       }

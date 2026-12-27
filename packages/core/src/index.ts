@@ -61,6 +61,8 @@ export type {
   ClientMessageEnvelope,
   UntrustedFields,
 } from './protocol/messages'
+export { LiveError, isLiveError } from './protocol/errors'
+export type { LiveErrorCode, AnyLiveErrorCode } from './protocol/errors'
 export { encodeBinaryChunk, decodeBinaryChunk } from './protocol/binary'
 export { parseClientMessage } from './protocol/validation'
 export { PROTOCOL_VERSION, DEFAULT_WS_PATH, DEFAULT_CHUNK_SIZE } from './protocol/constants'
@@ -170,6 +172,9 @@ export { generateId } from './utils/generateId'
 // ===== Type Utilities =====
 export type {
   ClientAction,
+  ClientActions,
+  ActionCallArgs,
+  ActionCallResult,
   OwnMethodNames,
   ExtractActions,
   ActionNames,

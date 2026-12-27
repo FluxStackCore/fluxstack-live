@@ -108,7 +108,7 @@ export class BinaryStateCodec<TState = Record<string, unknown>> {
     this._unsupported = []
 
     // TState é genérico; em runtime o defaultState é um objeto plano.
-    const state = defaultState as unknown as Record<string, unknown>
+    const state = defaultState as Record<string, unknown>
     const keys = Object.keys(state)
 
     for (const key of keys) {

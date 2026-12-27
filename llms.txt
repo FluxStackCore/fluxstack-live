@@ -37,11 +37,11 @@ export class Counter extends LiveComponent<{ count: number }> {
   static defaultState = { count: 0 }
   static publicActions = ['increment', 'decrement'] as const
 
-  async increment() {
+  increment() {
     this.setState({ count: this.state.count + 1 })
   }
 
-  async decrement() {
+  decrement() {
     this.setState({ count: this.state.count - 1 })
   }
 }
@@ -101,7 +101,7 @@ const counter = useLive('Counter', { count: 0 })
 counter.on(state => {
   document.getElementById('count')!.textContent = String(state.count)
 })
-document.querySelector('.inc')!.onclick = () => counter.call('increment')
+document.querySelector<HTMLElement>('.inc')!.onclick = () => counter.call('increment')
 ```
 
 ## Key Concepts

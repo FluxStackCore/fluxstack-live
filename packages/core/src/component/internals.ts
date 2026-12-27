@@ -30,5 +30,6 @@ export interface LiveComponentInternals {
  * são públicos — por isso o cast via `unknown`.
  */
 export function internals(component: AnyLiveComponent): LiveComponentInternals {
+  // único ponto: os membros protegidos de LiveComponent não são visíveis a um cast direto.
   return component as unknown as LiveComponentInternals
 }

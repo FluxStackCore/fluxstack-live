@@ -38,6 +38,7 @@ import type { LiveRoomClass } from '../rooms/LiveRoom'
 import { generateLiveComponentsFile } from '../build/index'
 import { generateId as defaultGenerateId } from '../utils/generateId'
 import { errorMessage } from '../utils/errors'
+import { errorCode, type AnyLiveErrorCode } from '../protocol/errors'
 
 export interface LiveServerOptions {
   /** Transport adapter (Elysia, Express, etc.) */
@@ -353,7 +354,7 @@ export class LiveServer {
     if (connectionId) {
       const limiter = this.rateLimiter.get(connectionId)
       if (!limiter.tryConsume()) {
-        sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Rate limit exceeded' }))
+        sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Rate limit exceeded', code: 'RATE_LIMITED' }))
         return
       }
     }
@@ -366,7 +367,7 @@ export class LiveServer {
         ? rawMessage.buffer.slice(rawMessage.byteOffset, rawMessage.byteOffset + rawMessage.byteLength) as ArrayBuffer
         : rawMessage
       if (buf.byteLength > maxSize) {
-        sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Message too large' }))
+        sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Message too large', code: 'INVALID_MESSAGE' }))
         return
       }
       try {
@@ -380,7 +381,7 @@ export class LiveServer {
       } catch (error) {
         let requestId: string | undefined
         try { requestId = decodeBinaryChunk(buf).header.requestId } catch { /* header ilegível */ }
-        sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: errorMessage(error), requestId }))
+        sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: errorMessage(error), code: errorCode(error, 'INTERNAL'), requestId }))
       }
       return
     }
@@ -388,7 +389,7 @@ export class LiveServer {
     // JSON protocol — check size before parsing
     const str = typeof rawMessage === 'string' ? rawMessage : new TextDecoder().decode(rawMessage as ArrayBuffer)
     if (str.length > maxSize) {
-      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Message too large' }))
+      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Message too large', code: 'INVALID_MESSAGE' }))
       return
     }
 
@@ -415,7 +416,7 @@ export class LiveServer {
           depth++
           if (depth > max) max = depth
           if (max > depthLimit) {
-            sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: `JSON nesting too deep (max ${depthLimit})` }))
+            sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: `JSON nesting too deep (max ${depthLimit})`, code: 'INVALID_MESSAGE' }))
             return
           }
         }
@@ -429,7 +430,7 @@ export class LiveServer {
     try {
       parsed = JSON.parse(str)
     } catch {
-      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Invalid JSON' }))
+      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Invalid JSON', code: 'INVALID_MESSAGE' }))
       return
     }
 
@@ -437,7 +438,7 @@ export class LiveServer {
     // Valid LiveMessages are always objects — a bare value cannot be dispatched
     // and reading `.payload` on it would throw.
     if (!isRecord(parsed)) {
-      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Invalid message: expected object' }))
+      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Invalid message: expected object', code: 'INVALID_MESSAGE' }))
       return
     }
 
@@ -461,6 +462,7 @@ export class LiveServer {
           componentId: validation.envelope.componentId,
           success: false,
           error: 'Unknown message type',
+          code: 'INVALID_MESSAGE',
           requestId: validation.envelope.requestId,
         }
         sendImmediate(ws, JSON.stringify(response))
@@ -471,6 +473,7 @@ export class LiveServer {
         componentId: validation.envelope.componentId,
         success: false,
         error: `Invalid message: ${validation.error}`,
+        code: 'INVALID_MESSAGE',
         requestId: validation.envelope.requestId,
       }))
       return
@@ -511,15 +514,16 @@ export class LiveServer {
         case 'FILE_UPLOAD_START': {
           // O upload precisa estar ligado a um componente desta conexão.
           const ownsTarget = !message.componentId || !!ws.data?.components?.has(message.componentId)
-          const result = ownsTarget
+          const result: { success: boolean; error?: string; code?: AnyLiveErrorCode } = ownsTarget
             ? await this.fileUploadManager.startUpload(message, ws.data?.userId, ws.data?.connectionId)
-            : { success: false, error: 'Component not found for upload' }
+            : { success: false, error: 'Component not found for upload', code: 'COMPONENT_NOT_FOUND' }
           sendImmediate(ws, JSON.stringify({
             type: 'FILE_UPLOAD_START_RESPONSE',
             componentId: message.componentId,
             uploadId: isRecord(message.payload) ? message.payload.uploadId : undefined,
             success: result.success,
             error: result.error,
+            code: result.code,
             requestId: message.requestId,
           }))
           return
@@ -556,6 +560,7 @@ export class LiveServer {
             success: result.success,
             result: result.success ? { newComponentId: result.newComponentId } : undefined,
             error: result.error,
+            code: result.code,
             requestId: message.requestId,
           }))
           return
@@ -572,6 +577,7 @@ export class LiveServer {
               success: result.success,
               result: result.result,
               error: result.error,
+              code: result.code,
               requestId: message.requestId,
             }
             sendImmediate(ws, JSON.stringify(response))
@@ -583,6 +589,7 @@ export class LiveServer {
         type: 'ERROR',
         componentId: message.componentId,
         error: errorMessage(error),
+        code: errorCode(error, 'INTERNAL'),
         requestId: message.requestId,
       }))
     }
@@ -626,6 +633,7 @@ export class LiveServer {
         type: 'ERROR',
         componentId,
         error: 'Component not found',
+        code: 'COMPONENT_NOT_FOUND',
         requestId: message.requestId,
       }))
       return
@@ -639,6 +647,7 @@ export class LiveServer {
             type: 'ERROR',
             componentId,
             error: 'Room requires server-side join via component action',
+            code: 'ROOM_DENIED',
             requestId: message.requestId,
           }))
           break
@@ -651,6 +660,7 @@ export class LiveServer {
             type: 'ERROR',
             componentId,
             error: 'Room limit exceeded',
+            code: 'ROOM_DENIED',
             requestId: message.requestId,
           }))
           break
@@ -668,6 +678,7 @@ export class LiveServer {
               type: 'ERROR',
               componentId,
               error: authResult.reason || 'Room access denied',
+              code: 'ROOM_DENIED',
               requestId: message.requestId,
             }))
             break
@@ -681,6 +692,7 @@ export class LiveServer {
             type: 'ERROR',
             componentId,
             error: result.reason,
+            code: 'ROOM_DENIED',
             requestId: message.requestId,
           }))
           break
@@ -717,6 +729,7 @@ export class LiveServer {
             type: 'ERROR',
             componentId,
             error: 'Not a member of this room',
+            code: 'ROOM_DENIED',
             requestId: message.requestId,
           }))
           break
@@ -731,6 +744,7 @@ export class LiveServer {
             type: 'ERROR',
             componentId,
             error: 'Not a member of this room',
+            code: 'ROOM_DENIED',
             requestId: message.requestId,
           }))
           break
@@ -741,6 +755,7 @@ export class LiveServer {
             type: 'ERROR',
             componentId,
             error: 'Room state is server-only',
+            code: 'ROOM_DENIED',
             requestId: message.requestId,
           }))
           break
@@ -757,6 +772,7 @@ export class LiveServer {
             type: 'ERROR',
             componentId,
             error: 'Not a member of this room',
+            code: 'ROOM_DENIED',
             requestId: message.requestId,
           }))
           break

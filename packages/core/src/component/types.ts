@@ -42,6 +42,37 @@ export type OwnMethodNames<T> = {
   [K in keyof T]: K extends keyof AnyLiveComponent ? never : T[K] extends AnyFunction ? K : never
 }[keyof T]
 
+/** Construtor de qualquer aridade (`never[]` aceita qualquer lista de parâmetros). */
+type Ctor<I = object> = new (...args: never[]) => I
+
+/**
+ * Nomes em `publicActions`. Sem `as const` a lista vira `string[]` e os nomes se
+ * perdem: valem então os métodos próprios da classe (o servidor continua barrando
+ * o que não estiver na lista).
+ */
+type PublicActionNames<Names extends string, Instance> =
+  string extends Names ? OwnMethodNames<Instance> : Names
+
+/** Actions públicas de uma CLASSE de componente (`typeof Counter`), como o cliente as chama. */
+export type ClientActions<TClass> = TClass extends Ctor<infer Instance>
+  ? TClass extends { publicActions: readonly (infer Names extends string)[] }
+    ? {
+        [K in keyof Instance as K extends PublicActionNames<Names, Instance>
+          ? Instance[K] extends AnyFunction ? K : never
+          : never
+        ]: ClientAction<Instance[K]>
+      }
+    : {}
+  : {}
+
+/** Argumentos de uma action chamada pelo nome (`TActions` vem de `ClientActions`). */
+export type ActionCallArgs<TActions, K extends keyof TActions> =
+  TActions[K] extends (...args: infer P) => unknown ? P : never
+
+/** Retorno (já resolvido) de uma action chamada pelo nome. */
+export type ActionCallResult<TActions, K extends keyof TActions> =
+  TActions[K] extends (...args: never[]) => infer R ? Awaited<R> : never
+
 /**
  * Extract the component's own methods (candidates to `publicActions`).
  * Methods inherited from LiveComponent are left out.

@@ -7,6 +7,8 @@
 // - Action forwarding (proxied singletons forward actions to the owner)
 // - State delta broadcasting (owner publishes deltas, proxies relay to local clients)
 
+import type { AnyLiveErrorCode } from '../protocol/errors'
+
 /**
  * Adapter for cross-instance component synchronization.
  *
@@ -126,6 +128,8 @@ export interface ClusterActionResponse {
   success: boolean
   result?: unknown
   error?: string | undefined
+  /** Código do erro (ausente quando a outra instância é de versão antiga). */
+  code?: AnyLiveErrorCode | undefined
   requestId: string
 }
 

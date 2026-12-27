@@ -100,3 +100,11 @@ describe('notReadyError (#35)', () => {
     expect(notMounted.message).toContain('not mounted')
   })
 })
+
+describe('notReadyError: código', () => {
+  const base = { rehydrating: false, loading: false, error: null, componentId: null }
+  it('distingue desconectado de não montado', () => {
+    expect(notReadyError('x', 'C', { ...base, connected: false })).toMatchObject({ name: 'LiveError', code: 'NOT_CONNECTED' })
+    expect(notReadyError('x', 'C', { ...base, connected: true })).toMatchObject({ name: 'LiveError', code: 'NOT_MOUNTED' })
+  })
+})

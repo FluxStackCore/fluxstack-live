@@ -17,7 +17,7 @@ import express from 'express'
 import { live } from '@fluxstack/live-express'
 
 const app = express()
-app.use(live({ componentsPath: './components' }))
+app.use(live(app, { componentsPath: './components' }))
 app.listen(3000)
 ```
 
@@ -67,12 +67,12 @@ All security logic is handled by `@fluxstack/live` core.
 
 ## API
 
-### `live(options)`
+### `live(app, options)`
 
-Express middleware that auto-creates an HTTP server and wires everything up:
+Express middleware that hooks `app.listen()` to capture the HTTP server and wires everything up:
 
 ```typescript
-app.use(live({
+app.use(live(app, {
   componentsPath: './components',
   debug: false,
 }))

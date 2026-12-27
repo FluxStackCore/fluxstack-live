@@ -62,6 +62,37 @@ Only the methods listed in `publicActions` show up on the proxy, already typed a
 
 Keep `as const` on `publicActions`: without it TypeScript forgets the names and every method of your class is suggested (the server still rejects the ones not listed).
 
+`$call`, `$callAndWait` and `$fire` take the action by name and follow the same types.
+
+### Errors
+
+A failed action rejects with a `LiveError`. Decide by its `code`, not by the text:
+
+```tsx
+import { isLiveError } from '@fluxstack/live-react'
+
+try {
+  await shop.buy()
+} catch (error) {
+  if (isLiveError(error, 'OUT_OF_STOCK')) showSoldOut()
+  else throw error
+}
+```
+
+The last failure is also in `shop.$error` (text) and `shop.$errorCode` (e.g. `'AUTH_DENIED'`).
+
+### Broadcasts
+
+`$onBroadcast` receives the events the server class declares in its third generic (`LiveComponent<State, Private, Events>`):
+
+```tsx
+const chat = Live.use(Chat, { room: 'lobby' })
+
+chat.$onBroadcast((event) => {
+  if (event.type === 'message') console.log(event.data.text)
+})
+```
+
 ## API
 
 ### `<LiveComponentsProvider>`
@@ -172,32 +203,21 @@ const form = Live.use(MyForm)
 await form.$sync()
 ```
 
-### `useChunkedUpload(options)`
+### `useChunkedUpload(componentId, options)`
 
-File upload over WebSocket:
+File upload over WebSocket (`useLiveChunkedUpload(live, options?)` wires the same hook to a server upload component):
 
 ```tsx
-import { useChunkedUpload } from '@fluxstack/live-react'
+import { useChunkedUpload, useLiveComponents } from '@fluxstack/live-react'
 
-const { upload, progress, uploading, error } = useChunkedUpload({
+const { sendMessageAndWait } = useLiveComponents()
+const { uploadFile, progress, uploading, error } = useChunkedUpload(componentId, {
   chunkSize: 64 * 1024,
+  sendMessageAndWait,
 })
 
-<input type="file" onChange={e => upload(e.target.files[0])} />
+<input type="file" onChange={e => e.target.files && uploadFile(e.target.files[0])} />
 <p>Progress: {progress}%</p>
-```
-
-### `useLiveDebugger(options?)`
-
-Debug hook for development:
-
-```tsx
-import { useLiveDebugger } from '@fluxstack/live-react'
-
-const { events, components, snapshot } = useLiveDebugger({
-  maxEvents: 100,
-  filter: { types: ['state', 'action'] },
-})
 ```
 
 ### `useLiveComponents()`
@@ -205,7 +225,7 @@ const { events, components, snapshot } = useLiveDebugger({
 Access the connection context:
 
 ```tsx
-const { connection, connected } = useLiveComponents()
+const { connected, sendMessage } = useLiveComponents()
 ```
 
 ## State Management

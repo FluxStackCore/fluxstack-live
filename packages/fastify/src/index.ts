@@ -117,7 +117,7 @@ export class FastifyTransport implements LiveTransport {
         const handler = async (req: FastifyRequest, reply: FastifyReply) => {
           reply.hijack()
           try {
-            await handleNodeWithFetch(req.raw as never, reply.raw as never, route.handler)
+            await handleNodeWithFetch(req.raw, reply.raw, route.handler)
           } catch (error: unknown) {
             if (!reply.raw.headersSent) {
               reply.raw.writeHead(500, { 'Content-Type': 'application/json' })

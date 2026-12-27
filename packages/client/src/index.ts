@@ -39,6 +39,10 @@ export type {
   LiveConnectionState,
 } from './connection'
 
+// Erros com código
+export { LiveError, isLiveError, responseError } from './errors'
+export type { LiveErrorCode, AnyLiveErrorCode } from '@fluxstack/live'
+
 // ID Generation
 export { generateId } from './generateId'
 
@@ -56,6 +60,7 @@ export {
   readStateSignature,
   readBroadcast,
   readErrorMessage,
+  readErrorCode,
   readAuthPayload,
   readRoomJoinResponse,
 } from './protocol'

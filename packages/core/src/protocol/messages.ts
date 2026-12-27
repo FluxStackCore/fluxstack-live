@@ -3,6 +3,7 @@
 // FROZEN: These message types define the wire protocol between client and server.
 // Do NOT change existing types — only add new ones.
 
+import type { AnyLiveErrorCode } from './errors'
 import type { SignedState } from '../security/StateSignature'
 import type { LiveAuthCredentials } from '../auth/types'
 import type { GenericWebSocket } from '../transport/types'
@@ -154,6 +155,8 @@ export interface WebSocketResponse {
   requestId?: string | undefined
   responseId?: string | undefined
   error?: string | undefined
+  /** Código estável do erro (ver `LiveErrorCode`). */
+  code?: AnyLiveErrorCode | undefined
   timestamp?: number | undefined
   connectionId?: string | undefined
   payload?: unknown

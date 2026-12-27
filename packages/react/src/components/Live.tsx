@@ -7,7 +7,7 @@
 //   const form = Live.use(LiveForm)
 //   const form = Live.use(LiveForm, { initialState: { name: 'John' } })
 
-import type { ClientAction, OwnMethodNames, ServerRoomProxy } from '@fluxstack/live'
+import type { ClientActions, ServerRoomProxy } from '@fluxstack/live'
 import { useLiveComponent } from '../hooks/useLiveComponent'
 import type { UseLiveComponentOptions, LiveProxyWithBroadcasts } from '../hooks/useLiveComponent'
 
@@ -24,31 +24,17 @@ type ExtractState<T> = T extends Ctor<{ state: infer S }>
   ? S extends object ? S : Record<string, unknown>
   : ExtractDefaultState<T>
 
-/**
- * Nomes em `publicActions`. Sem `as const` a lista vira `string[]` e os nomes se
- * perdem: valem então os métodos próprios da classe (o servidor continua barrando
- * o que não estiver na lista).
- */
-type PublicActionNames<Names extends string, Instance> =
-  string extends Names ? OwnMethodNames<Instance> : Names
-
-type ExtractActions<T> = T extends Ctor<infer Instance>
-  ? T extends { publicActions: readonly (infer Names extends string)[] }
-    ? {
-        [K in keyof Instance as K extends PublicActionNames<Names, Instance>
-          ? Instance[K] extends (...args: never[]) => unknown ? K : never
-          : never
-        ]: ClientAction<Instance[K]>
-      }
-    : {}
-  : {}
-
 /** Extract TRoom from LiveComponent<TState, TPrivate, TRoom> via the $room getter */
 type ExtractRoomState<T> = T extends Ctor<{ $room: { state: infer S } }>
   ? S : Record<string, unknown>
 
 type ExtractRoomEvents<T> = T extends Ctor<{ $room: ServerRoomProxy<infer _S, infer E> }>
   ? E
+  : Record<string, unknown>
+
+/** Eventos de `broadcast()`: 3º genérico de LiveComponent<TState, TPrivate, TBroadcasts>. */
+type ExtractBroadcasts<T> = T extends Ctor<{ readonly $broadcasts: infer B }>
+  ? B extends object ? B : Record<string, unknown>
   : Record<string, unknown>
 
 // ===== Options =====
@@ -68,18 +54,18 @@ type LiveComponentClassLike = Ctor & {
 
 function useLive<
   T extends LiveComponentClassLike,
-  TBroadcasts extends object = Record<string, unknown>
+  TBroadcasts extends object = ExtractBroadcasts<T>
 >(
   ComponentClass: T,
   options?: LiveUseOptions<ExtractState<T>>,
-): LiveProxyWithBroadcasts<ExtractState<T>, ExtractActions<T>, TBroadcasts, ExtractRoomState<T>, ExtractRoomEvents<T>> {
+): LiveProxyWithBroadcasts<ExtractState<T>, ClientActions<T>, TBroadcasts, ExtractRoomState<T>, ExtractRoomEvents<T>> {
   const componentName = ComponentClass.componentName
   const defaultState = ComponentClass.defaultState ?? {}
   const { initialState, ...restOptions } = options || {}
   // defaultState da classe + overrides: forma de ExtractState<T>.
   const mergedState = { ...defaultState, ...initialState } as ExtractState<T>
 
-  return useLiveComponent<ExtractState<T>, ExtractActions<T>, TBroadcasts, ExtractRoomState<T>, ExtractRoomEvents<T>>(
+  return useLiveComponent<ExtractState<T>, ClientActions<T>, TBroadcasts, ExtractRoomState<T>, ExtractRoomEvents<T>>(
     componentName,
     mergedState,
     restOptions,

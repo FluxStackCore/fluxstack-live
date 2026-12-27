@@ -25,6 +25,9 @@ export type {
   LiveComponentProxyWithBroadcasts,
   LiveProxy,
   LiveProxyWithBroadcasts,
+  LiveCallsByName,
+  LiveActionResponse,
+  LiveBroadcastEvent,
   UseLiveComponentOptions,
   HybridComponentOptions,
   FieldOptions,
@@ -38,4 +41,7 @@ export { useLiveChunkedUpload } from './hooks/useLiveChunkedUpload'
 export type { LiveChunkedUploadOptions } from './hooks/useLiveChunkedUpload'
 
 // Re-export client types for convenience
-export type { LiveAuthOptions } from '@fluxstack/live-client'
+export type { LiveAuthOptions, LiveErrorCode, AnyLiveErrorCode } from '@fluxstack/live-client'
+
+// Erros com código (`catch (e) { if (isLiveError(e, 'AUTH_DENIED')) ... }`)
+export { LiveError, isLiveError } from '@fluxstack/live-client'

@@ -6,13 +6,13 @@
 
 /** Subconjunto de `http.IncomingMessage` usado pela ponte. */
 export interface NodeRequestLike extends AsyncIterable<Uint8Array | string> {
-  method?: string
-  url?: string
+  method?: string | undefined
+  url?: string | undefined
   headers: Record<string, string | string[] | undefined>
   /** corpo já lido por um body-parser do framework (ex.: express.json()) */
   body?: unknown
   /** true se o stream do corpo já foi consumido */
-  readableEnded?: boolean
+  readableEnded?: boolean | undefined
 }
 
 /** Subconjunto de `http.ServerResponse` usado pela ponte. */

@@ -46,11 +46,11 @@ interface GameEvents {
   shot:  { from: string; angle: number }
 }
 
-class GameRoom extends SpatialLiveRoom<GameState, any, GameEvents> {
+class GameRoom extends SpatialLiveRoom<GameState, Record<string, unknown>, GameEvents> {
   static roomName = 'game'
   static defaultState: GameState = { players: {} }
   static spatial = {
-    dimensions: 2,
+    dimensions: 2 as const,
     cellSize: 100,      // world units per cell
     defaultRange: 1,    // 3×3 visible neighbourhood
   }
@@ -69,7 +69,7 @@ class GameRoom extends SpatialLiveRoom<GameState, any, GameEvents> {
 ```ts
 import { ChunkRoom } from '@fluxstack/spatial-room'
 
-class WorldRoom extends ChunkRoom<{}, any, {
+class WorldRoom extends ChunkRoom<{}, Record<string, unknown>, {
   blockPlaced: { x: number; y: number; z: number; type: number }
 }> {
   static roomName = 'world'

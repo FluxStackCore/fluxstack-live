@@ -97,7 +97,7 @@ export abstract class SpatialLiveRoom<
       return this.emit(event, data)
     }
     const targets = grid.queryNearMember(senderComponentId, range, !includeSelf)
-    return (this._manager as unknown as ManagerWithMembers)
+    return (this._manager as ManagerWithMembers)
       .emitToRoomMembers(this.id, targets, event, data)
   }
 
@@ -116,7 +116,7 @@ export abstract class SpatialLiveRoom<
   ): number {
     const range = options?.range ?? this.grid.defaultRange
     const targets = this.grid.queryNear(pos, range)
-    return (this._manager as unknown as ManagerWithMembers)
+    return (this._manager as ManagerWithMembers)
       .emitToRoomMembers(this.id, targets, event, data)
   }
 

@@ -21,8 +21,6 @@ export class PluginError extends Error {
     this.statusCode = statusCode
 
     // Preserve V8-style stack traces where available
-    if ((Error as unknown as { captureStackTrace?: Function }).captureStackTrace) {
-      ;(Error as unknown as { captureStackTrace: Function }).captureStackTrace(this, PluginError)
-    }
+    Error.captureStackTrace?.(this, PluginError)
   }
 }

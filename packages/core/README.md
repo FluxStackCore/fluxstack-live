@@ -22,11 +22,11 @@ class Counter extends LiveComponent<{ count: number }> {
   static publicActions = ['increment', 'decrement'] as const
 
   increment() {
-    this.count++
+    this.state.count++
   }
 
   decrement() {
-    this.count--
+    this.state.count--
   }
 }
 
@@ -97,15 +97,59 @@ export class TodoList extends LiveComponent<typeof TodoList.defaultState> {
 
 ```typescript
 class MyComponent extends LiveComponent<State> {
-  protected onConnect() { }           // WebSocket connected
-  protected async onMount() { }       // Component fully mounted (async)
-  protected onRehydrate(prev) { }     // State restored from client
-  protected onStateChange(changes) { } // After state mutation
-  protected onRoomJoin(roomId) { }    // Joined a room
-  protected onRoomLeave(roomId) { }   // Left a room
-  protected onAction(action, payload) { } // Before action (return false to cancel)
-  protected onDisconnect() { }        // Connection lost
-  protected onDestroy() { }           // Before cleanup (sync)
+  protected onConnect() { }                                // WebSocket connected
+  protected async onMount() { }                            // Component fully mounted (async)
+  protected onRehydrate(prev: State) { }                   // State restored from client
+  protected onStateChange(changes: Partial<State>) { }     // After state mutation
+  protected onRoomJoin(roomId: string) { }                 // Joined a room
+  protected onRoomLeave(roomId: string) { }                // Left a room
+  protected onAction(action: string, payload: unknown) { } // Before action (return false to cancel)
+  protected onDisconnect() { }                             // Connection lost
+  protected onDestroy() { }                                // Before cleanup (sync)
+}
+```
+
+### Errors with a code
+
+Every error sent to the client carries a stable `code` besides its text. Throw a `LiveError` to choose your own:
+
+```typescript
+import { LiveComponent, LiveError } from '@fluxstack/live'
+
+class Shop extends LiveComponent<{ stock: number }> {
+  static componentName = 'Shop'
+  static defaultState = { stock: 3 }
+  static publicActions = ['buy'] as const
+
+  buy() {
+    if (this.state.stock === 0) throw new LiveError('OUT_OF_STOCK', 'Sold out')
+    this.state.stock--
+  }
+}
+```
+
+A plain `Error` reaches the client as `ACTION_FAILED`. The framework's own codes are in the `LiveErrorCode` type: `AUTH_DENIED`, `RATE_LIMITED`, `INVALID_PAYLOAD`, `COMPONENT_NOT_FOUND`, ...
+
+### Typed broadcasts
+
+Declare the events in the third generic and both sides are checked: `this.broadcast()` here and `$onBroadcast` in React. Broadcasts reach the other components mounted with the same `room` option.
+
+```typescript
+import { LiveComponent } from '@fluxstack/live'
+
+interface ChatEvents {
+  message: { text: string }
+  typing: { user: string }
+}
+
+class Chat extends LiveComponent<{ count: number }, {}, ChatEvents> {
+  static componentName = 'Chat'
+  static defaultState = { count: 0 }
+  static publicActions = ['send'] as const
+
+  send(payload: { text: string }) {
+    this.broadcast('message', payload)
+  }
 }
 ```
 

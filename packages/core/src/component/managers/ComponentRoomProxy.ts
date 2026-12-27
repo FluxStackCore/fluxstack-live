@@ -295,7 +295,7 @@ export class ComponentRoomProxy {
     // Return cached handle if it exists
     // (mesmo Map dos handles não tipados: um id de sala tem um único handle)
     const cached = this.roomHandles.get(roomId)
-    if (cached) return cached as unknown as TypedRoomHandle<R>
+    if (cached) return cached as TypedRoomHandle<R>
 
     const handle = {
       get id() { return roomId },
@@ -396,7 +396,8 @@ export class ComponentRoomProxy {
 
     // O Proxy acima cai para os métodos da instância R em runtime; o TS não
     // enxerga isso, daí o cast para o handle tipado.
-    const typed = proxied as unknown as TypedRoomHandle<R>
+    const typed = proxied as TypedRoomHandle<R>
+    // Cache compartilhado com os handles não tipados (um id de sala, um handle): o TS não relaciona R genérico a ServerRoomHandle.
     this.roomHandles.set(roomId, typed as unknown as ServerRoomHandle)
     return typed
   }

@@ -12,6 +12,7 @@
 
 import type { SignedState, WebSocketResponse } from '@fluxstack/live'
 import type { LiveConnection } from './connection'
+import { LiveError, responseError } from './errors'
 import {
   clientMessages,
   readErrorMessage,
@@ -262,7 +263,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
    */
   async call<R = unknown>(action: string, payload: unknown = {}): Promise<R> {
     if (!this._mounted || !this._componentId) {
-      throw new Error(`Cannot call '${action}': component not mounted`)
+      throw new LiveError('NOT_MOUNTED', `Cannot call '${action}': component not mounted`)
     }
 
     this.log(`Calling action: ${action}`, payload)
@@ -275,7 +276,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       const errorMsg = response.error || `Action '${action}' failed`
       this._error = errorMsg
       this.notifyError(errorMsg)
-      throw new Error(errorMsg)
+      throw responseError(response, errorMsg)
     }
 
     // O retorno da action é definido pelo componente do servidor; o chamador escolhe R.

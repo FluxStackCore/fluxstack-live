@@ -5,6 +5,7 @@
 // ou custom) é plugável — ver ./transports.ts.
 
 import type { WebSocketResponse } from '@fluxstack/live'
+import { LiveError, responseError } from './errors'
 import { generateId } from './generateId'
 import {
   clientMessages,
@@ -109,7 +110,7 @@ export interface LiveConnectionOptions {
   autoConnect?: boolean | undefined
   /** Reconnect interval in ms. Default: 1000 */
   reconnectInterval?: number | undefined
-  /** Max reconnect attempts. Default: 5 */
+  /** Max reconnect attempts. Default: Infinity (keeps trying) */
   maxReconnectAttempts?: number | undefined
   /** Heartbeat interval in ms. Default: 30000 */
   heartbeatInterval?: number | undefined
@@ -562,7 +563,7 @@ export class LiveConnection {
       if (!failed || response.error?.includes('COMPONENT_REHYDRATION_REQUIRED')) {
         request.resolve(response)
       } else {
-        request.reject(new Error(response.error || 'Request failed'))
+        request.reject(responseError(response, 'Request failed'))
       }
       return
     }
@@ -623,7 +624,7 @@ export class LiveConnection {
   ): void {
     const timeout = setTimeout(() => {
       this.settlePending(requestId)
-      reject(new Error(timeoutMessage))
+      reject(new LiveError('TIMEOUT', timeoutMessage))
     }, timeoutMs)
     this.pendingRequests.set(requestId, { resolve, reject, timeout, uploadAlias })
     if (uploadAlias) this.uploadAliases.set(uploadAlias, requestId)
@@ -653,7 +654,7 @@ export class LiveConnection {
   /** Send message without waiting for response */
   async sendMessage(message: LiveOutgoingMessage): Promise<void> {
     if (!this.transport?.isOpen) {
-      throw new Error('WebSocket is not connected')
+      throw new LiveError('NOT_CONNECTED', 'WebSocket is not connected')
     }
     this.transport.send(JSON.stringify(message))
     this.log('Sent', { type: message.type, componentId: 'componentId' in message ? message.componentId : undefined })
@@ -664,7 +665,7 @@ export class LiveConnection {
     return new Promise((resolve, reject) => {
       const transport = this.transport
       if (!transport?.isOpen) {
-        reject(new Error('WebSocket is not connected'))
+        reject(new LiveError('NOT_CONNECTED', 'WebSocket is not connected'))
         return
       }
 
@@ -691,7 +692,7 @@ export class LiveConnection {
     return new Promise((resolve, reject) => {
       const transport = this.transport
       if (!transport?.isOpen) {
-        reject(new Error('WebSocket is not connected'))
+        reject(new LiveError('NOT_CONNECTED', 'WebSocket is not connected'))
         return
       }
 
@@ -795,7 +796,7 @@ export class LiveConnection {
   private rejectPendingRequests(message: string): void {
     for (const [, req] of this.pendingRequests) {
       clearTimeout(req.timeout)
-      req.reject(new Error(message))
+      req.reject(new LiveError('CONNECTION_LOST', message))
     }
     this.pendingRequests.clear()
   }
@@ -821,7 +822,7 @@ export class LiveConnection {
     this.roomBinaryHandlers.clear()
     for (const [, req] of this.pendingRequests) {
       clearTimeout(req.timeout)
-      req.reject(new Error('Connection destroyed'))
+      req.reject(new LiveError('CONNECTION_LOST', 'Connection destroyed'))
     }
     this.pendingRequests.clear()
     this.uploadAliases.clear()

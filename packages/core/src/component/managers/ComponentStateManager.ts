@@ -74,7 +74,7 @@ export class ComponentStateManager<TState = ComponentState> {
    * que o proxy e o diff o enxergam.
    */
   private get bag(): Record<PropertyKey, unknown> {
-    return this._state as unknown as Record<PropertyKey, unknown>
+    return this._state as Record<PropertyKey, unknown>
   }
   get proxyState(): TState { return this._proxyState }
 
@@ -83,7 +83,7 @@ export class ComponentStateManager<TState = ComponentState> {
 
   private createStateProxy(state: TState): TState {
     const self = this
-    return new Proxy(state as unknown as Record<PropertyKey, unknown>, {
+    return new Proxy(state as Record<PropertyKey, unknown>, {
       set(target, prop, value) {
         const oldValue = target[prop]
         if (oldValue !== value) {
@@ -119,7 +119,7 @@ export class ComponentStateManager<TState = ComponentState> {
         }
         return value
       }
-    }) as unknown as TState
+    }) as TState
   }
 
   /**
@@ -313,7 +313,8 @@ export class ComponentStateManager<TState = ComponentState> {
 
   setValue<K extends keyof TState>(payload: { key: K; value: TState[K] }): { success: true; key: K; value: TState[K] } {
     const { key, value } = payload
-    const update = { [key]: value } as unknown as Partial<TState>
+    const update: Partial<TState> = {}
+    update[key] = value
     this.setState(update)
     return { success: true, key, value }
   }
@@ -345,7 +346,7 @@ export class ComponentStateManager<TState = ComponentState> {
       if (!forbidden.has(key)) {
         Object.defineProperty(target, key, {
           get: () => this.bag[key],
-          set: (value: unknown) => { (this._proxyState as unknown as Record<string, unknown>)[key] = value },
+          set: (value: unknown) => { (this._proxyState as Record<string, unknown>)[key] = value },
           enumerable: true,
           configurable: true
         })

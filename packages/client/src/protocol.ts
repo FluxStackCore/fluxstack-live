@@ -23,6 +23,7 @@ import type {
   SignedState,
   WebSocketMessage,
   WebSocketResponse,
+  AnyLiveErrorCode,
 } from '@fluxstack/live'
 
 // ===== Type-guards =====
@@ -270,6 +271,14 @@ export function readErrorMessage(message: WebSocketResponse): string | undefined
   const payload = message.payload
   if (isRecord(payload) && typeof payload.error === 'string') return payload.error
   return undefined
+}
+
+/** Código do erro de uma resposta ou de um evento `ERROR` (mesmos lugares de `readErrorMessage`). */
+export function readErrorCode(message: WebSocketResponse): AnyLiveErrorCode {
+  if (typeof message.code === 'string' && message.code) return message.code
+  const payload = message.payload
+  if (isRecord(payload) && typeof payload.code === 'string') return payload.code
+  return 'UNKNOWN'
 }
 
 /** `payload` de `AUTH_RESPONSE`. */

@@ -11,6 +11,7 @@
 
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
 import type { LiveAuthOptions, LiveConnectionOptions, LiveClientAuth, LiveOutgoingMessage } from '@fluxstack/live-client'
+import { LiveError } from '@fluxstack/live-client'
 import type { WebSocketResponse } from '@fluxstack/live'
 import { acquire as poolAcquire, release as poolRelease, poolKey } from './connectionPool'
 
@@ -178,19 +179,19 @@ export function LiveComponentsProvider({
 
   const sendMessage = useCallback(async (message: LiveOutgoingMessage) => {
     const conn = getConn()
-    if (!conn) throw new Error('Not connected')
+    if (!conn) throw new LiveError('NOT_CONNECTED', 'Not connected')
     return conn.sendMessage(message)
   }, [])
 
   const sendMessageAndWait = useCallback(async (message: LiveOutgoingMessage, timeout?: number) => {
     const conn = getConn()
-    if (!conn) throw new Error('Not connected')
+    if (!conn) throw new LiveError('NOT_CONNECTED', 'Not connected')
     return conn.sendMessageAndWait(message, timeout)
   }, [])
 
   const sendBinaryAndWait = useCallback(async (data: ArrayBuffer, requestId: string, timeout?: number) => {
     const conn = getConn()
-    if (!conn) throw new Error('Not connected')
+    if (!conn) throw new LiveError('NOT_CONNECTED', 'Not connected')
     return conn.sendBinaryAndWait(data, requestId, timeout)
   }, [])
 

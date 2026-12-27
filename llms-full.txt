@@ -37,7 +37,6 @@
    - [Live.use()](#liveuse)
    - [useLiveComponent](#uselivecomponent)
    - [useChunkedUpload](#usechunkedupload)
-   - [useLiveDebugger](#uselivedebugger)
 6. [@fluxstack/live-elysia (Elysia Adapter)](#elysia-adapter)
 7. [@fluxstack/live-express (Express Adapter)](#express-adapter)
 8. [@fluxstack/live-fastify (Fastify Adapter)](#fastify-adapter)
@@ -76,7 +75,7 @@ Browser                          Server
 1. Client calls `Live.use(Counter)` — sends `COMPONENT_MOUNT` message via WebSocket
 2. Server instantiates `Counter` LiveComponent, returns initial state + signed state
 3. Client receives state, renders UI
-4. Client calls `counter.$call('increment')` — sends `CALL_ACTION` message
+4. Client calls `counter.increment()` — sends `CALL_ACTION` message
 5. Server executes action, calls `this.setState()` — sends `STATE_DELTA` to all connected clients
 6. Client receives delta, merges into state, React re-renders
 
@@ -101,7 +100,7 @@ fluxstack-live/
 │   │       ├── security/        StateSignature.ts, sanitize.ts
 │   │       ├── connection/      WebSocketConnectionManager.ts, RateLimiter.ts
 │   │       ├── upload/          FileUploadManager.ts
-│   │       ├── debug/           LiveDebugger.ts, LiveLogger.ts
+│   │       ├── debug/           LiveLogger.ts
 │   │       ├── monitoring/      PerformanceMonitor.ts
 │   │       └── build/           index.ts (Vite plugin)
 │   ├── client/        # @fluxstack/live-client — browser client
@@ -110,7 +109,7 @@ fluxstack-live/
 │   ├── react/         # @fluxstack/live-react — React hooks
 │   │   └── src/
 │   │       ├── hooks/           useLiveComponent.ts, useChunkedUpload.ts,
-│   │       │                    useLiveChunkedUpload.ts, useLiveDebugger.ts
+│   │       │                    useLiveChunkedUpload.ts, readiness.ts
 │   │       ├── components/      Live.tsx
 │   │       └── LiveComponentsProvider.tsx
 │   ├── elysia/        # @fluxstack/live-elysia
@@ -150,6 +149,16 @@ interface LiveServerOptions {
   rateLimitMaxTokens?: number
   /** Rate limiter: tokens refilled per second */
   rateLimitRefillRate?: number
+  /** Max JSON nesting depth accepted on incoming frames. Default: 32. -1 disables the check (dangerous) */
+  maxJsonDepth?: number
+  /** Max size of an incoming frame (JSON or binary), in bytes. Default: 4MB */
+  maxMessageSize?: number
+  /** Enable the SSE (Server-Sent Events + POST) transport alongside WebSocket.
+   *  `true` uses the defaults (/api/live/sse). Needs an adapter with registerRawRoutes */
+  sse?: boolean | SseTransportOptions
+  /** Enable the plain HTTP transport (long-polling + POST), the last resort.
+   *  `true` uses the defaults (/api/live/http). Needs an adapter with registerRawRoutes */
+  http?: boolean | HttpPollingTransportOptions
   /** Components path for auto-discovery */
   componentsPath?: string
   /** HTTP monitoring routes prefix. Set to false to disable. Default: '/api/live' */
@@ -168,7 +177,7 @@ interface LiveServerOptions {
   rooms?: LiveRoomClass[]
   /** LiveComponent classes to register statically (e.g. from production bundles).
    *  Uses `static componentName` for the registry key, falling back to `class.name`. */
-  components?: Array<new (...args: any[]) => LiveComponent<any>>
+  components?: LiveComponentClass[]
   /** Custom ID generator function. When provided, all auto-generated IDs
    *  (component, connection, cluster, request) use this function.
    *  Default: compact 8-char IDs with ~48 bits entropy. Must return unique string. */
@@ -179,7 +188,6 @@ class LiveServer {
   // Public subsystem singletons
   readonly roomEvents: RoomEventBus
   readonly roomManager: LiveRoomManager
-  readonly debugger: LiveDebugger
   readonly authManager: LiveAuthManager
   readonly stateSignature: StateSignatureManager
   readonly performanceMonitor: PerformanceMonitor
@@ -187,6 +195,11 @@ class LiveServer {
   readonly connectionManager: WebSocketConnectionManager
   readonly registry: ComponentRegistry
   readonly rateLimiter: RateLimiterRegistry
+  readonly roomRegistry: RoomRegistry
+  /** SSE hub (null unless `sse` is enabled) */
+  sseHub: SseConnectionHub | null
+  /** HTTP long-polling hub (null unless `http` is enabled) */
+  httpPollingHub: HttpPollingHub | null
 
   constructor(options: LiveServerOptions)
 
@@ -221,14 +234,17 @@ import { LiveComponent } from '@fluxstack/live'
 
 abstract class LiveComponent<
   TState = ComponentState,
-  TPrivate extends Record<string, any> = Record<string, any>
+  TPrivate extends object = Record<string, unknown>,
+  TBroadcasts extends object = Record<string, unknown>  // event map for broadcast() / client $onBroadcast
 > {
   // ===== Static Configuration =====
 
   /** Unique component name used for client-server mapping */
   static componentName: string
   /** Default initial state for new instances */
-  static defaultState: any
+  static defaultState: object
+  /** Fields the client may write via PROPERTY_UPDATE. Default: the keys of defaultState */
+  static updatableFields?: readonly string[]
   /** List of action methods callable from the client */
   static publicActions?: readonly string[]
   /** Component-level auth requirements */
@@ -236,11 +252,13 @@ abstract class LiveComponent<
   /** Per-action auth requirements */
   static actionAuth?: LiveActionAuthMap
   /** Zod schemas for action payload validation */
-  static actionSchemas?: Record<string, { safeParse: (data: unknown) => { success: boolean; error?: any; data?: any } }>
+  static actionSchemas?: Record<string, { safeParse: (data: unknown) => { success: boolean; error?: unknown; data?: unknown } }>
   /** Rate limiting for actions */
   static actionRateLimit?: { maxCalls: number; windowMs: number; perAction?: boolean }
   /** Persistent state configuration (survives reconnects) */
-  static persistent?: Record<string, any>
+  static persistent?: Record<string, unknown>
+  /** Component behavior options: deepDiff, roomDeepDiff, deepDiffDepth, serverOnlyRoomState, recursiveProxy */
+  static $options?: ComponentOptions
   /** Singleton mode — only one instance per component name */
   static singleton?: boolean
   /** Logging configuration */
@@ -269,7 +287,7 @@ abstract class LiveComponent<
   get $private(): TPrivate
 
   /** Room proxy — access rooms: this.$room.join(), this.$room.emit(), this.$room('roomId') */
-  get $room(): ServerRoomProxy
+  get $room(): LiveComponentRoomAccessor
 
   /** List of rooms this component has joined */
   get $rooms(): string[]
@@ -278,7 +296,7 @@ abstract class LiveComponent<
   get $auth(): LiveAuthContext
 
   /** Persistent state (survives reconnects) */
-  get $persistent(): Record<string, any>
+  get $persistent(): Record<string, unknown>
 
   // ===== Lifecycle Hooks =====
 
@@ -307,7 +325,7 @@ abstract class LiveComponent<
   protected onRehydrate(previousState: TState): void
 
   /** Called before an action executes. Return false to block it. */
-  protected onAction(action: string, payload: any): void | false | Promise<void | false>
+  protected onAction(action: string, payload: unknown): void | false | Promise<void | false>
 
   /** Called when another client joins a singleton component */
   protected onClientJoin(connectionId: string, connectionCount: number): void
@@ -327,26 +345,26 @@ abstract class LiveComponent<
   setValue<K extends keyof TState>(payload: { key: K; value: TState[K] }): { success: true; key: K; value: TState[K] }
 
   /** Execute an action with security validation */
-  async executeAction(action: string, payload: any): Promise<any>
+  async executeAction(action: string, payload: unknown, caller?: ActionCaller): Promise<unknown>
 
   // ===== Messaging =====
 
   /** Emit message to this component's client */
-  protected emit(type: string, payload: any): void
+  protected emit(type: string, payload: unknown): void
 
   /** Broadcast message to all clients in the same room */
-  protected broadcast(type: string, payload: any, excludeCurrentUser?: boolean): void
+  protected broadcast<K extends keyof TBroadcasts & string>(type: K, payload: TBroadcasts[K], excludeCurrentUser?: boolean): void
 
   // ===== Room Events =====
 
   /** Emit event to all members in the current room */
-  protected emitRoomEvent(event: string, data: any, notifySelf?: boolean): number
+  protected emitRoomEvent(event: string, data: unknown, notifySelf?: boolean): number
 
   /** Listen for room events */
-  protected onRoomEvent<T = any>(event: string, handler: (data: T) => void): void
+  protected onRoomEvent<T = unknown>(event: string, handler: (data: T) => void): void
 
   /** Emit room event AND update state atomically */
-  protected emitRoomEventWithState(event: string, data: any, stateUpdates: Partial<TState>): number
+  protected emitRoomEventWithState(event: string, data: unknown, stateUpdates: Partial<TState>): number
 
   /** Subscribe this component to a specific room */
   protected subscribeToRoom(roomId: string): void
@@ -381,9 +399,10 @@ Manages component registration, lifecycle, mounting, and message routing.
 class ComponentRegistry {
   constructor(deps: {
     authManager: LiveAuthManager
-    debugger: LiveDebugger
     stateSignature: StateSignatureManager
     performanceMonitor: PerformanceMonitor
+    cluster?: IClusterAdapter
+    generateId?: () => string
   })
 
   /** Register a component definition (name + class) */
@@ -392,7 +411,7 @@ class ComponentRegistry {
   /** Register a component class directly */
   registerComponentClass(
     name: string,
-    componentClass: new (initialState: any, ws: GenericWebSocket, options?: { room?: string; userId?: string }) => LiveComponent<any>,
+    componentClass: LiveComponentClass,
   ): void
 
   /** Auto-discover components from a directory (scans for files exporting LiveComponent subclasses) */
@@ -419,7 +438,7 @@ class ComponentRegistry {
   unmountComponent(componentId: string, ws?: GenericWebSocket): void
 
   /** Execute an action on a mounted component */
-  async executeAction(componentId: string, action: string, payload: any): Promise<any>
+  async executeAction(componentId: string, action: string, payload: unknown, caller?: ActionCaller): Promise<unknown>
 
   /** Handle incoming WebSocket message (routes to appropriate component) */
   async handleMessage(ws: GenericWebSocket, message: LiveMessage): Promise<{
@@ -435,7 +454,7 @@ class ComponentRegistry {
     definitions: number
     rooms: number
     connections: number
-    singletons: Record<string, any>
+    singletons: Record<string, unknown>
     roomDetails: Record<string, number>
   }
 
@@ -457,10 +476,13 @@ class ComponentRegistry {
 #### Constants
 
 ```typescript
+// Exported from '@fluxstack/live'
 const PROTOCOL_VERSION = 1
 const DEFAULT_WS_PATH = '/api/live/ws'
 const DEFAULT_CHUNK_SIZE = 64 * 1024        // 64 KB
-const MAX_MESSAGE_SIZE = 100 * 1024 * 1024  // 100 MB
+
+// Internal limits (defined in protocol/constants.ts, not exported from the package entry)
+const MAX_MESSAGE_SIZE = 4 * 1024 * 1024    // 4 MB
 const MAX_ROOM_STATE_SIZE = 10 * 1024 * 1024 // 10 MB
 const MAX_ROOMS_PER_CONNECTION = 50
 const MAX_ROOM_NAME_LENGTH = 64
@@ -495,7 +517,7 @@ interface LiveMessage {
   componentId: string
   action?: string
   property?: string
-  payload?: any
+  payload?: unknown
   timestamp?: number
   userId?: string
   room?: string
@@ -517,6 +539,8 @@ interface WebSocketResponse {
     | 'COMPONENT_REHYDRATED'     // Rehydration confirmation
     | 'STATE_UPDATE'             // Full state push
     | 'STATE_DELTA'              // Partial state push
+    | 'STATE_REHYDRATED'         // State restored after rehydration
+    | 'STATE_SIGNATURE'          // Renewed signedState
     | 'BROADCAST'                // Broadcast to room
     | 'ERROR'                    // Error message
     | 'AUTH_RESPONSE'            // Auth result
@@ -527,18 +551,20 @@ interface WebSocketResponse {
     | 'ROOM_LEFT'                // Room leave confirmation
     | 'FILE_UPLOAD_PROGRESS'     // Upload progress
     | 'FILE_UPLOAD_COMPLETE'     // Upload complete
+    | 'FILE_UPLOAD_ERROR'        // Upload failed
     | 'FILE_UPLOAD_START_RESPONSE' // Upload start confirmation
     | 'COMPONENT_PONG'           // Heartbeat pong
   originalType?: string
   componentId?: string
   success?: boolean
-  result?: any
+  result?: unknown
   error?: string
+  code?: AnyLiveErrorCode  // Stable error code (see LiveErrorCode)
   requestId?: string
   timestamp?: number
   connectionId?: string
-  payload?: any
-  signedState?: any
+  payload?: unknown
+  signedState?: unknown
 }
 ```
 
@@ -562,7 +588,7 @@ Batches and optimizes WebSocket sends:
 /** Queue a message to be sent (batched with other messages in the same tick) */
 function queueWsMessage(ws: GenericWebSocket, message: PendingMessage): void
 
-/** Queue a pre-serialized JSON string */
+/** Queue a pre-serialized JSON string (internal, not exported from the package entry) */
 function queuePreSerialized(ws: GenericWebSocket, serialized: string): void
 
 /** Send immediately without batching (for responses) */
@@ -694,22 +720,22 @@ class LiveRoomManager {
   constructor(roomEvents: RoomEventBus, pubsub?: IRoomPubSubAdapter)
 
   /** Component joins a room. Creates room if it doesn't exist. */
-  joinRoom<TState = any>(componentId: string, roomId: string, ws: GenericWebSocket, initialState?: TState): { state: TState }
+  async joinRoom<TState = Record<string, unknown>>(componentId: string, roomId: string, ws: GenericWebSocket, initialState?: TState, options?: RoomJoinOptions, joinContext?: RoomJoinExtra): Promise<RoomJoinOutcome<TState>>
 
   /** Component leaves a room. Empty rooms are cleaned up after 5 minutes. */
-  leaveRoom(componentId: string, roomId: string): void
+  async leaveRoom(componentId: string, roomId: string, leaveReason?: 'leave' | 'disconnect' | 'cleanup'): Promise<void>
 
   /** Component disconnects — leave all rooms with batched notifications. */
-  cleanupComponent(componentId: string): void
+  async cleanupComponent(componentId: string): Promise<void>
 
   /** Emit event to all room members via WebSocket + RoomEventBus + pub/sub */
-  emitToRoom(roomId: string, event: string, data: any, excludeComponentId?: string): number
+  emitToRoom(roomId: string, event: string, data: unknown, excludeComponentId?: string): number
 
   /** Update room state (merge). Broadcasts to members. Enforces MAX_ROOM_STATE_SIZE. */
-  setRoomState(roomId: string, updates: any, excludeComponentId?: string): void
+  setRoomState(roomId: string, updates: object, excludeComponentId?: string): void
 
   /** Get room state */
-  getRoomState<TState = any>(roomId: string): TState
+  getRoomState<TState = Record<string, unknown>>(roomId: string): TState
 
   /** Check if component is in a room */
   isInRoom(componentId: string, roomId: string): boolean
@@ -767,16 +793,22 @@ interface LiveAuthCredentials {
   [key: string]: unknown
 }
 
-interface LiveAuthUser {
+/** Session data returned by the provider. Only `id` is required; the rest is up to you. */
+interface LiveAuthSession {
   id: string
   roles?: string[]
   permissions?: string[]
   [key: string]: unknown
 }
 
+/** @deprecated Use LiveAuthSession */
+type LiveAuthUser = LiveAuthSession
+
 interface LiveAuthContext {
   readonly authenticated: boolean
-  readonly user?: LiveAuthUser
+  readonly session?: LiveAuthSession
+  /** @deprecated Use `session` */
+  readonly user?: LiveAuthSession
   readonly token?: string
   readonly authenticatedAt?: number
   hasRole(role: string): boolean
@@ -798,11 +830,20 @@ interface LiveComponentAuth {
   required?: boolean
   roles?: string[]
   permissions?: string[]
+  /** Custom check, runs AFTER the declarative ones */
+  authorize?: (auth: LiveAuthContext) => boolean | LiveAuthResult | Promise<boolean | LiveAuthResult>
 }
 
 interface LiveActionAuth {
   roles?: string[]
   permissions?: string[]
+  /** Custom check, runs AFTER the declarative ones. Receives the action payload */
+  authorize?: (auth: LiveAuthContext, payload: unknown) => boolean | LiveAuthResult | Promise<boolean | LiveAuthResult>
+}
+
+interface LiveAuthResult {
+  allowed: boolean
+  reason?: string
 }
 
 type LiveActionAuthMap = Record<string, LiveActionAuth>
@@ -829,6 +870,7 @@ class LiveAuthManager {
     action: string,
     actionAuth: LiveActionAuth | undefined,
     providerName?: string,
+    payload?: unknown,
   ): Promise<LiveAuthResult>
 }
 ```
@@ -839,7 +881,7 @@ class LiveAuthManager {
 /** Authenticated user context */
 class AuthenticatedContext implements LiveAuthContext {
   readonly authenticated = true
-  constructor(user: LiveAuthUser, token?: string)
+  constructor(session: LiveAuthSession, token?: string)
 }
 
 /** Anonymous (unauthenticated) context */
@@ -861,16 +903,17 @@ HMAC-SHA256 state signing with optional encryption, compression, and nonce-based
 
 ```typescript
 interface StateSignatureConfig {
-  secret?: string
-  rotationEnabled?: boolean
-  rotationInterval?: number
-  compressionEnabled?: boolean
-  encryptionEnabled?: boolean
-  nonceEnabled?: boolean
-  maxStateAge?: number
-  backupEnabled?: boolean
-  maxBackups?: number
-  nonceTTL?: number
+  secret?: string               // Default: env LIVE_STATE_SECRET or a random key
+  rotationEnabled?: boolean     // Default: false
+  rotationInterval?: number     // ms. Default: 24h
+  compressionEnabled?: boolean  // Default: true
+  encryptionEnabled?: boolean   // Default: false
+  nonceEnabled?: boolean        // Default: false
+  maxStateAge?: number          // ms. Default: 30 minutes
+  backupEnabled?: boolean       // Default: true
+  maxBackups?: number           // Default: 3
+  nonceTTL?: number             // ms. Default: 10 seconds
+  renewInterval?: number        // ms. Re-sign + send STATE_SIGNATURE after state changes. 0 disables. Default: 1000
 }
 
 interface SignedState {
@@ -911,7 +954,7 @@ class StateSignatureManager {
 
 #### Payload Sanitization
 
-Strips prototype pollution keys (`__proto__`, `constructor`, `prototype`) from incoming payloads:
+Strips prototype pollution keys (`__proto__`, `constructor`, `prototype`) from incoming payloads. Applied automatically by the server (the function itself is internal and not exported from the package entry):
 
 ```typescript
 function sanitizePayload<T>(value: T, depth?: number): T
@@ -985,11 +1028,11 @@ Chunked file upload system with per-user quotas and type validation:
 interface FileUploadConfig {
   maxUploadSize?: number        // Default: 50 MB
   chunkTimeout?: number         // Default: 30s
-  maxBytesPerUser?: number      // Per-user upload quota
-  quotaResetInterval?: number   // Quota reset interval
-  allowedTypes?: string[]       // Allowed MIME types (e.g. ['image/png', 'image/jpeg'])
+  maxBytesPerUser?: number      // Per-user upload quota. Default: 500 MB
+  quotaResetInterval?: number   // Quota reset interval. Default: 24h
+  allowedTypes?: string[]       // Allowed MIME types (e.g. ['image/png', 'image/jpeg']). Default: common images, PDF, text, JSON, zip/gzip
   blockedExtensions?: string[]  // Blocked file extensions
-  uploadsDir?: string           // Upload directory
+  uploadsDir?: string           // Upload directory. Default: './uploads'
   assembleFile?: (upload: ActiveUpload) => Promise<string>  // Custom file assembly
 }
 
@@ -1011,49 +1054,6 @@ class FileUploadManager {
 
 ### Debug & Logging
 
-#### LiveDebugger
-
-Full debug system with event tracking, component snapshots, and WebSocket debug clients:
-
-```typescript
-type DebugEventType =
-  | 'COMPONENT_MOUNT' | 'COMPONENT_UNMOUNT' | 'COMPONENT_REHYDRATE'
-  | 'STATE_CHANGE' | 'ACTION_CALL' | 'ACTION_RESULT' | 'ACTION_ERROR'
-  | 'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_EVENT_RECEIVED'
-  | 'WS_CONNECT' | 'WS_DISCONNECT' | 'ERROR' | 'LOG'
-
-class LiveDebugger {
-  constructor(enabled?: boolean)
-
-  get enabled(): boolean
-  set enabled(value: boolean)
-
-  // Tracking methods
-  trackComponentMount(componentId: string, componentName: string, initialState: Record<string, unknown>, room?: string): void
-  trackComponentUnmount(componentId: string): void
-  trackStateChange(componentId: string, delta: Record<string, unknown>, fullState: Record<string, unknown>, source?: string): void
-  trackActionCall(componentId: string, action: string, payload: unknown): void
-  trackActionResult(componentId: string, action: string, result: unknown, duration: number): void
-  trackActionError(componentId: string, action: string, error: string, duration: number): void
-  trackRoomJoin(componentId: string, roomId: string): void
-  trackRoomLeave(componentId: string, roomId: string): void
-  trackRoomEmit(componentId: string, roomId: string, event: string, data: unknown): void
-  trackConnection(connectionId: string): void
-  trackDisconnection(connectionId: string, componentCount: number): void
-  trackError(componentId: string | null, error: string, context?: Record<string, unknown>): void
-
-  // Debug clients (WebSocket connections that receive debug events)
-  registerDebugClient(ws: GenericWebSocket): void
-  unregisterDebugClient(ws: GenericWebSocket): void
-
-  // Queries
-  getSnapshot(): DebugSnapshot
-  getComponentState(componentId: string): ComponentSnapshot | null
-  getEvents(filter?: { componentId?: string; type?: DebugEventType; limit?: number }): DebugEvent[]
-  clearEvents(): void
-}
-```
-
 #### LiveLogger
 
 Category-based logging with per-component configuration:
@@ -1073,10 +1073,10 @@ function unregisterComponentLogging(componentId: string): void
 
 ```typescript
 interface PerformanceConfig {
-  slowActionThreshold?: number      // ms, default varies
-  slowRenderThreshold?: number      // ms
-  highErrorRateThreshold?: number   // error rate
-  alertsEnabled?: boolean           // Enable performance alerts
+  slowActionThreshold?: number      // ms. Default: 1000
+  slowRenderThreshold?: number      // ms. Default: 500
+  highErrorRateThreshold?: number   // Max errors before warning. Default: 10
+  alertsEnabled?: boolean           // Enable performance alerts. Default: true
 }
 
 class PerformanceMonitor extends EventEmitter {
@@ -1124,23 +1124,27 @@ export default {
 Helper types for end-to-end type safety between server and client:
 
 ```typescript
-// Extract action names from a LiveComponent class
-type ExtractActions<T extends LiveComponent<any>>
-type ActionNames<T extends LiveComponent<any>>
-type ActionPayload<T extends LiveComponent<any>, K>
-type ActionReturn<T extends LiveComponent<any>, K>
+// Actions of a component CLASS as the client calls them (always async, a single payload)
+type ClientActions<TClass>
+type ClientAction<F>
+
+// Extract action names from a LiveComponent instance type
+type ExtractActions<T extends LiveComponent>
+type ActionNames<T extends LiveComponent>
+type ActionPayload<T extends LiveComponent, K>
+type ActionReturn<T extends LiveComponent, K>
 
 // Infer state types from a LiveComponent class
-type InferComponentState<T extends LiveComponent<any>>
-type InferPrivateState<T extends LiveComponent<any, any>>
+type InferComponentState<T extends LiveComponent>
+type InferPrivateState<T extends LiveComponent>
 
 // Typed call/set utilities for client-side
-type TypedCall<T extends LiveComponent<any>>
-type TypedCallAndWait<T extends LiveComponent<any>>
-type TypedSetValue<T extends LiveComponent<any>>
+type TypedCall<T extends LiveComponent>
+type TypedCallAndWait<T extends LiveComponent>
+type TypedSetValue<T extends LiveComponent>
 
 // Full typed hook return type
-interface UseTypedLiveComponentReturn<T extends LiveComponent<any>> {
+interface UseTypedLiveComponentReturn<T extends LiveComponent> {
   state: InferComponentState<T>
   loading: boolean
   error: string | null
@@ -1152,7 +1156,12 @@ interface UseTypedLiveComponentReturn<T extends LiveComponent<any>> {
   setValue: TypedSetValue<T>
   mount: () => Promise<void>
   unmount: () => Promise<void>
-  useControlledField: <K extends keyof InferComponentState<T>>(field: K, action?: string) => FieldBinding
+  useControlledField: <K extends keyof InferComponentState<T>>(field: K, action?: string) => {
+    value: InferComponentState<T>[K]
+    setValue: (value: InferComponentState<T>[K]) => void
+    commit: (value?: InferComponentState<T>[K]) => Promise<void>
+    isDirty: boolean
+  }
 }
 ```
 
@@ -1168,13 +1177,20 @@ Framework-agnostic WebSocket connection manager with auto-reconnect and heartbea
 interface LiveConnectionOptions {
   /** WebSocket URL. Auto-detected from window.location if omitted. */
   url?: string
+  /** Transport: 'websocket' (default), 'sse', 'http', 'auto' (= ['websocket', 'sse', 'http']),
+   *  a list in order of preference (e.g. ['sse', 'http']) or a custom factory */
+  transport?: ClientTransportOption
+  /** SSE base URL. Default: derived from `url` (/api/live/ws -> /api/live/sse) */
+  sseUrl?: string
+  /** HTTP long-polling base URL. Default: derived from `url` (/api/live/ws -> /api/live/http) */
+  httpUrl?: string
   /** Auth credentials to send on connection */
   auth?: LiveAuthOptions
   /** Auto-connect on creation. Default: true */
   autoConnect?: boolean
-  /** Reconnect interval in ms. Default: 1000 */
+  /** Reconnect interval in ms (exponential backoff). Default: 1000 */
   reconnectInterval?: number
-  /** Max reconnect attempts. Default: 5 */
+  /** Max reconnect attempts. Default: Infinity (reconnects forever) */
   maxReconnectAttempts?: number
   /** Heartbeat interval in ms. Default: 30000 */
   heartbeatInterval?: number
@@ -1184,10 +1200,14 @@ interface LiveConnectionOptions {
 
 interface LiveConnectionState {
   connected: boolean
+  /** Transport in use ('websocket' | 'sse' | 'http' | custom). null before connecting */
+  transport: ClientTransportKind | null
   connecting: boolean
   error: string | null
   connectionId: string | null
   authenticated: boolean
+  /** Auth context with session data */
+  auth: LiveClientAuth
 }
 
 class LiveConnection {
@@ -1201,16 +1221,18 @@ class LiveConnection {
   reconnect(): void
 
   generateRequestId(): string
-  async sendMessage(message: WebSocketMessage): Promise<void>
-  async sendMessageAndWait(message: WebSocketMessage, timeout?: number): Promise<WebSocketResponse>
+  async sendMessage(message: LiveOutgoingMessage): Promise<void>
+  async sendMessageAndWait(message: LiveOutgoingMessage, timeout?: number): Promise<WebSocketResponse>
   async sendBinaryAndWait(data: ArrayBuffer, requestId: string, timeout?: number): Promise<WebSocketResponse>
 
   registerComponent(componentId: string, callback: (message: WebSocketResponse) => void): () => void
   unregisterComponent(componentId: string): void
   registerBinaryHandler(componentId: string, callback: (payload: Uint8Array) => void): () => void
+  registerRoomBinaryHandler(callback: (frame: Uint8Array) => void): () => void
 
   async authenticate(credentials: LiveAuthOptions): Promise<boolean>
   getWebSocket(): WebSocket | null
+  getTransport(): ClientTransport | null
   destroy(): void
 }
 ```
@@ -1228,7 +1250,7 @@ class LiveConnection {
 High-level vanilla JS wrapper for live components:
 
 ```typescript
-interface LiveComponentOptions<TState = Record<string, any>> {
+interface LiveComponentOptions<TState extends object = Record<string, unknown>> {
   initialState?: Partial<TState>
   room?: string
   userId?: string
@@ -1236,7 +1258,7 @@ interface LiveComponentOptions<TState = Record<string, any>> {
   debug?: boolean
 }
 
-class LiveComponentHandle<TState extends Record<string, any>> {
+class LiveComponentHandle<TState extends object = Record<string, unknown>> {
   constructor(connection: LiveConnection, componentName: string, options?: LiveComponentOptions<TState>)
 
   // Getters
@@ -1245,6 +1267,7 @@ class LiveComponentHandle<TState extends Record<string, any>> {
   get mounted(): boolean
   get mounting(): boolean
   get error(): string | null
+  get signedState(): SignedState | null
 
   // Lifecycle
   async mount(): Promise<void>
@@ -1252,12 +1275,12 @@ class LiveComponentHandle<TState extends Record<string, any>> {
   destroy(): void
 
   // Actions
-  async call<R = any>(action: string, payload?: Record<string, any>): Promise<R>
-  fire(action: string, payload?: Record<string, any>): void  // Fire-and-forget
+  async call<R = unknown>(action: string, payload?: unknown): Promise<R>
+  fire(action: string, payload?: unknown): void  // Fire-and-forget
 
   // State
   onStateChange(callback: (state: TState, delta: Partial<TState> | null) => void): () => void
-  setBinaryDecoder(decoder: (buffer: Uint8Array) => Record<string, any>): () => void
+  setBinaryDecoder(decoder: (buffer: Uint8Array) => Partial<TState>): () => void
   onError(callback: (error: string) => void): () => void
 }
 ```
@@ -1269,8 +1292,8 @@ class LiveComponentHandle<TState extends Record<string, any>> {
 Simplified API for vanilla JavaScript usage. Manages a shared connection singleton:
 
 ```typescript
-interface UseLiveHandle<TState extends Record<string, any>> {
-  call: <R = any>(action: string, payload?: Record<string, any>) => Promise<R>
+interface UseLiveHandle<TState extends object = Record<string, unknown>> {
+  call: <R = unknown>(action: string, payload?: unknown) => Promise<R>
   on: (callback: (state: TState, delta: Partial<TState> | null) => void) => () => void
   onError: (callback: (error: string) => void) => () => void
   readonly state: Readonly<TState>
@@ -1281,7 +1304,7 @@ interface UseLiveHandle<TState extends Record<string, any>> {
   readonly handle: LiveComponentHandle<TState>
 }
 
-function useLive<TState extends Record<string, any>>(
+function useLive<TState extends object = Record<string, unknown>>(
   componentName: string,
   initialState: TState,
   options?: { url?: string; room?: string; userId?: string; autoMount?: boolean; debug?: boolean },
@@ -1313,7 +1336,7 @@ function getConnection(url?: string): LiveConnection
 Client-side room manager. Framework-agnostic:
 
 ```typescript
-interface RoomHandle<TState = any, TEvents extends Record<string, any> = Record<string, any>> {
+type RoomHandle<TState = Record<string, unknown>, TEvents extends object = Record<string, unknown>> = {
   readonly id: string
   readonly joined: boolean
   readonly state: TState
@@ -1323,11 +1346,14 @@ interface RoomHandle<TState = any, TEvents extends Record<string, any> = Record<
   on: <K extends keyof TEvents>(event: K, handler: EventHandler<TEvents[K]>) => Unsubscribe
   onSystem: (event: string, handler: EventHandler) => Unsubscribe
   setState: (updates: Partial<TState>) => void
+  /** Remove all handlers for an event, or for every event when omitted */
+  removeAllListeners: (event?: keyof TEvents | string) => void
 }
 
-/** Callable proxy: proxy('roomId') returns a RoomHandle, or use proxy.join()/emit()/on() for default room */
-interface RoomProxy<TState = any, TEvents extends Record<string, any> = Record<string, any>> {
-  (roomId: string): RoomHandle<TState, TEvents>
+/** Callable proxy: proxy('roomId') returns a RoomHandle, or use proxy.join()/emit()/on() for default room.
+ *  Pass the room class as the generic to infer its events: $room<ChatRoom>('chat:general') */
+type RoomProxy<TState = Record<string, unknown>, TEvents extends object = Record<string, unknown>> = {
+  <T = TEvents>(roomId: string): RoomHandle<InferRoomState<T>, InferRoomEvents<T>>
   readonly id: string | null
   readonly joined: boolean
   readonly state: TState
@@ -1337,14 +1363,18 @@ interface RoomProxy<TState = any, TEvents extends Record<string, any> = Record<s
   on: <K extends keyof TEvents>(event: K, handler: EventHandler<TEvents[K]>) => Unsubscribe
   onSystem: (event: string, handler: EventHandler) => Unsubscribe
   setState: (updates: Partial<TState>) => void
+  removeAllListeners: (event?: keyof TEvents | string) => void
 }
 
-class RoomManager<TState = any, TEvents extends Record<string, any> = Record<string, any>> {
+class RoomManager<TState = Record<string, unknown>, TEvents extends object = Record<string, unknown>> {
   constructor(options: RoomManagerOptions)
   createHandle(roomId: string): RoomHandle<TState, TEvents>
   createProxy(): RoomProxy<TState, TEvents>
   getJoinedRooms(): string[]
   setComponentId(id: string | null): void
+  resubscribe(): void
+  disposeRoom(roomId: string): void
+  disposeAll(): void
   destroy(): void
 }
 ```
@@ -1357,19 +1387,22 @@ Chunked upload with adaptive chunk sizing:
 
 ```typescript
 class ChunkedUploader {
-  constructor(options: ChunkedUploadOptions)
-  async start(file: File): Promise<void>
-  pause(): void
-  resume(): void
-  cancel(): void
+  constructor(componentId: string, options: ChunkedUploadOptions)
+  async uploadFile(file: File): Promise<void>
+  cancelUpload(): void
+  reset(): void
   get state(): ChunkedUploadState
-  onProgress(callback: (state: ChunkedUploadState) => void): () => void
+  onStateChange(callback: (state: ChunkedUploadState) => void): () => void
 }
 
 class AdaptiveChunkSizer {
-  constructor(config?: AdaptiveChunkConfig)
+  constructor(config?: Partial<AdaptiveChunkConfig>)
   getChunkSize(): number
-  recordTransfer(bytes: number, durationMs: number): void
+  recordChunkStart(chunkIndex: number): number
+  recordChunkComplete(chunkIndex: number, chunkSize: number, startTime: number, success: boolean): void
+  getAverageThroughput(): number
+  getStats(): { currentChunkSize: number; averageThroughput: number; averageLatency: number; successRate: number; consecutiveSuccesses: number; consecutiveErrors: number }
+  reset(): void
 }
 
 function createBinaryChunkMessage(header: BinaryChunkHeader, data: Uint8Array): ArrayBuffer
@@ -1384,15 +1417,17 @@ LocalStorage-based state persistence for offline/reconnection support:
 ```typescript
 interface PersistedState {
   componentName: string
-  state: any
-  signedState: any
-  timestamp: number
-  version: number
+  signedState: unknown
+  room?: string
+  userId?: string
+  lastUpdate: number
 }
 
-function persistState(componentName: string, state: any, signedState: any): void
-function getPersistedState(componentName: string): PersistedState | null
-function clearPersistedState(componentName: string): void
+function persistState(enabled: boolean, name: string, signedState: unknown, room?: string, userId?: string): void
+function getPersistedState(enabled: boolean, name: string): PersistedState | null
+function clearPersistedState(enabled: boolean, name: string): void
+/** signedState ready for COMPONENT_REHYDRATE, or null (drops entries older than maxAge, default 1h) */
+function getRehydratableState(enabled: boolean, name: string, maxAge?: number): { signedState: SignedState; room?: string; userId?: string } | null
 ```
 
 ---
@@ -1402,17 +1437,34 @@ function clearPersistedState(componentName: string): void
 Client-side state validation and conflict detection:
 
 ```typescript
+interface StateValidation {
+  checksum: string
+  version: number
+  timestamp: number
+  source: 'client' | 'server' | 'mount'
+}
+
+interface StateConflict {
+  property: string
+  clientValue: unknown
+  serverValue: unknown
+  timestamp: number
+  resolved: boolean
+}
+
 interface HybridState<T> {
   data: T
   validation: StateValidation
-  conflicts: StateConflict[]
-  status: 'synced' | 'conflict' | 'disconnected'
+  status: 'synced' | 'pending' | 'conflict'
 }
 
 class StateValidator {
-  static validate(clientState: any, serverState: any): StateValidation
-  static detectConflicts(clientState: any, serverState: any): StateConflict[]
-  static resolveConflicts(conflicts: StateConflict[], strategy: 'client' | 'server' | 'latest'): any
+  static generateChecksum(state: unknown): string
+  static createValidation(state: unknown, source?: 'client' | 'server' | 'mount'): StateValidation
+  static detectConflicts<T>(clientState: T, serverState: T, excludeFields?: string[]): StateConflict[]
+  static mergeStates<T>(clientState: T, serverState: T, conflicts: StateConflict[], strategy?: 'client' | 'server' | 'smart'): T
+  static validateState<T>(hybridState: HybridState<T>): boolean
+  static updateValidation<T>(hybridState: HybridState<T>, source?: 'client' | 'server' | 'mount'): HybridState<T>
 }
 ```
 
@@ -1429,13 +1481,19 @@ interface LiveComponentsProviderProps {
   children: React.ReactNode
   /** WebSocket URL. Auto-detected if omitted. */
   url?: string
+  /** Transport: 'websocket' (default), 'sse', 'http', 'auto', a list in order of preference, or a custom factory */
+  transport?: ClientTransportOption
+  /** SSE base URL. Default: derived from `url` */
+  sseUrl?: string
+  /** HTTP long-polling base URL. Default: derived from `url` */
+  httpUrl?: string
   /** Auth credentials */
   auth?: LiveAuthOptions
   /** Auto-connect on mount. Default: true */
   autoConnect?: boolean
-  /** Reconnect interval in ms. Default: 1000 */
+  /** Reconnect interval in ms (exponential backoff). Default: 1000 */
   reconnectInterval?: number
-  /** Max reconnect attempts. Default: 5 */
+  /** Max reconnect attempts. Default: Infinity (reconnects forever) */
   maxReconnectAttempts?: number
   /** Heartbeat interval in ms. Default: 30000 */
   heartbeatInterval?: number
@@ -1472,7 +1530,7 @@ Primary React API. Pass a server component class to get a fully-typed reactive p
 import { Live } from '@fluxstack/live-react'
 
 const Live = {
-  use: <T extends ComponentClass, TBroadcasts = Record<string, any>>(
+  use: <T extends ComponentClass, TBroadcasts extends object = Record<string, unknown>>(
     ComponentClass: T,
     options?: {
       initialState?: Partial<ExtractState<T>>
@@ -1480,11 +1538,12 @@ const Live = {
       userId?: string
       autoMount?: boolean
       debug?: boolean
-      debounce?: number
-      optimistic?: boolean
-      syncMode?: 'immediate' | 'debounced' | 'manual'
-      persistState?: boolean
-      binaryDecoder?: (buffer: Uint8Array) => Record<string, any>
+      debounce?: number            // Default: 150
+      optimistic?: boolean         // Default: true
+      syncMode?: 'immediate' | 'debounced' | 'manual'  // Default: 'debounced'
+      persistState?: boolean       // Default: true
+      fallbackToLocal?: boolean    // Default: true
+      binaryDecoder?: (buffer: Uint8Array) => Partial<ExtractState<T>>
     },
   ) => LiveProxyWithBroadcasts<ExtractState<T>, ExtractActions<T>, TBroadcasts>
 }
@@ -1498,7 +1557,8 @@ counter.count        // state value (reactive, causes re-render)
 
 // Control interface — prefixed with $
 counter.$state       // full state object
-counter.$connected   // boolean
+counter.$connected   // boolean (transport-level)
+counter.$ready       // boolean (connected AND mounted on the server: gate actions on this)
 counter.$loading     // boolean
 counter.$error       // string | null
 counter.$status      // 'synced' | 'disconnected' | 'connecting' | ...
@@ -1506,8 +1566,9 @@ counter.$componentId // string | null
 counter.$dirty       // boolean (local changes not yet synced)
 
 // Actions
-counter.$call('increment')                    // Call action (wait for response)
-counter.$callAndWait('increment')             // Call and wait for return value
+counter.increment()                           // Typed action from `publicActions` (always returns a Promise)
+counter.$call('increment')                    // Same by name (untyped)
+counter.$callAndWait('increment')             // By name, resolves with the full server response
 counter.$fire('increment')                    // Fire-and-forget (no response)
 counter.$set('count', 5)                      // Set a single value
 counter.$field('name')                        // Form field binding { value, onChange, onBlur }
@@ -1538,7 +1599,7 @@ function CounterView() {
   return (
     <div>
       <p>Count: {counter.count}</p>
-      <button onClick={() => counter.$call('increment')}>+</button>
+      <button onClick={() => counter.increment()}>+</button>
       <p>Status: {counter.$status}</p>
     </div>
   )
@@ -1553,20 +1614,20 @@ Lower-level hook (same functionality as `Live.use` but with string-based compone
 
 ```typescript
 function useLiveComponent<
-  TState extends Record<string, any>,
+  TState extends object,
   TActions = {},
-  TBroadcasts extends Record<string, any> = Record<string, any>,
+  TBroadcasts extends object = Record<string, unknown>,
 >(
   componentName: string,
   initialState: TState,
-  options?: UseLiveComponentOptions,
+  options?: UseLiveComponentOptions<TState>,
 ): LiveProxyWithBroadcasts<TState, TActions, TBroadcasts>
 
 /** Pre-configure a component for reuse */
-function createLiveComponent<TState, TActions, TBroadcasts>(
+function createLiveComponent<TState extends object, TActions = {}, TBroadcasts extends object = Record<string, unknown>>(
   componentName: string,
-  defaultOptions?: Omit<UseLiveComponentOptions, keyof HybridComponentOptions>,
-): (initialState: TState, options?: UseLiveComponentOptions) => LiveProxyWithBroadcasts<TState, TActions, TBroadcasts>
+  defaultOptions?: Omit<UseLiveComponentOptions<TState>, keyof HybridComponentOptions<TState>>,
+): (initialState: TState, options?: UseLiveComponentOptions<TState>) => LiveProxyWithBroadcasts<TState, TActions, TBroadcasts>
 ```
 
 ---
@@ -1579,37 +1640,21 @@ React hook for chunked file uploads:
 interface ChunkedUploadState {
   uploading: boolean
   progress: number       // 0-100
+  error: string | null
+  uploadId: string | null
   bytesUploaded: number
   totalBytes: number
-  speed: number          // bytes/sec
-  error: string | null
-  completed: boolean
 }
 
-function useChunkedUpload(options?: ChunkedUploadOptions): {
-  upload: (file: File) => Promise<void>
-  pause: () => void
-  resume: () => void
-  cancel: () => void
-  state: ChunkedUploadState
+function useChunkedUpload(componentId: string, options: ChunkedUploadOptions): ChunkedUploadState & {
+  uploadFile: (file: File) => Promise<void>
+  cancelUpload: () => void
+  reset: () => void
 }
-```
 
----
-
-### useLiveDebugger
-
-React hook for the debug system:
-
-```typescript
-function useLiveDebugger(options?: UseLiveDebuggerOptions): {
-  enabled: boolean
-  events: DebugEvent[]
-  snapshot: DebugSnapshot | null
-  components: ComponentSnapshot[]
-  clearEvents: () => void
-  setFilter: (filter: DebugFilter) => void
-}
+/** Wires useChunkedUpload to the connection context and to a server upload component
+ *  (needs startUpload, updateProgress, completeUpload, failUpload and reset actions) */
+function useLiveChunkedUpload(live: LiveProxy, options?: LiveChunkedUploadOptions): ReturnType<typeof useChunkedUpload>
 ```
 
 ---
@@ -1747,13 +1792,13 @@ class RedisRoomAdapter implements IRoomPubSubAdapter {
   constructor(options: RedisRoomAdapterOptions)
 
   // IRoomPubSubAdapter implementation
-  async publish(roomId: string, event: string, data: any): Promise<void>
-  async subscribe(roomId: string, handler: (event: string, data: any) => void): Promise<() => void>
+  async publish(roomId: string, event: string, data: unknown): Promise<void>
+  async subscribe(roomId: string, handler: (event: string, data: unknown) => void): Promise<() => void>
   async publishMembership(roomId: string, action: 'join' | 'leave', componentId: string): Promise<void>
-  async publishStateChange(roomId: string, updates: any): Promise<void>
+  async publishStateChange(roomId: string, updates: unknown): Promise<void>
 
   // Additional utilities
-  async getPersistedState<T = any>(roomId: string): Promise<T | null>
+  async getPersistedState<T = Record<string, unknown>>(roomId: string): Promise<T | null>
   async deletePersistedState(roomId: string): Promise<boolean>
   async shutdown(): Promise<void>
 }
@@ -1766,7 +1811,7 @@ import { RedisRoomAdapter } from '@fluxstack/live-redis'
 import { LiveServer } from '@fluxstack/live'
 import ElysiaTransport from '@fluxstack/live-elysia'
 
-const redis = new Redis(process.env.REDIS_URL)
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
 const adapter = new RedisRoomAdapter({ redis, stateTtl: 3600 })
 
 const server = new LiveServer({
@@ -1798,15 +1843,15 @@ export class Counter extends LiveComponent<{ count: number }> {
   static defaultState = { count: 0 }
   static publicActions = ['increment', 'decrement', 'reset'] as const
 
-  async increment() {
+  increment() {
     this.setState({ count: this.state.count + 1 })
   }
 
-  async decrement() {
+  decrement() {
     this.setState({ count: this.state.count - 1 })
   }
 
-  async reset() {
+  reset() {
     this.setState({ count: 0 })
   }
 }
@@ -1827,12 +1872,13 @@ export class ChatRoom extends LiveComponent<ChatState> {
   static defaultState = { messages: [], userCount: 0 }
   static publicActions = ['sendMessage'] as const
 
-  async onMount() {
+  protected onMount() {
     this.$room.join({ messages: [], userCount: 0 })
 
-    this.$room.on('message', (data: { user: string; text: string }) => {
+    this.$room.on('message', (data) => {
+      const { user, text } = data as { user: string; text: string }
       this.setState({
-        messages: [...this.state.messages.slice(-99), { ...data, timestamp: Date.now() }],
+        messages: [...this.state.messages.slice(-99), { user, text, timestamp: Date.now() }],
       })
     })
 
@@ -1845,7 +1891,7 @@ export class ChatRoom extends LiveComponent<ChatState> {
     })
   }
 
-  async sendMessage(payload: { text: string }) {
+  sendMessage(payload: { text: string }) {
     this.$room.emit('message', {
       user: this.userId || 'anonymous',
       text: payload.text,
@@ -1859,7 +1905,7 @@ export class ChatRoom extends LiveComponent<ChatState> {
 ```typescript
 import { LiveComponent } from '@fluxstack/live'
 
-export class AdminPanel extends LiveComponent<{ stats: any }> {
+export class AdminPanel extends LiveComponent<{ stats: Record<string, number> }> {
   static componentName = 'AdminPanel'
   static defaultState = { stats: {} }
   static publicActions = ['refreshStats', 'deleteUser'] as const
@@ -1872,12 +1918,12 @@ export class AdminPanel extends LiveComponent<{ stats: any }> {
     deleteUser: { roles: ['super-admin'] },
   }
 
-  async refreshStats() {
+  refreshStats() {
     // Fetch stats from database...
     this.setState({ stats: { users: 100, active: 42 } })
   }
 
-  async deleteUser(payload: { userId: string }) {
+  deleteUser(payload: { userId: string }) {
     // Only accessible by super-admin role
     // Delete user logic...
   }
@@ -1902,7 +1948,7 @@ export class UserProfile extends LiveComponent<{ name: string; email: string }> 
     }),
   }
 
-  async updateProfile(payload: { name: string; email: string }) {
+  updateProfile(payload: { name: string; email: string }) {
     // Payload is already validated by Zod schema
     this.setState(payload)
   }
@@ -1927,7 +1973,7 @@ export class GameEntity extends LiveComponent<GameState> {
 
   private encoder = new TextEncoder()
 
-  async move(payload: { dx: number; dy: number }) {
+  move(payload: { dx: number; dy: number }) {
     const delta = {
       x: this.state.x + payload.dx,
       y: this.state.y + payload.dy,
@@ -1945,6 +1991,7 @@ export class GameEntity extends LiveComponent<GameState> {
 ### React Client
 
 ```tsx
+import { useState } from 'react'
 import { LiveComponentsProvider, Live } from '@fluxstack/live-react'
 import { ChatRoom } from '@server/live/ChatRoom'
 
@@ -1972,7 +2019,7 @@ function Chat() {
         ))}
       </div>
       <input value={text} onChange={e => setText(e.target.value)} />
-      <button onClick={() => { chat.$call('sendMessage', { text }); setText('') }}>
+      <button onClick={() => { chat.sendMessage({ text }); setText('') }}>
         Send
       </button>
     </div>
@@ -1995,8 +2042,8 @@ const counter = useLive('Counter', { count: 0 })
 counter.on(state => {
   document.getElementById('count')!.textContent = String(state.count)
 })
-document.querySelector('.inc')!.onclick = () => counter.call('increment')
-document.querySelector('.dec')!.onclick = () => counter.call('decrement')
+document.querySelector<HTMLElement>('.inc')!.onclick = () => counter.call('increment')
+document.querySelector<HTMLElement>('.dec')!.onclick = () => counter.call('decrement')
 ```
 
 ### Horizontal Scaling with Redis
@@ -2008,7 +2055,7 @@ import { LiveServer } from '@fluxstack/live'
 import ElysiaTransport from '@fluxstack/live-elysia'
 import { RedisRoomAdapter } from '@fluxstack/live-redis'
 
-const redis = new Redis(process.env.REDIS_URL)
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
 const roomAdapter = new RedisRoomAdapter({
   redis,
   prefix: 'myapp:room:',
@@ -2097,7 +2144,7 @@ function setLiveComponentContext(ctx: LiveComponentContext): void
 /** Used by LiveComponent internally (lazy) */
 function getLiveComponentContext(): LiveComponentContext
 
-/** Check if context is available (useful for tests) */
+/** Check if context is available (internal, not exported from the package entry) */
 function hasLiveComponentContext(): boolean
 ```
 

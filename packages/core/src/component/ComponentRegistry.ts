@@ -23,6 +23,7 @@ import type { ActionCaller } from './managers/ActionSecurityManager'
 import type { LiveAuthContext } from '../auth/types'
 import { AuthenticatedContext } from '../auth/LiveAuthContext'
 import { errorMessage, toError } from '../utils/errors'
+import { errorCode, isLiveError, LiveError, type AnyLiveErrorCode } from '../protocol/errors'
 
 export interface ComponentMetadata {
   id: string
@@ -202,7 +203,7 @@ export class ComponentRegistry {
         // Split-brain protection: verify we still own this singleton before executing
         const stillOwner = await this.cluster!.verifySingletonOwnership(request.componentName)
         if (!stillOwner) {
-          return { success: false, error: 'OWNERSHIP_LOST: this instance no longer owns the singleton', requestId: request.requestId }
+          return { success: false, error: 'OWNERSHIP_LOST: this instance no longer owns the singleton', code: 'OWNERSHIP_LOST', requestId: request.requestId }
         }
 
         // Identidade do usuário que originou a chamada na outra instância.
@@ -216,7 +217,7 @@ export class ComponentRegistry {
         })
         return { success: true, result, requestId: request.requestId }
       } catch (error) {
-        return { success: false, error: errorMessage(error), requestId: request.requestId }
+        return { success: false, error: errorMessage(error), code: errorCode(error, 'ACTION_FAILED'), requestId: request.requestId }
       }
     })
   }
@@ -322,14 +323,14 @@ export class ComponentRegistry {
             if (ComponentClass) break
           }
         }
-        if (!ComponentClass) throw new Error(`Component '${componentName}' not found`)
+        if (!ComponentClass) throw new LiveError('COMPONENT_NOT_FOUND', `Component '${componentName}' not found`)
         initialState = {}
       }
 
       // Auth check
       const authContext = ws.data?.authContext || ANONYMOUS_CONTEXT
       const authResult = await this.authManager.authorizeComponent(authContext, ComponentClass.auth)
-      if (!authResult.allowed) throw new Error(`AUTH_DENIED: ${authResult.reason}`)
+      if (!authResult.allowed) throw new LiveError('AUTH_DENIED', `AUTH_DENIED: ${authResult.reason}`)
 
       // Singleton check
       const isSingleton = ComponentClass.singleton === true
@@ -513,7 +514,7 @@ export class ComponentRegistry {
       // Acesso negado é fluxo normal de autorização (ex.: página monta componente
       // protegido antes do login): aviso curto, sem stack. O cliente recebe o erro.
       const message = errorMessage(error)
-      if (message.startsWith('AUTH_DENIED')) {
+      if (isLiveError(error, 'AUTH_DENIED')) {
         liveWarn('lifecycle', null, `Mount de ${componentName} negado: ${message}`)
       } else {
         console.error(`Failed to mount component ${componentName}:`, error)
@@ -528,10 +529,10 @@ export class ComponentRegistry {
     signedState: SignedState,
     ws: GenericWebSocket,
     options?: { room?: string | undefined; userId?: string | undefined }
-  ): Promise<{ success: boolean; newComponentId?: string; error?: string }> {
+  ): Promise<{ success: boolean; newComponentId?: string; error?: string; code?: AnyLiveErrorCode }> {
     try {
       const validation = this.stateSignature.validateState(signedState, { skipNonce: true })
-      if (!validation.valid) return { success: false, error: validation.error || 'Invalid state signature' }
+      if (!validation.valid) return { success: false, error: validation.error || 'Invalid state signature', code: 'INVALID_STATE' }
 
       const definition = this.definitions.get(componentName)
       let ComponentClass: LiveComponentClass | null = null
@@ -549,18 +550,18 @@ export class ComponentRegistry {
             if (ComponentClass) break
           }
         }
-        if (!ComponentClass) return { success: false, error: `Component '${componentName}' not found` }
+        if (!ComponentClass) return { success: false, error: `Component '${componentName}' not found`, code: 'COMPONENT_NOT_FOUND' }
       }
 
       // Auth check
       const authContext = ws.data?.authContext || ANONYMOUS_CONTEXT
       const authResult = await this.authManager.authorizeComponent(authContext, ComponentClass.auth)
-      if (!authResult.allowed) return { success: false, error: `AUTH_DENIED: ${authResult.reason}` }
+      if (!authResult.allowed) return { success: false, error: `AUTH_DENIED: ${authResult.reason}`, code: 'AUTH_DENIED' }
 
       const clientState = this.stateSignature.extractData(signedState)
 
       if (!clientState.__componentName || clientState.__componentName !== componentName) {
-        return { success: false, error: 'Component class mismatch - state tampering detected' }
+        return { success: false, error: 'Component class mismatch - state tampering detected', code: 'INVALID_STATE' }
       }
 
       const { __componentName, ...cleanState } = clientState
@@ -602,7 +603,7 @@ export class ComponentRegistry {
 
       return { success: true, newComponentId: component.id }
     } catch (error) {
-      return { success: false, error: errorMessage(error) }
+      return { success: false, error: errorMessage(error), code: errorCode(error, 'INTERNAL') }
     }
   }
 
@@ -716,7 +717,7 @@ export class ComponentRegistry {
    */
   async executeAction(componentId: string, action: string, payload: unknown, caller?: ActionCaller): Promise<unknown> {
     const component = this.components.get(componentId)
-    if (!component) throw new Error(`COMPONENT_REHYDRATION_REQUIRED:${componentId}`)
+    if (!component) throw new LiveError('REHYDRATION_REQUIRED', `COMPONENT_REHYDRATION_REQUIRED:${componentId}`)
 
     const componentClass = component.constructor as LiveComponentClass
     const actionAuth = componentClass.actionAuth?.[action]
@@ -725,7 +726,7 @@ export class ComponentRegistry {
       const authContext = caller?.auth || component.$auth || ANONYMOUS_CONTEXT
       const componentName = componentClass.componentName || componentClass.name
       const authResult = await this.authManager.authorizeAction(authContext, componentName, action, actionAuth, undefined, payload)
-      if (!authResult.allowed) throw new Error(`AUTH_DENIED: ${authResult.reason}`)
+      if (!authResult.allowed) throw new LiveError('AUTH_DENIED', `AUTH_DENIED: ${authResult.reason}`)
     }
 
     return await component.executeAction?.(action, payload, caller)
@@ -770,16 +771,17 @@ export class ComponentRegistry {
    */
   updateProperty(componentId: string, property: string, value: unknown) {
     const component = this.components.get(componentId)
-    if (!component) throw new Error(`Component '${componentId}' not found`)
+    if (!component) throw new LiveError('COMPONENT_NOT_FOUND', `Component '${componentId}' not found`)
 
     // (1) Prototype-pollution defense — always rejected.
     if (property === '__proto__' || property === 'constructor' || property === 'prototype') {
-      throw new Error(`PROPERTY_UPDATE rejected: '${property}' is a reserved key`)
+      throw new LiveError('PROPERTY_REJECTED', `PROPERTY_UPDATE rejected: '${property}' is a reserved key`)
     }
 
     // (2) `$`-prefix convention — server-only fields.
     if (property.startsWith('$')) {
-      throw new Error(
+      throw new LiveError(
+        'PROPERTY_REJECTED',
         `PROPERTY_UPDATE rejected: '${property}' is server-only ` +
         `($-prefixed fields cannot be written by the client). ` +
         `Use a server action to mutate it.`
@@ -795,7 +797,8 @@ export class ComponentRegistry {
     const allowed = explicit ?? defaults
 
     if (!allowed.includes(property)) {
-      throw new Error(
+      throw new LiveError(
+        'PROPERTY_REJECTED',
         `PROPERTY_UPDATE rejected: '${property}' is not an updatable field of ` +
         `'${componentClass.componentName || componentClass.name}'. ` +
         `Allowed: [${allowed.join(', ')}]. ` +
@@ -848,7 +851,7 @@ export class ComponentRegistry {
     }
   }
 
-  async handleMessage(ws: GenericWebSocket, message: RegistryClientMessage): Promise<{ success: boolean; result?: unknown; error?: string } | null> {
+  async handleMessage(ws: GenericWebSocket, message: RegistryClientMessage): Promise<{ success: boolean; result?: unknown; error?: string; code?: AnyLiveErrorCode } | null> {
     try {
       switch (message.type) {
         case 'COMPONENT_MOUNT': {
@@ -868,7 +871,7 @@ export class ComponentRegistry {
         case 'CALL_ACTION': {
           // Posse: a mesma resposta de "não existe" para não vazar quais ids existem.
           if (!this.ownsComponent(ws, message.componentId)) {
-            throw new Error(`COMPONENT_REHYDRATION_REQUIRED:${message.componentId}`)
+            throw new LiveError('REHYDRATION_REQUIRED', `COMPONENT_REHYDRATION_REQUIRED:${message.componentId}`)
           }
           const caller: ActionCaller = {
             connectionId: ws.data?.connectionId,
@@ -890,7 +893,7 @@ export class ComponentRegistry {
               callerSession: caller.auth.authenticated ? caller.auth.session : undefined,
             }
             const response = await this.cluster.forwardAction(request)
-            if (!response.success) throw new Error(response.error || 'Remote action failed')
+            if (!response.success) throw new LiveError(response.code ?? 'ACTION_FAILED', response.error || 'Remote action failed')
             if (message.expectResponse) return { success: true, result: response.result }
             return null
           }
@@ -910,17 +913,18 @@ export class ComponentRegistry {
 
         case 'PROPERTY_UPDATE':
           if (!this.ownsComponent(ws, message.componentId)) {
-            throw new Error(`COMPONENT_REHYDRATION_REQUIRED:${message.componentId}`)
+            throw new LiveError('REHYDRATION_REQUIRED', `COMPONENT_REHYDRATION_REQUIRED:${message.componentId}`)
           }
           this.updateProperty(message.componentId, message.property, message.payload.value)
           return { success: true }
 
         default:
-          return { success: false, error: 'Unknown message type' }
+          return { success: false, error: 'Unknown message type', code: 'INVALID_MESSAGE' }
       }
     } catch (error) {
       if (message.componentId) this.recordComponentError(message.componentId, toError(error))
-      return { success: false, error: errorMessage(error) }
+      const fallback = message.type === 'CALL_ACTION' ? 'ACTION_FAILED' : 'INTERNAL'
+      return { success: false, error: errorMessage(error), code: errorCode(error, fallback) }
     }
   }
 

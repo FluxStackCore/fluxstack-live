@@ -123,9 +123,26 @@ describe('useLive', () => {
     expect(live.error.value).toBe('Action explode failed')
   })
 
+  it('errorCode acompanha error: falha de action, ERROR do servidor e limpeza', async () => {
+    const { t, live } = setup()
+    t.current().accept()
+    await answerMount(t.current(), 'cmp-1')
+    expect(live.errorCode.value).toBeNull()
+
+    const p = live.call('buy')
+    const msg = t.current().lastSent('CALL_ACTION')!
+    t.current().serverSend({ type: 'ACTION_RESPONSE', requestId: msg.requestId, success: false, error: 'Acabou', code: 'OUT_OF_STOCK' })
+    await expect(p).rejects.toMatchObject({ name: 'LiveError', code: 'OUT_OF_STOCK' })
+    expect(live.errorCode.value).toBe('OUT_OF_STOCK')
+
+    t.current().serverSend({ type: 'ERROR', componentId: 'cmp-1', payload: { action: 'x', error: 'calma', code: 'RATE_LIMITED' } })
+    expect(live.error.value).toBe('calma')
+    expect(live.errorCode.value).toBe('RATE_LIMITED')
+  })
+
   it('call() antes de montar lança', async () => {
     const { live } = setup()
-    await expect(live.call('increment')).rejects.toThrow(/not mounted/)
+    await expect(live.call('increment')).rejects.toMatchObject({ code: 'NOT_MOUNTED', message: expect.stringMatching(/not mounted/) })
   })
 
   it('ERROR direcionado ao componente vai para error', async () => {

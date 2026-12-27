@@ -6,7 +6,8 @@
 // (e SÓ as públicas), `$room<Room>()` tipado e `$field`/`$set` por chave.
 
 import { describe, it, expect } from 'vitest'
-import type { ActionCaller, LiveComponent, LiveRoom } from '@fluxstack/live'
+import { LiveComponent } from '@fluxstack/live'
+import type { ActionCaller, AnyLiveErrorCode, LiveRoom } from '@fluxstack/live'
 import type { Live } from '../components/Live'
 import type { FieldBinding } from '../hooks/useLiveComponent'
 
@@ -96,6 +97,68 @@ declare class Loose extends LiveComponent<CounterState> {
 type LooseProxy = ReturnType<typeof Live.use<typeof Loose>>
 type _looseGo = Expect<Equal<LooseProxy['go'], () => Promise<void>>>
 type _looseInternal = Expect<Equal<Extract<keyof LooseProxy, 'setState' | 'destroy' | 'executeAction'>, never>>
+
+// ===== Chamadas pelo nome: mesmos nomes, payloads e retornos das actions =====
+function _byName(counter: CounterProxy, mixed: MixedProxy, ro: ReadOnlyProxy) {
+  void counter.$call('increment', { by: 1 })
+  counter.$fire('rename', { label: 'x' })
+  void mixed.$call('bump')
+  // @ts-expect-error — action inexistente
+  void counter.$call('incremnt', { by: 1 })
+  // @ts-expect-error — não está em publicActions
+  counter.$fire('secret')
+  // @ts-expect-error — payload errado
+  void counter.$call('rename', { label: 1 })
+  // @ts-expect-error — payload obrigatório
+  counter.$fire('rename')
+  const response = counter.$callAndWait('increment', { by: 1 }, 5000)
+  type _result = Expect<Equal<Awaited<typeof response>['result'], number | undefined>>
+  void mixed.$callAndWait('bump', undefined, 5000)
+  // sem actions conhecidas, o nome é livre
+  void ro.$call('qualquer', 1)
+  void ro.$callAndWait<{ ok: boolean }>('qualquer')
+}
+void _byName
+
+// ===== Broadcasts: nome e dados vêm do 3º genérico da classe =====
+interface ChatEvents { message: { text: string }; typing: { user: string } }
+declare class Chat extends LiveComponent<CounterState, {}, ChatEvents> {
+  static componentName: string
+  static defaultState: CounterState
+}
+class Sender extends LiveComponent<CounterState, {}, ChatEvents> {
+  static componentName = 'Sender'
+  static defaultState: CounterState = { count: 0, label: '' }
+  send() {
+    this.broadcast('message', { text: 'oi' })
+    // @ts-expect-error — evento não declarado
+    this.broadcast('mesage', { text: 'oi' })
+    // @ts-expect-error — dados errados
+    this.broadcast('typing', { text: 'oi' })
+  }
+}
+class Untyped extends LiveComponent<CounterState> {
+  static componentName = 'Untyped'
+  static defaultState: CounterState = { count: 0, label: '' }
+  send() { this.broadcast('livre', 1) }
+}
+function _broadcasts(chat: ReturnType<typeof Live.use<typeof Chat>>, counter: CounterProxy, sender: typeof Sender, untyped: typeof Untyped) {
+  chat.$onBroadcast((event) => {
+    if (event.type === 'message') {
+      type _data = Expect<Equal<typeof event.data, { text: string }>>
+    }
+    // @ts-expect-error — evento não declarado
+    if (event.type === 'outro') return
+  })
+  counter.$onBroadcast((event) => {
+    type _any = Expect<Equal<typeof event, { type: string; data: unknown }>>
+  })
+  return [sender, untyped]
+}
+void _broadcasts
+
+// ===== Erro com código =====
+type _errorCode = Expect<Equal<CounterProxy['$errorCode'], AnyLiveErrorCode | null>>
 
 describe('Live.use() — contrato de tipos', () => {
   it('compila (asserções verificadas pelo tsc)', () => {

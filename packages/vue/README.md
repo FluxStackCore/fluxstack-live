@@ -102,6 +102,7 @@ const {
   signedState, // Ref<SignedState | null> - latest server-signed state
   connected,   // Ref<boolean> - WebSocket connected
   error,       // Ref<string | null> - last error
+  errorCode,   // Ref<AnyLiveErrorCode | null> - its code (e.g. 'AUTH_DENIED')
   componentId, // Ref<string | null> - server-assigned ID
   call,        // (action, payload?) => Promise<R> - call server action
   mount,       // () => Promise<void> - manual mount
@@ -123,6 +124,17 @@ to a normal mount. With `persistState` (default) the token is also kept in
 `localStorage` (same key/TTL as the React hook) to survive a page reload.
 
 `useLiveComponent` is an alias for `useLive`.
+
+Pass the server class as the second type argument to have `call` checked (action name, payload and return):
+
+```typescript
+import type { Counter } from '@server/live/Counter'
+
+const { call } = useLive<{ count: number }, typeof Counter>('Counter', { count: 0 })
+const total = await call('add', { by: 1 })
+```
+
+A failed `call` rejects with a `LiveError`; use `isLiveError(error, 'SOME_CODE')`, exported by this package.
 
 ### State Reactivity
 

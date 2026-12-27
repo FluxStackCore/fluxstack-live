@@ -23,6 +23,9 @@ import {
   isSignedState,
   readBroadcast,
   readErrorMessage,
+  readErrorCode,
+  isLiveError,
+  responseError,
   readMountResult,
   readRehydrateResult,
   readStateDelta,
@@ -32,7 +35,7 @@ import {
   toRecord,
 } from '@fluxstack/live-client'
 import type { RoomProxy, RoomServerMessage } from '@fluxstack/live-client'
-import type { WebSocketResponse } from '@fluxstack/live'
+import type { ActionCallArgs, ActionCallResult, AnyLiveErrorCode, WebSocketResponse } from '@fluxstack/live'
 import { generateId } from '@fluxstack/live-client'
 import { computeStatus, notReadyError as makeNotReadyError } from './readiness'
 
@@ -149,6 +152,8 @@ export interface LiveComponentProxy<
   readonly $ready: boolean
   readonly $loading: boolean
   readonly $error: string | null
+  /** Código do erro em `$error` (ex.: `'AUTH_DENIED'`). Decida por ele, não pelo texto. */
+  readonly $errorCode: AnyLiveErrorCode | null
   readonly $status: 'synced' | 'disconnected' | 'connecting' | 'reconnecting' | 'loading' | 'mounting' | 'error'
   readonly $componentId: string | null
   readonly $dirty: boolean
@@ -189,12 +194,35 @@ export interface LiveComponentProxyWithBroadcasts<
   ) => void
 }
 
+/** Resposta de uma action, com o `result` já tipado. */
+export type LiveActionResponse<R> = Omit<WebSocketResponse, 'result'> & { result?: R }
+
+type ByNameKeys = '$call' | '$callAndWait' | '$fire'
+
+/**
+ * Chamadas pelo nome. Com as actions conhecidas (`Live.use(Classe)`), nome,
+ * payload e retorno são os da action; sem elas, o nome é uma string livre.
+ */
+export type LiveCallsByName<TActions> = [keyof TActions] extends [never]
+  ? Pick<LiveComponentProxy<object>, ByNameKeys>
+  : {
+      $call: <K extends keyof TActions & string>(action: K, ...args: ActionCallArgs<TActions, K>) => Promise<void>
+      /** Devolve a RESPOSTA do servidor; o valor da action está em `result`. */
+      $callAndWait: <K extends keyof TActions & string>(
+        action: K,
+        ...args: ActionCallArgs<TActions, K> extends []
+          ? [payload?: undefined, timeout?: number]
+          : [...ActionCallArgs<TActions, K>, timeout?: number]
+      ) => Promise<LiveActionResponse<ActionCallResult<TActions, K>>>
+      $fire: <K extends keyof TActions & string>(action: K, ...args: ActionCallArgs<TActions, K>) => void
+    }
+
 export type LiveProxy<
   TState extends object,
   TActions = {},
   TRoomState = DefaultRoomState,
   TRoomEvents extends object = DefaultEventMap
-> = TState & LiveComponentProxy<TState, TRoomState, TRoomEvents> & TActions
+> = TState & Omit<LiveComponentProxy<TState, TRoomState, TRoomEvents>, ByNameKeys> & LiveCallsByName<TActions> & TActions
 
 export type LiveProxyWithBroadcasts<
   TState extends object,
@@ -202,7 +230,7 @@ export type LiveProxyWithBroadcasts<
   TBroadcasts extends object = DefaultEventMap,
   TRoomState = DefaultRoomState,
   TRoomEvents extends object = DefaultEventMap
-> = TState & LiveComponentProxyWithBroadcasts<TState, TBroadcasts, TRoomState, TRoomEvents> & TActions
+> = TState & Omit<LiveComponentProxyWithBroadcasts<TState, TBroadcasts, TRoomState, TRoomEvents>, ByNameKeys> & LiveCallsByName<TActions> & TActions
 
 export interface HybridComponentOptions<TState = Record<string, unknown>> {
   room?: string
@@ -214,7 +242,7 @@ export interface HybridComponentOptions<TState = Record<string, unknown>> {
   onMount?: () => void
   onDisconnect?: () => void
   onRehydrate?: () => void
-  onError?: (error: string) => void
+  onError?: (error: string, code: AnyLiveErrorCode) => void
   /** Sintaxe de método: aceita callbacks com o estado já tipado. */
   onStateChange?(state: TState, prevState: TState): void
 }
@@ -232,7 +260,7 @@ export interface UseLiveComponentOptions<TState = Record<string, unknown>> exten
 // ===== Reserved Props =====
 
 const RESERVED_PROPS = new Set([
-  '$state', '$connected', '$ready', '$loading', '$error', '$status', '$componentId', '$dirty', '$authenticated', '$auth',
+  '$state', '$connected', '$ready', '$loading', '$error', '$errorCode', '$status', '$componentId', '$dirty', '$authenticated', '$auth',
   '$call', '$callAndWait', '$fire', '$mount', '$unmount', '$refresh', '$set', '$onBroadcast', '$updateLocal',
   '$room', '$rooms', '$field', '$sync',
   'then', 'toJSON', 'valueOf', 'toString',
@@ -258,6 +286,16 @@ function createStore<T>(initialState: T) {
       updateState: (newState: T) => set({ state: newState, status: 'synced' }),
     }))
   )
+}
+
+/** Falha exposta em `$error` / `$errorCode`. */
+interface Failure {
+  message: string
+  code: AnyLiveErrorCode
+}
+
+function toFailure(err: unknown): Failure {
+  return { message: errorMessage(err), code: isLiveError(err) ? err.code : 'UNKNOWN' }
 }
 
 // ===== Main Hook =====
@@ -336,7 +374,8 @@ export function useLiveComponent<
   const updateState = store((s) => s.updateState)
   const [componentId, setComponentId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const error = failure?.message ?? null
   const [rehydrating, setRehydrating] = useState(false)
   const [mountFailed, setMountFailed] = useState(false)
   const [authDenied, setAuthDenied] = useState(false)
@@ -363,7 +402,7 @@ export function useLiveComponent<
         if (pending) pending.synced = true
       } catch (err) {
         pendingChanges.current.delete(key)
-        setError(errorMessage(err))
+        setFailure(toFailure(err))
       }
     }
 
@@ -380,7 +419,7 @@ export function useLiveComponent<
 
     mountingRef.current = true
     setLoading(true)
-    setError(null)
+    setFailure(null)
 
     try {
       const response = await sendMessageAndWait(
@@ -412,14 +451,15 @@ export function useLiveComponent<
         log('Mounted', newId)
         setTimeout(() => onMount?.(), 0)
       } else {
-        throw new Error(response?.error || 'Mount failed')
+        throw response ? responseError(response, 'Mount failed') : new Error('Mount failed')
       }
     } catch (err) {
-      const message = errorMessage(err)
-      setError(message)
-      if (message.includes('AUTH_DENIED')) setAuthDenied(true)
+      const failed = toFailure(err)
+      setFailure(failed)
+      // Pelo texto também: servidores antigos não mandam `code`.
+      if (failed.code === 'AUTH_DENIED' || failed.message.includes('AUTH_DENIED')) setAuthDenied(true)
       setMountFailed(true)
-      onError?.(message)
+      onError?.(failed.message, failed.code)
       if (!fallbackToLocal) throw err
     } finally {
       setLoading(false)
@@ -497,7 +537,7 @@ export function useLiveComponent<
 
     const response = await sendMessageAndWait(clientMessages.callAction(id, action, payload), 5000)
 
-    if (!response.success) throw new Error(response.error || 'Action failed')
+    if (!response.success) throw responseError(response, 'Action failed')
   }, [componentId, connected, sendMessageAndWait])
 
   const callAndWait = useCallback(async <R = WebSocketResponse>(action: string, payload?: unknown, timeout = 10000): Promise<R> => {
@@ -652,8 +692,9 @@ export function useLiveComponent<
         case 'ERROR': {
           // O servidor põe `error` no topo; eventos emit('ERROR') trazem em payload.error.
           const errorText = readErrorMessage(message) || 'Unknown error'
-          setError(errorText)
-          handlersRef.current.onError?.(errorText)
+          const code = readErrorCode(message)
+          setFailure({ message: errorText, code })
+          handlersRef.current.onError?.(errorText, code)
           break
         }
         case 'ROOM_EVENT':
@@ -722,7 +763,7 @@ export function useLiveComponent<
       log('Auth changed to authenticated, retrying mount...')
       setAuthDenied(false)
       setMountFailed(false)
-      setError(null)
+      setFailure(null)
       mountedRef.current = false
       mountingRef.current = false
       const timer = setTimeout(() => {
@@ -851,6 +892,7 @@ export function useLiveComponent<
           case '$ready': return getStatus() === 'synced'
           case '$loading': return loading
           case '$error': return error
+          case '$errorCode': return failure?.code ?? null
           case '$status': return getStatus()
           case '$componentId': return componentId
           case '$dirty': return pendingChanges.current.size > 0
@@ -907,7 +949,7 @@ export function useLiveComponent<
 
           const response = await sendMessageAndWait(clientMessages.callAction(id, prop, payload), 10000)
 
-          if (!response.success) throw new Error(response.error || 'Action failed')
+          if (!response.success) throw responseError(response, 'Action failed')
           return response.result
         }
       },
@@ -926,13 +968,13 @@ export function useLiveComponent<
       ownKeys() {
         return [
           ...Object.keys(stateData),
-          '$state', '$connected', '$ready', '$loading', '$error', '$status', '$componentId', '$dirty', '$authenticated', '$auth',
+          '$state', '$connected', '$ready', '$loading', '$error', '$errorCode', '$status', '$componentId', '$dirty', '$authenticated', '$auth',
           '$call', '$callAndWait', '$fire', '$mount', '$unmount', '$refresh', '$set', '$field', '$sync',
           '$onBroadcast', '$updateLocal', '$room', '$rooms',
         ]
       },
     })
-  }, [stateData, connected, wsAuthenticated, loading, error, componentId, call, callAndWait, fire, mount, unmount, refresh, setProperty, optimistic, sendMessageAndWait, createFieldBinding, sync, localVersion, roomManager])
+  }, [stateData, connected, wsAuthenticated, loading, error, failure, componentId, call, callAndWait, fire, mount, unmount, refresh, setProperty, optimistic, sendMessageAndWait, createFieldBinding, sync, localVersion, roomManager])
 
   return proxy
 }

@@ -44,16 +44,9 @@ All security logic (auth, rate limiting, state signing, payload sanitization) is
 import { ElysiaTransport } from '@fluxstack/live-elysia'
 
 const transport = new ElysiaTransport(app)
-```
 
-### `wrapElysiaWs()`
-
-Helper to wrap Elysia's `ServerWebSocket` into the generic `GenericWebSocket` interface:
-
-```typescript
-import { wrapElysiaWs } from '@fluxstack/live-elysia'
-
-const genericWs = wrapElysiaWs(elysiaWs)
+// Optional: limit the size of a WebSocket frame (default: 4MB)
+const limited = new ElysiaTransport(app, { maxPayloadLength: 1024 * 1024 })
 ```
 
 ## Requirements

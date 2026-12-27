@@ -206,7 +206,7 @@ Override the default msgpack codec per room:
 ```typescript
 export class MyRoom extends LiveRoom<...> {
   static roomName = 'my'
-  static $options = { codec: 'json' }        // JSON over binary frames
+  static $options = { codec: 'json' as const }  // JSON over binary frames
   // or: static $options = { codec: myCustomCodec }  // { encode, decode }
 }
 ```
@@ -227,13 +227,14 @@ When running multiple server instances behind a load balancer, singletons need c
 The cluster adapter handles this transparently:
 
 ```typescript
+import { Elysia } from 'elysia'
 import Redis from 'ioredis'
 import { LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
 import { RedisClusterAdapter } from '@fluxstack/live-redis'
 
 const app = new Elysia()
-const redis = new Redis(process.env.REDIS_URL)
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
 
 const server = new LiveServer({
   transport: new ElysiaTransport(app),

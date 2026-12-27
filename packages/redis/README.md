@@ -27,7 +27,7 @@ import { LiveServer } from '@fluxstack/live'
 import { ElysiaTransport } from '@fluxstack/live-elysia'
 import { RedisClusterAdapter } from '@fluxstack/live-redis'
 
-const redis = new Redis(process.env.REDIS_URL)
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
 
 const server = new LiveServer({
   transport: new ElysiaTransport(app),
@@ -83,9 +83,10 @@ Cross-instance room event propagation. When a component emits to a room, the eve
 ```typescript
 import Redis from 'ioredis'
 import { LiveServer } from '@fluxstack/live'
+import { ElysiaTransport } from '@fluxstack/live-elysia'
 import { RedisRoomAdapter } from '@fluxstack/live-redis'
 
-const redis = new Redis(process.env.REDIS_URL)
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
 
 const server = new LiveServer({
   transport: new ElysiaTransport(app),
@@ -98,7 +99,7 @@ const server = new LiveServer({
 For complete horizontal scaling (singletons + rooms):
 
 ```typescript
-const redis = new Redis(process.env.REDIS_URL)
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
 
 const server = new LiveServer({
   transport: new ElysiaTransport(app),

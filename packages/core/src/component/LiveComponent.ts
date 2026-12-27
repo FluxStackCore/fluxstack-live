@@ -32,7 +32,7 @@ export type { LiveComponentRoomAccessor, TypedRoomHandle } from './managers/Comp
  * heterogêneas (registry, `ws.data.components`). `object` aceita tanto
  * interfaces quanto type aliases como TState/TPrivate.
  */
-export type AnyLiveComponent = LiveComponent<object, object>
+export type AnyLiveComponent = LiveComponent<object, object, object>
 
 /** Estáticos que o framework lê de uma classe de componente. */
 export interface LiveComponentStatics {
@@ -92,7 +92,8 @@ export type LiveActionSchema = ActionPayloadSchema
 
 export abstract class LiveComponent<
   TState = ComponentState,
-  TPrivate extends object = Record<string, unknown>
+  TPrivate extends object = Record<string, unknown>,
+  TBroadcasts extends object = Record<string, unknown>
 > {
   /** Component name for registry lookup - must be defined in subclasses */
   static componentName: string
@@ -167,6 +168,9 @@ export abstract class LiveComponent<
    * static $options = { deepDiff: true }
    */
   static $options?: ComponentOptions
+
+  /** @internal Só tipo (sem valor em execução): eventos de `broadcast()`, lidos por `$onBroadcast` no cliente. */
+  declare readonly $broadcasts: TBroadcasts
 
   public readonly id: string
   public state: TState // Proxy wrapper (getter delegates to _stateManager)
@@ -390,7 +394,16 @@ export abstract class LiveComponent<
     this._messaging.emit(type, payload)
   }
 
-  protected broadcast(type: string, payload: unknown, excludeCurrentUser = false) {
+  /**
+   * Envia um evento aos outros componentes da mesma `room`. Declare os eventos no
+   * 3º genérico da classe para tipar os dois lados:
+   *
+   * @example
+   * class Chat extends LiveComponent<State, {}, { message: { text: string } }> {
+   *   send(p: { text: string }) { this.broadcast('message', p) }
+   * }
+   */
+  protected broadcast<K extends keyof TBroadcasts & string>(type: K, payload: TBroadcasts[K], excludeCurrentUser = false) {
     this._messaging.broadcast(type, payload, excludeCurrentUser)
   }
 

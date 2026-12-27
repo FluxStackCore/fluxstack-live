@@ -3,6 +3,7 @@
 // Handles action validation, blocked actions, publicActions, rate limiting, Zod schemas.
 // Extracted from LiveComponent for single-responsibility.
 
+import { errorCode, isLiveError, LiveError } from '../../protocol/errors'
 import { errorMessage } from '../../utils/errors'
 
 const BLOCKED_ACTIONS: ReadonlySet<string> = new Set([
@@ -85,41 +86,42 @@ export class ActionSecurityManager {
     try {
       // Blocked actions check
       if ((BLOCKED_ACTIONS as Set<string>).has(action)) {
-        throw new Error(`Action '${action}' is not callable`)
+        throw new LiveError('ACTION_NOT_CALLABLE', `Action '${action}' is not callable`)
       }
 
       // Private prefix check
       if (action.startsWith('_') || action.startsWith('#')) {
-        throw new Error(`Action '${action}' is not callable`)
+        throw new LiveError('ACTION_NOT_CALLABLE', `Action '${action}' is not callable`)
       }
 
       // publicActions check
       const publicActions = componentClass.publicActions
       if (!publicActions) {
         console.warn(`[SECURITY] Component '${componentClass.componentName || componentClass.name}' has no publicActions defined. All remote actions are blocked.`)
-        throw new Error(`Action '${action}' is not callable - component has no publicActions defined`)
+        throw new LiveError('ACTION_NOT_CALLABLE', `Action '${action}' is not callable - component has no publicActions defined`)
       }
       if (!publicActions.includes(action)) {
         const methodExists = typeof component[action] === 'function'
         if (methodExists) {
           const name = componentClass.componentName || componentClass.name
-          throw new Error(
+          throw new LiveError(
+            'ACTION_NOT_CALLABLE',
             `Action '${action}' exists on '${name}' but is not listed in publicActions. ` +
             `Add it to: static publicActions = [..., '${action}']`
           )
         }
-        throw new Error(`Action '${action}' is not callable`)
+        throw new LiveError('ACTION_NOT_CALLABLE', `Action '${action}' is not callable`)
       }
 
       // Method existence check
       const method = component[action]
       if (typeof method !== 'function') {
-        throw new Error(`Action '${action}' not found on component`)
+        throw new LiveError('ACTION_NOT_CALLABLE', `Action '${action}' not found on component`)
       }
 
       // Prototype pollution guard
       if (Object.prototype.hasOwnProperty.call(Object.prototype, action)) {
-        throw new Error(`Action '${action}' is not callable`)
+        throw new LiveError('ACTION_NOT_CALLABLE', `Action '${action}' is not callable`)
       }
 
       // Rate limiting
@@ -137,7 +139,7 @@ export class ActionSecurityManager {
         }
         entry.count++
         if (entry.count > rateLimit.maxCalls) {
-          throw new Error(`Action rate limit exceeded (max ${rateLimit.maxCalls} calls per ${rateLimit.windowMs}ms)`)
+          throw new LiveError('RATE_LIMITED', `Action rate limit exceeded (max ${rateLimit.maxCalls} calls per ${rateLimit.windowMs}ms)`)
         }
       }
 
@@ -147,7 +149,7 @@ export class ActionSecurityManager {
         const result = schemas[action].safeParse(payload)
         if (!result.success) {
           const errorMsg = result.error?.message || result.error?.issues?.map((i) => i.message).join(', ') || 'Invalid payload'
-          throw new Error(`Action '${action}' payload validation failed: ${errorMsg}`)
+          throw new LiveError('INVALID_PAYLOAD', `Action '${action}' payload validation failed: ${errorMsg}`)
         }
         payload = result.data ?? payload
       }
@@ -160,12 +162,13 @@ export class ActionSecurityManager {
       } catch (hookError) {
         ctx.emitFn('ERROR', {
           action,
-          error: `Action '${action}' failed pre-validation`
+          error: `Action '${action}' failed pre-validation`,
+          code: errorCode(hookError, 'ACTION_FAILED'),
         })
         throw hookError
       }
       if (hookResult === false) {
-        throw new Error(`Action '${action}' was cancelled`)
+        throw new LiveError('ACTION_CANCELLED', `Action '${action}' was cancelled`)
       }
 
       // Execute action
@@ -175,10 +178,11 @@ export class ActionSecurityManager {
 
       return result
     } catch (error) {
-      if (!errorMessage(error).includes('was cancelled') && !errorMessage(error).includes('pre-validation')) {
+      if (!isLiveError(error, 'ACTION_CANCELLED') && !errorMessage(error).includes('pre-validation')) {
         ctx.emitFn('ERROR', {
           action,
-          error: errorMessage(error)
+          error: errorMessage(error),
+          code: errorCode(error, 'ACTION_FAILED'),
         })
       }
       throw error

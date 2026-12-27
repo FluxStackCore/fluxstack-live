@@ -3,6 +3,8 @@
 // Extracted from the hook so the gate logic and error messages can be
 // tested in isolation without spinning up React + a WebSocket.
 
+import { LiveError } from '@fluxstack/live-client'
+
 export type LiveStatus =
   | 'synced'
   | 'disconnected'
@@ -55,15 +57,17 @@ export function notReadyError(
   action: string,
   componentName: string,
   s: StatusInputs,
-): Error {
+): LiveError {
   const status = computeStatus(s)
   if (!s.connected) {
-    return new Error(
+    return new LiveError(
+      'NOT_CONNECTED',
       `Cannot call '${action}': WebSocket is not connected (status=${status}). ` +
       `Wait for proxy.$ready before firing actions.`,
     )
   }
-  return new Error(
+  return new LiveError(
+    'NOT_MOUNTED',
     `Cannot call '${action}': component '${componentName}' is not mounted yet (status=${status}). ` +
     `Wait for proxy.$ready before firing actions.`,
   )

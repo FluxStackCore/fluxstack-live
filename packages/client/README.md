@@ -35,11 +35,11 @@ const counter = useLive('Counter', { count: 0 })
 
 // Listen for state changes
 counter.on(state => {
-  document.getElementById('count').textContent = state.count
+  document.getElementById('count')!.textContent = String(state.count)
 })
 
 // Call server actions
-document.getElementById('btn').onclick = () => counter.call('increment')
+document.getElementById('btn')!.onclick = () => counter.call('increment')
 
 // Connection status
 onConnectionChange(connected => {
@@ -54,18 +54,16 @@ import { LiveConnection, LiveComponentHandle } from '@fluxstack/live-client'
 
 const conn = new LiveConnection({
   url: 'ws://localhost:3000/api/live/ws',
-  autoReconnect: true,
   reconnectInterval: 1000,
 })
-await conn.connect()
+// Connects automatically (autoConnect defaults to true)
 
-const counter = new LiveComponentHandle(conn, {
-  componentName: 'Counter',
-  defaultState: { count: 0 },
+const counter = new LiveComponentHandle(conn, 'Counter', {
+  initialState: { count: 0 },
 })
 
-counter.on(state => console.log('Count:', state.count))
-await counter.call('increment')
+counter.onStateChange(state => console.log('Count:', state.count))
+await counter.call('increment') // the component must be mounted first
 ```
 
 ## API
@@ -78,7 +76,7 @@ High-level API using a shared connection singleton:
 const handle = useLive('Counter', { count: 0 }, {
   url: 'ws://localhost:3000/api/live/ws',  // Auto-detected if omitted
   room: 'my-room',                          // Optional room
-  singleton: true,                           // Singleton mount
+  autoMount: true,                          // Mount when connected (default)
 })
 
 handle.on(state => { ... })    // State change listener
@@ -109,7 +107,6 @@ WebSocket connection manager with auto-reconnect, state rehydration, and message
 ```typescript
 const conn = new LiveConnection({
   url: 'ws://localhost:3000/api/live/ws',
-  autoReconnect: true,
   reconnectInterval: 1000,
   auth: {
     token: 'my-jwt-token',
@@ -123,17 +120,16 @@ const conn = new LiveConnection({
 Handle to a remote component. Manages mounting, state updates, and action calls:
 
 ```typescript
-const handle = new LiveComponentHandle(conn, {
-  componentName: 'Counter',
-  defaultState: { count: 0 },
+const handle = new LiveComponentHandle(conn, 'Counter', {
+  initialState: { count: 0 },
   room: 'optional-room',
 })
 
-handle.on(state => { ... })     // State listener
-handle.call('action', payload)  // Call action
-handle.$state                   // Current state
-handle.$connected               // Connection status
-handle.destroy()                // Unmount
+handle.onStateChange(state => { ... })  // State listener
+handle.call('action', payload)          // Call action
+handle.state                            // Current state
+handle.mounted                          // Mounted on the server?
+handle.destroy()                        // Unmount
 ```
 
 ### `RoomManager`
@@ -141,11 +137,17 @@ handle.destroy()                // Unmount
 Client-side room event management:
 
 ```typescript
-const rooms = new RoomManager(conn)
-const room = rooms.join('chat-room')
+const rooms = new RoomManager({
+  componentId,                                                      // server-assigned component ID
+  sendMessage: msg => conn.sendMessage(msg),
+  sendMessageAndWait: (msg, timeout) => conn.sendMessageAndWait(msg, timeout),
+  onMessage: subscribeToRoomMessages,                               // (handler) => unsubscribe
+})
+const room = rooms.createHandle('chat-room')
+await room.join()
 room.on('message:new', data => { ... })
 room.emit('typing', { user: 'Alice' })
-room.leave()
+await room.leave()
 ```
 
 ### `ChunkedUploader`
@@ -153,11 +155,12 @@ room.leave()
 Stream file uploads over WebSocket:
 
 ```typescript
-const uploader = new ChunkedUploader(conn, {
+const uploader = new ChunkedUploader(componentId, {
   chunkSize: 64 * 1024,
+  sendMessageAndWait: (msg, timeout) => conn.sendMessageAndWait(msg, timeout),
   onProgress: (progress) => { ... },
 })
-await uploader.upload(file)
+await uploader.uploadFile(file)
 ```
 
 ### State Persistence
@@ -165,9 +168,9 @@ await uploader.upload(file)
 ```typescript
 import { persistState, getPersistedState, clearPersistedState } from '@fluxstack/live-client'
 
-persistState('Counter', componentId, state, signature)
-const saved = getPersistedState('Counter', componentId)
-clearPersistedState('Counter', componentId)
+persistState(true, 'Counter', signedState)     // (enabled, componentName, signedState, room?, userId?)
+const saved = getPersistedState(true, 'Counter')
+clearPersistedState(true, 'Counter')
 ```
 
 ## Browser IIFE Build

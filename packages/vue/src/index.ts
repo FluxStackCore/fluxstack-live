@@ -34,6 +34,10 @@ import {
   getRehydratableState,
   persistState,
   readErrorMessage,
+  readErrorCode,
+  LiveError,
+  isLiveError,
+  responseError,
   readMountResult,
   readRehydrateResult,
   readStateDelta,
@@ -93,7 +97,7 @@ function deepMergeImpl(target: Record<string, unknown>, source: Record<string, u
     }
   }
 }
-import type { SignedState, WebSocketResponse } from '@fluxstack/live'
+import type { ActionCallArgs, ActionCallResult, AnyLiveErrorCode, ClientActions, SignedState, WebSocketResponse } from '@fluxstack/live'
 import { generateId } from '@fluxstack/live-client'
 
 // ===== Connection Provider (equivalent to React Context) =====
@@ -219,7 +223,13 @@ export interface UseLiveComponentOptions {
   onRehydrate?: () => void
 }
 
-export interface UseLiveComponentReturn<TState extends object> {
+/** `call` por nome: tipado quando as actions são conhecidas; senão, o nome é uma string livre. */
+export type LiveCall<TActions> = [keyof TActions] extends [never]
+  ? <R = unknown>(action: string, payload?: unknown) => Promise<R>
+  : <K extends keyof TActions & string>(action: K, ...args: ActionCallArgs<TActions, K>) => Promise<ActionCallResult<TActions, K>>
+
+/** `TClass`: classe do servidor (`typeof Counter`), só para tipar `call`. */
+export interface UseLiveComponentReturn<TState extends object, TClass = unknown> {
   /** Reactive component state (read-only). Use in templates directly: `state.count` */
   state: DeepReadonly<TState>
   /** Whether the component is mounted on the server */
@@ -236,8 +246,10 @@ export interface UseLiveComponentReturn<TState extends object> {
   componentId: Ref<string | null>
   /** signedState mais recente recebido do servidor (o que a re-hidratação reenvia) */
   signedState: Ref<SignedState | null>
+  /** Código do erro em `error` (ex.: `'AUTH_DENIED'`). Decida por ele, não pelo texto. */
+  errorCode: Ref<AnyLiveErrorCode | null>
   /** Call a server action */
-  call: <R = unknown>(action: string, payload?: unknown) => Promise<R>
+  call: LiveCall<ClientActions<TClass>>
   /** Manually mount the component */
   mount: () => Promise<void>
   /** Unmount the component */
@@ -278,11 +290,11 @@ type RehydrateOutcome =
  * </template>
  * ```
  */
-export function useLiveComponent<TState extends object>(
+export function useLiveComponent<TState extends object, TClass = unknown>(
   componentName: string,
   initialState: TState,
   options: UseLiveComponentOptions = {},
-): UseLiveComponentReturn<TState> {
+): UseLiveComponentReturn<TState, TClass> {
   const {
     room,
     userId,
@@ -300,6 +312,15 @@ export function useLiveComponent<TState extends object>(
   const isMounting = ref(false)
   const isRehydrating = ref(false)
   const componentError = ref<string | null>(null)
+  const componentErrorCode = ref<AnyLiveErrorCode | null>(null)
+  const setFailure = (message: string, code: AnyLiveErrorCode) => {
+    componentError.value = message
+    componentErrorCode.value = code
+  }
+  const clearFailure = () => {
+    componentError.value = null
+    componentErrorCode.value = null
+  }
   const componentId = ref<string | null>(null)
   const latestSigned = shallowRef<SignedState | null>(null)
 
@@ -368,7 +389,7 @@ export function useLiveComponent<TState extends object>(
       }
       case 'ERROR': {
         const err = readErrorMessage(msg) || 'Unknown error'
-        componentError.value = err
+        setFailure(err, readErrorCode(msg))
         log('Error', err)
         break
       }
@@ -406,7 +427,7 @@ export function useLiveComponent<TState extends object>(
     if (!connected.value) return
 
     isMounting.value = true
-    componentError.value = null
+    clearFailure()
     log('Mounting...')
 
     try {
@@ -421,7 +442,7 @@ export function useLiveComponent<TState extends object>(
       )
 
       if (!response.success) {
-        throw new Error(response.error || 'Mount failed')
+        throw responseError(response, 'Mount failed')
       }
 
       const result = readMountResult(response)
@@ -445,7 +466,7 @@ export function useLiveComponent<TState extends object>(
       log('Mounted', { componentId: result.componentId })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      componentError.value = message
+      setFailure(message, isLiveError(err) ? err.code : 'UNKNOWN')
       log('Mount failed', message)
     } finally {
       isMounting.value = false
@@ -476,14 +497,14 @@ export function useLiveComponent<TState extends object>(
         5000,
       )
       const result = response.success ? readRehydrateResult(response) : null
-      if (!result) throw new Error(response.error || 'Rehydrate failed')
+      if (!result) throw responseError(response, 'Rehydrate failed')
 
       if (disposed) {
         connection.sendMessage(clientMessages.unmount(result.newComponentId)).catch(() => {})
         return 'ok'
       }
 
-      componentError.value = null
+      clearFailure()
       bindComponent(result.newComponentId)
       log('Rehydrated', { componentId: result.newComponentId })
       onRehydrate?.()
@@ -551,7 +572,7 @@ export function useLiveComponent<TState extends object>(
   // Call action
   async function callAction<R = unknown>(action: string, payload: unknown = {}): Promise<R> {
     if (!isMounted.value || !componentId.value) {
-      throw new Error(`Cannot call '${action}': component not mounted`)
+      throw new LiveError('NOT_MOUNTED', `Cannot call '${action}': component not mounted`)
     }
 
     log(`Calling: ${action}`, payload)
@@ -564,14 +585,14 @@ export function useLiveComponent<TState extends object>(
         10000,
       )
     } catch (err) {
-      componentError.value = err instanceof Error ? err.message : String(err)
+      setFailure(err instanceof Error ? err.message : String(err), isLiveError(err) ? err.code : 'UNKNOWN')
       throw err
     }
 
     if (!response.success) {
-      const errorMsg = response.error || `Action '${action}' failed`
-      componentError.value = errorMsg
-      throw new Error(errorMsg)
+      const failed = responseError(response, `Action '${action}' failed`)
+      setFailure(failed.message, failed.code)
+      throw failed
     }
 
     // O retorno da action é definido pelo componente do servidor; o chamador escolhe R.
@@ -626,9 +647,11 @@ export function useLiveComponent<TState extends object>(
     rehydrating: readonly(isRehydrating) as Ref<boolean>,
     connected,
     error: readonly(componentError) as Ref<string | null>,
+    errorCode: readonly(componentErrorCode) as Ref<AnyLiveErrorCode | null>,
     componentId: readonly(componentId) as Ref<string | null>,
     signedState: readonly(latestSigned) as Ref<SignedState | null>,
-    call: callAction,
+    // A conferência de nome e payload é do compilador; em execução é a mesma função.
+    call: callAction as LiveCall<ClientActions<TClass>>,
     mount: mountComponent,
     unmount: unmountComponent,
   }
@@ -638,4 +661,7 @@ export function useLiveComponent<TState extends object>(
 export { useLiveComponent as useLive }
 
 // Re-export client types for convenience
-export type { LiveConnectionOptions, LiveAuthOptions } from '@fluxstack/live-client'
+export type { LiveConnectionOptions, LiveAuthOptions, LiveErrorCode, AnyLiveErrorCode } from '@fluxstack/live-client'
+
+// Erros com código
+export { LiveError, isLiveError } from '@fluxstack/live-client'
