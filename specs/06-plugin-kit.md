@@ -1,6 +1,6 @@
 # 06 — `@fluxstack/plugin-kit` (runtime de plugins)
 
-**Pacote:** `packages/plugin-kit` (`@fluxstack/plugin-kit` **0.4.0**) — **NOVO**, extraído em abril/2026.
+**Pacote:** `packages/plugin-kit` (`@fluxstack/plugin-kit` **0.5.0**) — **NOVO**, extraído em abril/2026.
 **Cobre:** tipos (manifest/hooks/context/logger) + runtime (discovery, executor, manager, registry).
 
 > Este é o **motor** do sistema de plugins. O **FluxStack app** o consome via
