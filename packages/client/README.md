@@ -32,13 +32,7 @@ onConnectionChange((connected) => {
 
 `'Counter'` is the `componentName` of the class on the server.
 
-The connection is shared by every `useLive` on the page. It goes to `/api/live/ws` on the current host. **On an HTTPS page, pass the address yourself**, with `wss://`:
-
-```ts
-import { useLive } from '@fluxstack/live-client'
-
-const counter = useLive('Counter', { count: 0 }, { url: `wss://${location.host}/api/live/ws` })
-```
+The connection is shared by every `useLive` on the page. It goes to `/api/live/ws` on the current host (with `wss://` on HTTPS pages); the `url` option changes the address.
 
 Other options: `room`, `userId`, `autoMount` (default `true`) and `debug`. `counter.destroy()` unmounts it.
 
@@ -53,7 +47,7 @@ Other options: `room`, `userId`, `autoMount` (default `true`) and `debug`. `coun
 </script>
 ```
 
-On Node.js, the `live()` and `expressLive()`/`fastifyLive()` helpers of the Express and Fastify adapters serve it at `/live-client.js`. Anywhere else, serve the file yourself: its import path is `@fluxstack/live-client/browser`.
+The `live()` and `expressLive()`/`fastifyLive()` helpers of the Express and Fastify adapters serve it at `/live-client.js`. Anywhere else, serve the file yourself: its import path is `@fluxstack/live-client/browser`.
 
 ## Choosing the transport
 
@@ -73,16 +67,16 @@ counter.onStateChange((state) => console.log(state.count))
 
 It connects and mounts on its own. `counter.call()` works once `counter.mounted` is `true`.
 
-| `LiveConnection` option    | Default        | Purpose                                                                 |
-| -------------------------- | -------------- | ----------------------------------------------------------------------- |
-| `transport`                | `'websocket'`  | `'websocket'`, `'sse'`, `'http'`, `'auto'` (in that order) or a list    |
-| `url`, `sseUrl`, `httpUrl` | current host   | Addresses; here `wss://` is picked on HTTPS pages                       |
-| `auth`                     |                | Credentials sent to the server's auth provider                          |
-| `autoConnect`              | `true`         | Connect when created                                                    |
-| `reconnectInterval`        | `1000`         | Base delay between attempts, in ms                                      |
-| `maxReconnectAttempts`     | `Infinity`     | Leave it alone unless you really want to give up                        |
-| `heartbeatInterval`        | `30000`        | Ping interval, in ms                                                    |
-| `debug`                    | `false`        | Logs                                                                    |
+| `LiveConnection` option    | Default       | Purpose                                                              |
+| -------------------------- | ------------- | -------------------------------------------------------------------- |
+| `transport`                | `'websocket'` | `'websocket'`, `'sse'`, `'http'`, `'auto'` (in that order) or a list |
+| `url`, `sseUrl`, `httpUrl` | current host  | Addresses; here `wss://` is picked on HTTPS pages                    |
+| `auth`                     |               | Credentials sent to the server's auth provider                       |
+| `autoConnect`              | `true`        | Connect when created                                                 |
+| `reconnectInterval`        | `1000`        | Base delay between attempts, in ms                                   |
+| `maxReconnectAttempts`     | `Infinity`    | Leave it alone unless you really want to give up                     |
+| `heartbeatInterval`        | `30000`       | Ping interval, in ms                                                 |
+| `debug`                    | `false`       | Logs                                                                 |
 
 ## When an action fails
 
@@ -105,12 +99,12 @@ try {
 
 What the React and Vue packages are made of, for when you write your own bindings:
 
-| Export                                                      | Purpose                                                                                                     |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `getConnection(url?)`                                       | The connection shared by `useLive`                                                                          |
-| `RoomManager`                                               | Rooms of a mounted component: `createHandle(roomId)` gives `join`, `leave`, `on` and `emit`                  |
-| `ChunkedUploader`                                           | Sends a file in pieces, with progress: `new ChunkedUploader(componentId, { sendMessageAndWait, onProgress })` |
-| `persistState`, `getPersistedState`, `clearPersistedState`  | The signed state kept in `localStorage`, used to continue after a page reload                               |
+| Export                                                     | Purpose                                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `getConnection(url?)`                                      | The connection shared by `useLive`                                                                            |
+| `RoomManager`                                              | Rooms of a mounted component: `createHandle(roomId)` gives `join`, `leave`, `on` and `emit`                   |
+| `ChunkedUploader`                                          | Sends a file in pieces, with progress: `new ChunkedUploader(componentId, { sendMessageAndWait, onProgress })` |
+| `persistState`, `getPersistedState`, `clearPersistedState` | The signed state kept in `localStorage`, used to continue after a page reload                                 |
 
 ## Links
 

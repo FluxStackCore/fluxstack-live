@@ -6,11 +6,11 @@ You write a class. When one of its fields changes, the connected browsers receiv
 
 This is the core: it knows nothing about React or Express. Add one server adapter and one client.
 
-| Server                                                                                                           | Client                                                                                                      |
-| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [`@fluxstack/live-elysia`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/elysia#readme)     | [`@fluxstack/live-react`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#readme)   |
-| [`@fluxstack/live-express`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/express#readme)   | [`@fluxstack/live-vue`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/vue#readme)       |
-| [`@fluxstack/live-fastify`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/fastify#readme)   | [`@fluxstack/live-client`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/client#readme) |
+| Server                                                                                                         | Client                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [`@fluxstack/live-elysia`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/elysia#readme)   | [`@fluxstack/live-react`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#readme)   |
+| [`@fluxstack/live-express`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/express#readme) | [`@fluxstack/live-vue`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/vue#readme)       |
+| [`@fluxstack/live-fastify`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/fastify#readme) | [`@fluxstack/live-client`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/client#readme) |
 
 ## Install
 
@@ -96,16 +96,16 @@ export class AdminPanel extends LiveComponent<typeof AdminPanel.defaultState> {
 
 ## Lifecycle
 
-| Hook                                                  | When                                             |
-| ----------------------------------------------------- | ------------------------------------------------ |
-| `onConnect()`                                         | The connection is established                    |
-| `onMount()`                                           | The component is ready; may be `async`           |
-| `onRehydrate(previousState)`                          | The state came back after a reconnection         |
-| `onStateChange(changes)`                              | After a state change                             |
-| `onAction(action, payload)`                           | Before an action; return `false` to cancel it    |
-| `onRoomJoin(roomId)`, `onRoomLeave(roomId)`           | Entering and leaving a room                      |
-| `onDisconnect()`                                      | The connection was lost                          |
-| `onDestroy()`                                         | Before cleanup; synchronous                      |
+| Hook                                        | When                                          |
+| ------------------------------------------- | --------------------------------------------- |
+| `onConnect()`                               | The connection is established                 |
+| `onMount()`                                 | The component is ready; may be `async`        |
+| `onRehydrate(previousState)`                | The state came back after a reconnection      |
+| `onStateChange(changes)`                    | After a state change                          |
+| `onAction(action, payload)`                 | Before an action; return `false` to cancel it |
+| `onRoomJoin(roomId)`, `onRoomLeave(roomId)` | Entering and leaving a room                   |
+| `onDisconnect()`                            | The connection was lost                       |
+| `onDestroy()`                               | Before cleanup; synchronous                   |
 
 All of them are `protected`. A singleton is destroyed when its last client leaves: save what must survive.
 
@@ -157,24 +157,24 @@ export class Chat extends LiveComponent<typeof Chat.defaultState, {}, ChatEvents
 
 ## `LiveServer` options
 
-| Option                                      | Default           | Purpose                                                                              |
-| ------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------ |
-| `transport`                                 | required          | The adapter of your HTTP server                                                      |
-| `components`                                | `[]`              | Component classes                                                                    |
-| `componentsPath`                            |                   | Folder to scan for components in development                                         |
-| `rooms`                                     | `[]`              | `LiveRoom` classes                                                                   |
-| `wsPath`                                    | `/api/live/ws`    | WebSocket address                                                                    |
-| `sse`, `http`                               | `false`           | Turn on [SSE and long-polling](https://github.com/FluxStackCore/fluxstack-live/blob/main/specs/07-transports.md) |
-| `httpPrefix`                                | `/api/live`       | Prefix of the monitoring and room routes; `false` removes them                       |
-| `authorizeHttp`                             |                   | `(req) => boolean` that opens those routes. Without it they answer 403               |
-| `allowedOrigins`                            |                   | Sites allowed to connect                                                             |
-| `rateLimitMaxTokens`, `rateLimitRefillRate` | `100`, `10`       | Messages per connection: burst, and refill per second                                |
-| `cluster`, `roomPubSub`                     |                   | [Redis adapters](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/redis#readme) (experimental) |
-| `debug`                                     | `false`           | Logs                                                                                 |
+| Option                                      | Default        | Purpose                                                                                                          |
+| ------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `transport`                                 | required       | The adapter of your HTTP server                                                                                  |
+| `components`                                | `[]`           | Component classes                                                                                                |
+| `componentsPath`                            |                | Folder to scan for components in development                                                                     |
+| `rooms`                                     | `[]`           | `LiveRoom` classes                                                                                               |
+| `wsPath`                                    | `/api/live/ws` | WebSocket address                                                                                                |
+| `sse`, `http`                               | `false`        | Turn on [SSE and long-polling](https://github.com/FluxStackCore/fluxstack-live/blob/main/specs/07-transports.md) |
+| `httpPrefix`                                | `/api/live`    | Prefix of the monitoring and room routes; `false` removes them                                                   |
+| `authorizeHttp`                             |                | `(req) => boolean` that opens those routes. Without it they answer 403                                           |
+| `allowedOrigins`                            |                | Sites allowed to connect                                                                                         |
+| `rateLimitMaxTokens`, `rateLimitRefillRate` | `100`, `10`    | Messages per connection: burst, and refill per second                                                            |
+| `cluster`, `roomPubSub`                     |                | [Redis adapters](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/redis#readme) (experimental) |
+| `debug`                                     | `false`        | Logs                                                                                                             |
 
 ### Finding components by folder
 
-`componentsPath` imports the components in a folder and writes an `auto-generated-components.ts` with their list. Give it an absolute path. A bundler cannot follow imports made at run time, so for production pass that list too:
+`componentsPath` imports the components in a folder and writes an `auto-generated-components.ts` with their list. A relative path starts at the folder the server was started from. A bundler cannot follow imports made at run time, so for production pass that list too:
 
 ```ts
 import { join } from 'node:path'

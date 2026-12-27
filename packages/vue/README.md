@@ -79,24 +79,24 @@ The server class for this list is in the [`@fluxstack/live` README](https://gith
 
 `useLiveComponent` is the same function.
 
-| Returns                                | What it is                                                                          |
-| -------------------------------------- | ----------------------------------------------------------------------------------- |
-| `state`                                | Reactive and read-only. To change it, call an action                                |
-| `call(action, payload?)`               | Calls an action and returns its result                                              |
-| `mounted`                              | Ready to receive actions. `connected` only says the line is open                    |
-| `error`, `errorCode`                   | The last failure: text, and code such as `'AUTH_DENIED'`                            |
-| `mounting`, `rehydrating`, `connected` | What is going on                                                                    |
-| `componentId`, `signedState`           | Id given by the server, and the signed copy of the state                            |
-| `mount()`, `unmount()`                 | Manual control, with `autoMount: false`                                             |
+| Returns                                | What it is                                                       |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| `state`                                | Reactive and read-only. To change it, call an action             |
+| `call(action, payload?)`               | Calls an action and returns its result                           |
+| `mounted`                              | Ready to receive actions. `connected` only says the line is open |
+| `error`, `errorCode`                   | The last failure: text, and code such as `'AUTH_DENIED'`         |
+| `mounting`, `rehydrating`, `connected` | What is going on                                                 |
+| `componentId`, `signedState`           | Id given by the server, and the signed copy of the state         |
+| `mount()`, `unmount()`                 | Manual control, with `autoMount: false`                          |
 
-| Option               | Default                      | Purpose                                                            |
-| -------------------- | ---------------------------- | ------------------------------------------------------------------ |
-| `room`, `userId`     |                              | Room to join and user identification                               |
-| `autoMount`          | `true`                       | Mount when connected                                               |
-| `persistState`       | `true`                       | Continue from the last state after a reconnection or a page reload |
-| `persistKey`         | room + user + initial state  | Name of the saved state. Set it if the initial state is random     |
-| `onRehydrate`        |                              | Called when the state came back                                    |
-| `debug`              | `false`                      | Logs                                                               |
+| Option           | Default                     | Purpose                                                            |
+| ---------------- | --------------------------- | ------------------------------------------------------------------ |
+| `room`, `userId` |                             | Room to join and user identification                               |
+| `autoMount`      | `true`                      | Mount when connected                                               |
+| `persistState`   | `true`                      | Continue from the last state after a reconnection or a page reload |
+| `persistKey`     | room + user + initial state | Name of the saved state. Set it if the initial state is random     |
+| `onRehydrate`    |                             | Called when the state came back                                    |
+| `debug`          | `false`                     | Logs                                                               |
 
 After a dropped connection the composable sends the last state signed by the server and carries on from there. If the server refuses it, the component mounts from scratch.
 

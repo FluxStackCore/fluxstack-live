@@ -48,11 +48,11 @@ Now use `Counter` from [React](https://github.com/FluxStackCore/fluxstack-live/t
 
 ## What it adds to the app
 
-| Address                             | When                                                                              |
-| ----------------------------------- | --------------------------------------------------------------------------------- |
-| `/api/live/ws`                      | Always. Change it with `wsPath`                                                   |
-| `/api/live/sse/*`, `/api/live/http/*` | With `sse: true` and `http: true`                                               |
-| `/api/live/stats` and others        | Monitoring. They answer 403 until you pass `authorizeHttp`                        |
+| Address                               | When                                                       |
+| ------------------------------------- | ---------------------------------------------------------- |
+| `/api/live/ws`                        | Always. Change it with `wsPath`                            |
+| `/api/live/sse/*`, `/api/live/http/*` | With `sse: true` and `http: true`                          |
+| `/api/live/stats` and others          | Monitoring. They answer 403 until you pass `authorizeHttp` |
 
 All the options are in [`LiveServer`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/core#liveserver-options). Authentication, limits and state signing happen in the core, so they are the same in every adapter.
 

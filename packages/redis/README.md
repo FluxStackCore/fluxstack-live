@@ -10,7 +10,7 @@ One server owns the instance. The others forward actions to it through Redis and
 > - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
 > - Two simultaneous first mounts of a singleton on the same server can leave the second client without a working instance.
 >
-> A single server is not affected by any of this.
+>   A single server is not affected by any of this.
 
 ## Install
 
@@ -81,25 +81,25 @@ Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 
 `RedisClusterAdapter`:
 
-| Option              | Default                | Purpose                                                     |
-| ------------------- | ---------------------- | ----------------------------------------------------------- |
-| `redis`             | required               | `ioredis` client for commands                               |
-| `subscriber`        | created for you        | Separate client for subscriptions                           |
-| `prefix`            | `'fluxstack:cluster:'` | Prefix of the keys                                          |
-| `singletonTtl`      | `30`                   | Expiry of the ownership claim, in seconds                   |
-| `stateTtl`          | `3600`                 | How long the mirrored state is kept, in seconds             |
-| `heartbeatInterval` | `10000`                | Interval between ownership checks, in ms                    |
-| `actionTimeout`     | `5000`                 | How long to wait for a forwarded action, in ms              |
+| Option              | Default                | Purpose                                         |
+| ------------------- | ---------------------- | ----------------------------------------------- |
+| `redis`             | required               | `ioredis` client for commands                   |
+| `subscriber`        | created for you        | Separate client for subscriptions               |
+| `prefix`            | `'fluxstack:cluster:'` | Prefix of the keys                              |
+| `singletonTtl`      | `30`                   | Expiry of the ownership claim, in seconds       |
+| `stateTtl`          | `3600`                 | How long the mirrored state is kept, in seconds |
+| `heartbeatInterval` | `10000`                | Interval between ownership checks, in ms        |
+| `actionTimeout`     | `5000`                 | How long to wait for a forwarded action, in ms  |
 
 ## Redis keys
 
-| Key                                       | Expiry         | Content                                           |
-| ----------------------------------------- | -------------- | ------------------------------------------------- |
-| `{prefix}singleton:{componentName}`       | `singletonTtl` | Ownership claim: `instanceId:componentId`         |
-| `{prefix}singleton-state:{componentName}` | `stateTtl`     | Last known state. Survives a crash of the owner   |
-| `{prefix}state:{componentId}`             | `stateTtl`     | State of each component                           |
-| `{prefix}delta` (pub/sub)                 |                | Channel of state changes                          |
-| `{prefix}actions:{instanceId}` (pub/sub)  |                | Channel of forwarded actions, one per instance    |
+| Key                                       | Expiry         | Content                                         |
+| ----------------------------------------- | -------------- | ----------------------------------------------- |
+| `{prefix}singleton:{componentName}`       | `singletonTtl` | Ownership claim: `instanceId:componentId`       |
+| `{prefix}singleton-state:{componentName}` | `stateTtl`     | Last known state. Survives a crash of the owner |
+| `{prefix}state:{componentId}`             | `stateTtl`     | State of each component                         |
+| `{prefix}delta` (pub/sub)                 |                | Channel of state changes                        |
+| `{prefix}actions:{instanceId}` (pub/sub)  |                | Channel of forwarded actions, one per instance  |
 
 ## Another backend
 

@@ -52,7 +52,7 @@ Now use `Counter` from [React](https://github.com/FluxStackCore/fluxstack-live/t
 
 ## Shortcuts
 
-As a Fastify plugin, which loads the components from a folder (absolute path) and serves the browser client at `/live-client.js` when running on Node.js:
+As a Fastify plugin, which loads the components from a folder and serves the browser client at `/live-client.js`:
 
 ```ts
 import { join } from 'node:path'
@@ -66,7 +66,7 @@ await app.listen({ port: 3000 })
 
 The `LiveServer` is in `app.liveServer`. If you prefer a function, `const { liveServer } = await fastifyLive(app, options)` does the same.
 
-Both accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `clientPath`, `roomPubSub`, `cluster` and `debug`. For SSE, long-polling or a list of classes, wire it by hand as in the first example. On Windows with Node.js the folder scan finds nothing: use the list of classes.
+Both accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `cluster` and `debug`. For a list of classes, wire it by hand as in the first example.
 
 ## Links
 

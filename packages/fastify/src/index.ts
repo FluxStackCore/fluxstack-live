@@ -27,7 +27,6 @@ import { WebSocket as WsWebSocket } from 'ws'
 import { handleNodeWithFetch } from '@fluxstack/live'
 import { readFileSync, existsSync } from 'fs'
 import { fileURLToPath } from 'url'
-import { dirname, join } from 'path'
 import type {
   LiveTransport,
   WebSocketConfig,
@@ -215,6 +214,10 @@ export interface FastifyLiveOptions extends FastifyTransportOptions {
   httpPrefix?: string | false
   /** Who may use the `httpPrefix` routes. Without it they answer 403. */
   authorizeHttp?: import('@fluxstack/live').LiveServerOptions['authorizeHttp']
+  /** Also accept Server-Sent Events, next to WebSocket. */
+  sse?: import('@fluxstack/live').LiveServerOptions['sse']
+  /** Also accept HTTP long-polling. */
+  http?: import('@fluxstack/live').LiveServerOptions['http']
   /** Enable debug mode. Defaults to false. */
   debug?: boolean
   /** URL path to serve the browser client bundle. Defaults to '/live-client.js'. Set to false to disable. */
@@ -230,15 +233,11 @@ export interface FastifyLiveOptions extends FastifyTransportOptions {
  */
 function resolveClientBundlePath(): string | null {
   try {
-    const mainUrl = import.meta.resolve('@fluxstack/live-client')
-    const mainPath = fileURLToPath(mainUrl)
-    const distDir = dirname(mainPath)
-    const bundlePath = join(distDir, 'live-client.browser.global.js')
-    if (existsSync(bundlePath)) return bundlePath
+    return fileURLToPath(import.meta.resolve('@fluxstack/live-client/browser'))
   } catch {
     // @fluxstack/live-client not installed
+    return null
   }
-  return null
 }
 
 /**
@@ -249,7 +248,7 @@ function registerClientBundle(app: FastifyInstance, clientPath: string | false |
   const route = clientPath || '/live-client.js'
 
   const bundlePath = resolveClientBundlePath()
-  if (!bundlePath) return
+  if (!bundlePath || !existsSync(bundlePath)) return
 
   const bundle = readFileSync(bundlePath, 'utf-8')
 
@@ -297,6 +296,8 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     wsPath,
     httpPrefix,
     authorizeHttp,
+    sse,
+    http,
     debug,
     clientPath,
     roomPubSub,
@@ -314,6 +315,8 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     wsPath,
     httpPrefix,
     authorizeHttp,
+    sse,
+    http,
     debug,
     roomPubSub,
     cluster,

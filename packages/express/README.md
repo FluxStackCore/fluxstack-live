@@ -50,7 +50,7 @@ Now use `Counter` from [React](https://github.com/FluxStackCore/fluxstack-live/t
 
 ## Shortcuts
 
-Two helpers do the wiring for you. They load the components from a folder, with an absolute path, and serve the browser client at `/live-client.js` when running on Node.js.
+Two helpers do the wiring for you. They load the components from a folder, and serve the browser client at `/live-client.js`.
 
 As a middleware:
 
@@ -77,7 +77,7 @@ const { httpServer, liveServer } = await expressLive(express(), {
 httpServer.listen(3000)
 ```
 
-They accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `clientPath`, `roomPubSub`, `cluster`, `debug` and the options below. For SSE, long-polling or a list of classes, wire it by hand as in the first example. On Windows with Node.js the folder scan finds nothing: use the list of classes.
+They accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `cluster`, `debug` and the options below. For a list of classes, wire it by hand as in the first example.
 
 ## WebSocket options
 

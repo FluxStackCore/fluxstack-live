@@ -188,6 +188,10 @@ export class LiveConnection {
   private autoWsFailures = 0
   /** ordem de fallback do modo 'auto': do melhor para o que passa em qualquer rede */
   private static readonly AUTO_FALLBACK_AFTER = 2
+  /** Transporte que já funcionou: a falha costuma ser o servidor reiniciando (~1 min de tentativas), não a rede. */
+  private static readonly PROVEN_FALLBACK_AFTER = 7
+  /** Transportes que já abriram nesta página. */
+  private readonly proven = new Set<ClientTransportMode | ClientTransportFactory>()
   private options: Resolved<Omit<LiveConnectionOptions, 'url' | 'auth' | 'transport' | 'sseUrl' | 'httpUrl'>> & {
     url?: string | undefined
     auth?: LiveAuthOptions | undefined
@@ -355,7 +359,8 @@ export class LiveConnection {
     this.setState({ connecting: true, error: null })
 
     try {
-      const transport = createClientTransport(this.activeMode, this.endpoints)
+      const mode = this.activeMode
+      const transport = createClientTransport(mode, this.endpoints)
       this.transport = transport
       let opened = false
       this.log('Connecting...', { transport: transport.kind, endpoints: this.endpoints })
@@ -364,6 +369,7 @@ export class LiveConnection {
         onOpen: () => {
           if (this.transport !== transport) return
           opened = true
+          this.proven.add(mode)
           this.autoWsFailures = 0
           this.log('Connected', { transport: transport.kind })
           this.beginAuthExchange()
@@ -412,7 +418,10 @@ export class LiveConnection {
             const idx = chain.indexOf(this.activeMode)
             if (idx >= 0 && idx < chain.length - 1) {
               this.autoWsFailures++
-              if (this.autoWsFailures >= LiveConnection.AUTO_FALLBACK_AFTER) {
+              const limit = this.proven.has(this.activeMode)
+                ? LiveConnection.PROVEN_FALLBACK_AFTER
+                : LiveConnection.AUTO_FALLBACK_AFTER
+              if (this.autoWsFailures >= limit) {
                 const next = chain[idx + 1]!
                 this.log(`${String(this.activeMode)} unavailable — falling back to ${String(next)}`)
                 this.activeMode = next
@@ -420,6 +429,9 @@ export class LiveConnection {
                 this.reconnectAttempts = 0
               }
             }
+          } else {
+            // Tinha descido: a próxima conexão tenta de novo o melhor que já funcionou.
+            this.activeMode = this.chain.find((candidate) => this.proven.has(candidate)) ?? this.activeMode
           }
 
           this.attemptReconnect()

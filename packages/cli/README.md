@@ -24,30 +24,30 @@ Every reply and every state change shows up as it arrives.
 
 ## Commands
 
-| Command                            | What it does                                             |
-| ---------------------------------- | -------------------------------------------------------- |
-| `mount <Component> [props]`        | Mounts a component; props in JSON                        |
-| `action <name> [payload]`          | Calls an action of the current component; payload in JSON |
-| `state`                            | Shows its state                                          |
-| `use <id>`, `cid`, `unmount [id]`  | Switches, shows or removes the current component         |
-| `room join`, `leave`, `emit`       | Enters and leaves rooms, emits events                    |
-| `auth <json>`                      | Authenticates the connection: `auth {"token":"..."}`     |
-| `send <json>`                      | Sends a raw message                                      |
-| `stats`, `components`              | Reads the monitoring routes of the server                |
-| `help`, `info`, `clear`, `quit`    | The usual                                                |
+| Command                           | What it does                                              |
+| --------------------------------- | --------------------------------------------------------- |
+| `mount <Component> [props]`       | Mounts a component; props in JSON                         |
+| `action <name> [payload]`         | Calls an action of the current component; payload in JSON |
+| `state`                           | Shows its state                                           |
+| `use <id>`, `cid`, `unmount [id]` | Switches, shows or removes the current component          |
+| `room join`, `leave`, `emit`      | Enters and leaves rooms, emits events                     |
+| `auth <json>`                     | Authenticates the connection: `auth {"token":"..."}`      |
+| `send <json>`                     | Sends a raw message                                       |
+| `stats`, `components`             | Reads the monitoring routes of the server                 |
+| `help`, `info`, `clear`, `quit`   | The usual                                                 |
 
 `stats` and `components` do not send credentials, so they work only on a server whose `authorizeHttp` lets them through. The interface is in Portuguese.
 
 ## Options
 
-| Option               | Default                                | Purpose                                                              |
-| -------------------- | -------------------------------------- | -------------------------------------------------------------------- |
-| `--url <url>`        | `ws://localhost:3000/api/live/ws`      | Server address                                                       |
-| `--filter <type>`    |                                        | Shows one kind of message: `STATE_DELTA`, `ROOM_EVENT`, `BINARY`...  |
-| `--raw`              |                                        | Prints the raw JSON                                                  |
-| `--quiet`            |                                        | Hides heartbeats                                                     |
-| `--no-interactive`   |                                        | Only watches                                                         |
-| `--stats-url <url>`  | `http://localhost:3000/api/live/stats` | Address used by `stats`                                              |
+| Option              | Default                                | Purpose                                                             |
+| ------------------- | -------------------------------------- | ------------------------------------------------------------------- |
+| `--url <url>`       | `ws://localhost:3000/api/live/ws`      | Server address                                                      |
+| `--filter <type>`   |                                        | Shows one kind of message: `STATE_DELTA`, `ROOM_EVENT`, `BINARY`... |
+| `--raw`             |                                        | Prints the raw JSON                                                 |
+| `--quiet`           |                                        | Hides heartbeats                                                    |
+| `--no-interactive`  |                                        | Only watches                                                        |
+| `--stats-url <url>` | `http://localhost:3000/api/live/stats` | Address used by `stats`                                             |
 
 Installed in a project (`bun add -d @fluxstack/live-cli`), the command is `fluxstack-inspect`.
 

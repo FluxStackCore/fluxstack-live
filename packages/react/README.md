@@ -87,7 +87,7 @@ export default defineConfig({
 
 The plugin follows this layout: components in `app/server/live/`, imported as `@server/live/...` by files inside a `client/` folder. Map `@server/*` to `./app/server/*` in the `paths` of your `tsconfig.json`. In a [FluxStack](https://github.com/FluxStackCore/FluxStack) project all of this is ready.
 
-> Write the state type as `typeof Counter.defaultState` or as a named type. With an object type inline, `LiveComponent<{ count: number }>`, the plugin does not find the initial state nor the actions.
+> The plugin copies `defaultState` as text, so write its values inline: an imported constant or a function call stops the build with the name of the file.
 
 Actions arrive typed as the client sees them, always `async` and with one payload:
 
@@ -121,15 +121,15 @@ export function Presence() {
 
 `<Live.Boundary live={presence} loading={...} error={...} offline={...}>` does the same for a piece of screen: the children appear only when the component is ready. `<Live.Status live={presence} />` is a small connection badge. Their default look uses Tailwind classes.
 
-| `$status`       | Meaning                                                  |
-| --------------- | -------------------------------------------------------- |
-| `connecting`    | The connection is opening                                |
-| `disconnected`  | The connection is down                                   |
-| `reconnecting`  | Connected again, restoring the previous state            |
-| `loading`       | The mount request is on its way                          |
-| `mounting`      | Connected, waiting for the server to create the component |
-| `synced`        | Ready: `$ready` is `true`                                |
-| `error`         | The mount failed                                         |
+| `$status`      | Meaning                                                   |
+| -------------- | --------------------------------------------------------- |
+| `connecting`   | The connection is opening                                 |
+| `disconnected` | The connection is down                                    |
+| `reconnecting` | Connected again, restoring the previous state             |
+| `loading`      | The mount request is on its way                           |
+| `mounting`     | Connected, waiting for the server to create the component |
+| `synced`       | Ready: `$ready` is `true`                                 |
+| `error`        | The mount failed                                          |
 
 ## Forms
 

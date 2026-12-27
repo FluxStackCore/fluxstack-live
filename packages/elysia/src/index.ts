@@ -13,7 +13,6 @@
 //   app.listen(3000)
 
 import { readFileSync, existsSync } from 'fs'
-import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import type { AnyElysia } from 'elysia'
 import type {
@@ -167,7 +166,7 @@ export class ElysiaTransport implements LiveTransport {
     const route = clientPath || '/live-client.js'
 
     const bundlePath = resolveClientBundlePath()
-    if (!bundlePath) return
+    if (!bundlePath || !existsSync(bundlePath)) return
 
     const bundle = readFileSync(bundlePath, 'utf-8')
 
@@ -232,15 +231,11 @@ export class ElysiaTransport implements LiveTransport {
 
 function resolveClientBundlePath(): string | null {
   try {
-    const mainUrl = import.meta.resolve('@fluxstack/live-client')
-    const mainPath = fileURLToPath(mainUrl)
-    const distDir = dirname(mainPath)
-    const bundlePath = join(distDir, 'live-client.browser.global.js')
-    if (existsSync(bundlePath)) return bundlePath
+    return fileURLToPath(import.meta.resolve('@fluxstack/live-client/browser'))
   } catch {
     // @fluxstack/live-client not installed
+    return null
   }
-  return null
 }
 
 /**

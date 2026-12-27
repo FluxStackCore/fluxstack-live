@@ -47,11 +47,14 @@ function extractMeta(filePath: string): ComponentMeta[] {
 
   while ((m = re.exec(src)) !== null) {
     const className = m[1]!
-    const body = extractBlock(src, src.indexOf('{', m.index))
+    const start = findOutside(src, re.lastIndex, (c) => c === '{')
+    if (start === -1) continue
+    const body = blankComments(src.slice(start, blockEnd(src, start)))
 
     const name = body.match(/static\s+(?:override\s+)?componentName\s*=\s*['"]([^'"]+)['"]/)?.[1] ?? className
     const actions = body.match(/static\s+(?:override\s+)?publicActions\s*=\s*(\[[^\]]*\])/)?.[1] ?? '[]'
     const state = extractDefaultState(body)
+    assertStandalone(state, className, filePath)
 
     results.push({ className, componentName: name, defaultState: state, publicActions: actions })
   }
@@ -59,30 +62,127 @@ function extractMeta(filePath: string): ComponentMeta[] {
   return results
 }
 
-/** Extract a brace-balanced block starting at position `start`. */
-function extractBlock(src: string, start: number): string {
-  let depth = 1,
-    i = start + 1
-  while (i < src.length && depth > 0) {
-    if (src[i] === '{') depth++
-    else if (src[i] === '}') depth--
+const QUOTES = new Set(['"', "'", '`'])
+/** A `/` after one of these (or at the start) opens a regular expression, not a division. */
+const BEFORE_REGEX = /(?:^|[(,=:[!&|?{};+*%~^<>-]|\breturn)\s*$/
+
+/** End of the string, comment or regular expression starting at `i`; `i` itself when it is code. */
+function skipInert(s: string, i: number): number {
+  const c = s[i]!
+  if (QUOTES.has(c)) {
+    let j = i + 1
+    while (j < s.length && s[j] !== c) {
+      if (s[j] === '\\') j += 2
+      else if (c === '`' && s[j] === '$' && s[j + 1] === '{') j = blockEnd(s, j + 1)
+      else if (c !== '`' && s[j] === '\n') return j
+      else j++
+    }
+    return j + 1
+  }
+  if (c !== '/') return i
+  if (s[i + 1] === '/') {
+    const end = s.indexOf('\n', i)
+    return end === -1 ? s.length : end
+  }
+  if (s[i + 1] === '*') {
+    const end = s.indexOf('*/', i + 2)
+    return end === -1 ? s.length : end + 2
+  }
+  if (!BEFORE_REGEX.test(s.slice(Math.max(0, i - 20), i))) return i
+  let inClass = false
+  for (let j = i + 1; j < s.length && s[j] !== '\n'; j++) {
+    if (s[j] === '\\') j++
+    else if (s[j] === '[') inClass = true
+    else if (s[j] === ']') inClass = false
+    else if (s[j] === '/' && !inClass) return j + 1
+  }
+  return i
+}
+
+/** Position after the block that opens at `start`. Braces in strings and comments do not count. */
+function blockEnd(s: string, start: number): number {
+  let depth = 0
+  let i = start
+  while (i < s.length) {
+    const next = skipInert(s, i)
+    if (next !== i) {
+      i = next
+      continue
+    }
+    if (s[i] === '{') depth++
+    else if (s[i] === '}' && --depth === 0) return i + 1
     i++
   }
-  return src.substring(start, i)
+  return s.length
+}
+
+/**
+ * First character outside types and brackets for which `stop` is true. Type arguments such as
+ * `LiveComponent<{ count: number }>` are skipped, so their braces are not taken for a body.
+ */
+function findOutside(s: string, from: number, stop: (c: string, i: number) => boolean): number {
+  let depth = 0
+  let i = from
+  while (i < s.length) {
+    const next = skipInert(s, i)
+    if (next !== i) {
+      i = next
+      continue
+    }
+    const c = s[i]!
+    if (s.startsWith('=>', i)) {
+      i += 2
+      continue
+    }
+    if (depth === 0 && stop(c, i)) return i
+    if ('<({['.includes(c)) depth++
+    else if ('>)}]'.includes(c)) depth--
+    i++
+  }
+  return -1
+}
+
+/** Same text with comments blanked, so that commented-out fields are not read. */
+function blankComments(s: string): string {
+  let out = ''
+  let i = 0
+  while (i < s.length) {
+    const end = Math.max(skipInert(s, i), i + 1)
+    const isComment = s[i] === '/' && (s[i + 1] === '/' || s[i + 1] === '*') && end > i + 1
+    const piece = s.slice(i, end)
+    out += isComment ? piece.replace(/[^\n]/g, ' ') : piece
+    i = end
+  }
+  return out
 }
 
 /** Pull out `static defaultState = { ... }` and strip TS type casts. */
 function extractDefaultState(classBody: string): string {
-  // Handle optional TS type annotation: `static defaultState: SomeType = { ... }`
-  // Supports simple types (State), generics (Record<string, any>), namespaced (Ns.State)
-  const m = classBody.match(/static\s+(?:override\s+)?defaultState\s*(?::[^=]+)?=\s*/)
+  const m = classBody.match(/static\s+(?:override\s+)?(?:readonly\s+)?defaultState\b/)
   if (!m) return '{}'
+  // An optional annotation (`: State`, `: { list: string[] }`) comes before the `=`.
+  const equals = findOutside(classBody, m.index! + m[0].length, (c) => c === '=')
+  if (equals === -1) return '{}'
 
-  const objStart = classBody.indexOf('{', m.index! + m[0].length)
-  if (objStart === -1) return '{}'
+  const start = equals + 1 + classBody.slice(equals + 1).search(/\S/)
+  const end =
+    classBody[start] === '{'
+      ? blockEnd(classBody, start)
+      : findOutside(classBody, start, (c) => c === ';' || c === '\n' || c === '}')
+  return stripAsCasts(classBody.slice(start, end === -1 ? undefined : end))
+}
 
-  const raw = extractBlock(classBody, objStart)
-  return stripAsCasts(raw)
+/** The state is copied as text into the browser stub, so it cannot depend on the rest of the file. */
+function assertStandalone(state: string, className: string, filePath: string): void {
+  try {
+    new Function(`return (${state}\n)`)()
+  } catch (error) {
+    throw new Error(
+      `[live-strip] ${filePath}: ${className}.defaultState cannot be sent to the browser ` +
+        `(${error instanceof Error ? error.message : String(error)}). ` +
+        'Write its values inline, without imported constants or helper functions.',
+    )
+  }
 }
 
 /**
@@ -99,54 +199,11 @@ function stripAsCasts(s: string): string {
   while (i < s.length) {
     const c = s[i]!
 
-    // Skip string literals — quoted content cannot contain a cast.
-    if (c === '"' || c === "'" || c === '`') {
-      const start = i
-      const quote = c
-      i++
-      while (i < s.length) {
-        const ch = s[i]!
-        if (ch === '\\') {
-          i += 2
-          continue
-        }
-        if (ch === quote) {
-          i++
-          break
-        }
-        if (quote === '`' && ch === '$' && s[i + 1] === '{') {
-          // Skip ${...} expression inside template literal (balanced braces).
-          i += 2
-          let depth = 1
-          while (i < s.length && depth > 0) {
-            const e = s[i]!
-            if (e === '{') depth++
-            else if (e === '}') depth--
-            i++
-          }
-          continue
-        }
-        i++
-      }
-      out += s.slice(start, i)
-      continue
-    }
-
-    // Skip // line comments
-    if (c === '/' && s[i + 1] === '/') {
-      const start = i
-      while (i < s.length && s[i] !== '\n') i++
-      out += s.slice(start, i)
-      continue
-    }
-
-    // Skip /* block comments */
-    if (c === '/' && s[i + 1] === '*') {
-      const start = i
-      i += 2
-      while (i < s.length && !(s[i] === '*' && s[i + 1] === '/')) i++
-      i += 2
-      out += s.slice(start, i)
+    // Strings, comments and regular expressions cannot contain a cast.
+    const next = skipInert(s, i)
+    if (next !== i) {
+      out += s.slice(i, next)
+      i = next
       continue
     }
 
@@ -418,7 +475,7 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
       // Resolve the server-side source file
       let serverBase: string
       if (options.serverDir) {
-        serverBase = resolve(projectRoot, options.serverDir)
+        serverBase = resolve(projectRoot, options.serverDir, name)
       } else {
         serverBase = resolve(projectRoot, source.replace('@server/', 'app/server/'))
       }

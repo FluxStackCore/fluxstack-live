@@ -55,6 +55,11 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 
 ### Fixed
 
+- **core/build**: `liveStripPlugin` sent an empty `defaultState` and no actions to the browser when the state type was written inline (`LiveComponent<{ count: number }>`), and got lost with braces inside strings, comments and type annotations. `serverDir` works. A `defaultState` that uses an imported constant now stops the build with the file and the reason, instead of breaking in the browser.
+- **client**: a server restart no longer moves the page from SSE (or WebSocket) to HTTP until reload. A transport that already worked gets about a minute of retries before the next one is tried, and is tried first again on the following reconnection.
+- **client**: `useLive` uses `wss://` on HTTPS pages.
+- **core**: `componentsPath` accepts a relative path and works with Node.js on Windows; a component file that fails to load is reported instead of silently skipped.
+- **elysia / express / fastify**: `/live-client.js` answered 404 on Bun. **express / fastify**: the helpers accept `sse` and `http`.
 - **rooms**: simultaneous joins and leaves no longer leave ghost members, exceed `maxMembers` or run hooks twice; whoever arrives during `onDestroy` waits and gets a new room; a hook stuck for 30 s is abandoned with a warning.
 - **rooms**: `$rooms` and `$room.joined` follow the server. The client is told about joins and leaves made by server code (`ROOM_JOINED`, `ROOM_LEFT`) and returns to its rooms after a reconnection. Listeners stop after leaving and are not duplicated on return.
 - **rooms**: an event of one room could reach another with a similar id (`chat:1` and `chat`), and `clearRoom('chat')` cleared `chat:vip`.
@@ -71,7 +76,7 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **react**: `await $sync()` resolved before sending the fields (default sync mode), so a submit right after it could miss the last edit. It now sends pending fields immediately and waits for the server.
 - **react**: messages kept during mount were discarded, so after a reload the screen showed the initial state while the server had the restored one.
 - **client**: in-flight requests are rejected as soon as the transport closes instead of waiting for the timeout.
-- **vue / plugin-kit / cli**: 15 bugs found by new tests (see `.ai-notes/bugs/2026-09-26-testes-vue-pluginkit-cli.md`), incl. the CLI inspector never recognising mounts.
+- **vue / plugin-kit / cli**: 15 bugs found by new tests, incl. the CLI inspector never recognising mounts.
 - **react**: provider default `maxReconnectAttempts` was 5, contradicting the documented infinite reconnection. Now defaults to infinite.
 - **core**: lifecycle-hook and cluster-persistence errors in `ComponentRegistry` are logged instead of silently swallowed.
 - **core**: a key removed below `deepDiffDepth` (default 3) never disappeared, on the server or on clients. The delta now marks it, for component and room state.

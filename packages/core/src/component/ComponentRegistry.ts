@@ -298,6 +298,7 @@ export class ComponentRegistry {
     try {
       const fs = await import('fs')
       const path = await import('path')
+      const { pathToFileURL } = await import('url')
 
       if (!fs.existsSync(componentsPath)) return
 
@@ -306,8 +307,8 @@ export class ComponentRegistry {
       for (const file of files) {
         if (file.endsWith('.ts') || file.endsWith('.js')) {
           try {
-            const fullPath = path.join(componentsPath, file)
-            const module: Record<string, unknown> = await import(fullPath)
+            const fullPath = path.resolve(componentsPath, file)
+            const module: Record<string, unknown> = await import(pathToFileURL(fullPath).href)
 
             Object.keys(module).forEach((exportName) => {
               const exportedItem = module[exportName]
@@ -318,8 +319,8 @@ export class ComponentRegistry {
                 liveLog('lifecycle', null, `Auto-discovered component: ${componentName} (from ${file})`)
               }
             })
-          } catch {
-            // Silent
+          } catch (error) {
+            console.error(`[live] ${file} was not registered: it failed to load.`, error)
           }
         }
       }

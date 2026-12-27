@@ -6,10 +6,10 @@ A regular [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live) r
 
 With 1000 players spread over the map, one movement reaches:
 
-| World                                            | Regular room | Spatial room |
-| ------------------------------------------------ | ------------ | ------------ |
-| 2D, 1000×1000 units, cells of 100                | 999 players  | **86**       |
-| 3D voxel, 30×30×30 chunks, view distance 1       | 999 players  | **33**       |
+| World                                      | Regular room | Spatial room |
+| ------------------------------------------ | ------------ | ------------ |
+| 2D, 1000×1000 units, cells of 100          | 999 players  | **86**       |
+| 3D voxel, 30×30×30 chunks, view distance 1 | 999 players  | **33**       |
 
 Both numbers are printed by this package's tests, which always use the same positions.
 
@@ -96,24 +96,24 @@ export class WorldRoom extends ChunkRoom<{}, {}, WorldEvents> {
 
 ### `SpatialLiveRoom`
 
-| Method                                         | What it does                                                                                                                                                                            |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `setMemberPosition(id, [x, y])` or `[x, y, z]` | Places or moves a member. Returns `true` if it changed cell                                                                                                                             |
-| `emitNearby(id, event, data, opts?)`           | Sends to who is within `opts.range` cells of the member (default `defaultRange`), without the member itself unless `includeSelf`. A member with no position yet falls back to everyone   |
-| `emitAtPosition([x, y], event, data, opts?)`   | Sends to who is near a point: an explosion, a drop                                                                                                                                      |
-| `getMemberCell(id)`                            | Cell of the member, or `undefined`                                                                                                                                                      |
-| `getVisibleMembers(id, range?)`                | Who can see this member                                                                                                                                                                 |
-| `getOccupiedCellCount()`                       | How many cells have someone, to tune `cellSize`                                                                                                                                         |
+| Method                                         | What it does                                                                                                                                                                           |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setMemberPosition(id, [x, y])` or `[x, y, z]` | Places or moves a member. Returns `true` if it changed cell                                                                                                                            |
+| `emitNearby(id, event, data, opts?)`           | Sends to who is within `opts.range` cells of the member (default `defaultRange`), without the member itself unless `includeSelf`. A member with no position yet falls back to everyone |
+| `emitAtPosition([x, y], event, data, opts?)`   | Sends to who is near a point: an explosion, a drop                                                                                                                                     |
+| `getMemberCell(id)`                            | Cell of the member, or `undefined`                                                                                                                                                     |
+| `getVisibleMembers(id, range?)`                | Who can see this member                                                                                                                                                                |
+| `getOccupiedCellCount()`                       | How many cells have someone, to tune `cellSize`                                                                                                                                        |
 
 ### `ChunkRoom` adds
 
-| Method                                          | What it does                                          |
-| ----------------------------------------------- | ----------------------------------------------------- |
-| `setMemberWorldPosition(id, x, y, z)`           | `setMemberPosition` with separate arguments           |
-| `setMemberChunk(id, [cx, cy, cz])`              | Places the member at the origin of a chunk            |
-| `getMemberChunk(id)`                            | Chunk of the member, or `undefined`                   |
-| `emitInChunkRange(id, event, data, opts?)`      | Another name for `emitNearby`                         |
-| `emitAtChunk([cx, cy, cz], event, data, opts?)` | Sends to who is near a chunk                          |
+| Method                                          | What it does                                |
+| ----------------------------------------------- | ------------------------------------------- |
+| `setMemberWorldPosition(id, x, y, z)`           | `setMemberPosition` with separate arguments |
+| `setMemberChunk(id, [cx, cy, cz])`              | Places the member at the origin of a chunk  |
+| `getMemberChunk(id)`                            | Chunk of the member, or `undefined`         |
+| `emitInChunkRange(id, event, data, opts?)`      | Another name for `emitNearby`               |
+| `emitAtChunk([cx, cy, cz], event, data, opts?)` | Sends to who is near a chunk                |
 
 `chunkToWorld(chunk, size)` and `worldToChunk(position, size)` convert between the two coordinates.
 

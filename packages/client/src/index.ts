@@ -129,6 +129,7 @@ export type {
 // ===== useLive — simplified API for vanilla JS =====
 
 import { LiveConnection } from './connection'
+import { resolveTransportEndpoints } from './transports'
 import { LiveComponentHandle } from './component'
 
 /** Shared connection singleton — created once, reused by all useLive() calls */
@@ -140,7 +141,7 @@ type ConnectionStatusCallback = (connected: boolean) => void
 const _statusListeners = new Set<ConnectionStatusCallback>()
 
 function getOrCreateConnection(url?: string): LiveConnection {
-  const resolvedUrl = url ?? `ws://${typeof location !== 'undefined' ? location.host : 'localhost:3000'}/api/live/ws`
+  const resolvedUrl = resolveTransportEndpoints(url).wsUrl
 
   // Reuse existing connection if same URL
   if (_sharedConnection && _sharedConnectionUrl === resolvedUrl) {
