@@ -21,6 +21,8 @@ export function generateId(): string {
     crypto.getRandomValues(buffer)
     offset = 0
   }
-  for (let i = 0; i < ID_LENGTH; i++) tmp[i] = CODES[buffer[offset++] & 63]
-  return String.fromCharCode(tmp[0], tmp[1], tmp[2], tmp[3], tmp[4], tmp[5], tmp[6], tmp[7])
+  // Os índices estão sempre dentro dos limites (buffer garantido acima, CODES tem 64 posições);
+  // o '?? 0' só satisfaz o noUncheckedIndexedAccess e nunca é usado de fato.
+  for (let i = 0; i < ID_LENGTH; i++) tmp[i] = CODES[(buffer[offset++] ?? 0) & 63] ?? 0
+  return String.fromCharCode(tmp[0] ?? 0, tmp[1] ?? 0, tmp[2] ?? 0, tmp[3] ?? 0, tmp[4] ?? 0, tmp[5] ?? 0, tmp[6] ?? 0, tmp[7] ?? 0)
 }

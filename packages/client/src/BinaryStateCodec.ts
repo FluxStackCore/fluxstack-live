@@ -69,8 +69,9 @@ export class BinaryStateCodec<TState extends object = Record<string, unknown>> {
     const state = toRecord(defaultState)
 
     for (const key of Object.keys(state)) {
-      if (schema && key in schema) {
-        this._fields.push({ name: key, wireType: TYPE_NAME_MAP[schema[key]] })
+      const declared = schema?.[key]
+      if (declared !== undefined) {
+        this._fields.push({ name: key, wireType: TYPE_NAME_MAP[declared] })
         continue
       }
 
@@ -94,12 +95,14 @@ export class BinaryStateCodec<TState extends object = Record<string, unknown>> {
     let offset = this._bitmaskBytes
 
     for (let i = 0; i < this._fields.length; i++) {
-      if (!(buf[i >> 3] & (1 << (i & 7)))) continue
+      const maskByte = buf[i >> 3]
+      if (maskByte === undefined || !(maskByte & (1 << (i & 7)))) continue
       const field = this._fields[i]
+      if (field === undefined) continue
 
       switch (field.wireType) {
         case TYPE_UINT8:
-          result[field.name] = buf[offset]; offset += 1; break
+          result[field.name] = view.getUint8(offset); offset += 1; break
         case TYPE_UINT16:
           result[field.name] = view.getUint16(offset, true); offset += 2; break
         case TYPE_UINT32:

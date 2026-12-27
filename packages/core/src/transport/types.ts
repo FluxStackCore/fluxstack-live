@@ -35,13 +35,13 @@ export interface LiveWSData {
   components: Map<string, AnyLiveComponent>
   subscriptions: Set<string>
   connectedAt: Date
-  userId?: string
+  userId?: string | undefined
   /** Auth context for the connection */
-  authContext?: LiveAuthContext
+  authContext?: LiveAuthContext | undefined
   /** Rooms joined by this connection (for per-connection limits) */
-  rooms?: Set<string>
+  rooms?: Set<string> | undefined
   /** Origin header from the WebSocket upgrade request (set by transport adapter) */
-  origin?: string
+  origin?: string | undefined
 }
 
 // ===== Backward Compatibility Aliases =====

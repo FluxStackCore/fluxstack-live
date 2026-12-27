@@ -54,7 +54,7 @@ export class FileUploadManager {
   private readonly allowedTypes: string[]
   private readonly blockedExtensions: Set<string>
   private readonly uploadsDir: string
-  private readonly customAssembleFile?: (upload: ActiveUpload) => Promise<string>
+  private readonly customAssembleFile?: ((upload: ActiveUpload) => Promise<string>) | undefined
 
   private cleanupTimer?: ReturnType<typeof setInterval>
   private quotaTimer?: ReturnType<typeof setInterval>
@@ -140,8 +140,8 @@ export class FileUploadManager {
       // Double extension prevention
       const parts = safeBase.split('.')
       if (parts.length > 2) {
-        for (let i = 1; i < parts.length - 1; i++) {
-          const intermediateExt = '.' + parts[i].toLowerCase()
+        for (const part of parts.slice(1, -1)) {
+          const intermediateExt = '.' + part.toLowerCase()
           if (this.blockedExtensions.has(intermediateExt)) {
             throw new Error(`Suspicious double extension detected: ${intermediateExt} in ${safeBase}`)
           }
@@ -169,7 +169,7 @@ export class FileUploadManager {
         bytesReceived: 0,
         startTime: Date.now(),
         lastChunkTime: Date.now(),
-        ownerConnectionId: connectionId,
+        ...(connectionId !== undefined ? { ownerConnectionId: connectionId } : {}),
         chunkSize,
       }
 

@@ -251,6 +251,15 @@ function needBytes(buf: Uint8Array, offset: number, need: number, type: string):
   }
 }
 
+/** Lê um byte já validado por `needBytes`; o `throw` só estreita o tipo (noUncheckedIndexedAccess). */
+function byteAt(buf: Uint8Array, offset: number, type: string): number {
+  const value = buf[offset]
+  if (value === undefined) {
+    throw new RangeError(`[msgpackDecode] Truncated input: ${type} at offset ${offset}`)
+  }
+  return value
+}
+
 /** Profundidade máxima de aninhamento aceita (frames maliciosos estouram a pilha). */
 export const MSGPACK_MAX_DEPTH = 64
 /** Chaves que nunca viram propriedade (prototype pollution). */
@@ -259,7 +268,7 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 function decodeAt(buf: Uint8Array, offset: number, depth = 0): { value: unknown; offset: number } {
   needBytes(buf, offset, 1, 'type byte')
 
-  const byte = buf[offset]
+  const byte = byteAt(buf, offset, 'type byte')
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
 
   // Positive fixint (0x00 - 0x7f)
@@ -293,7 +302,7 @@ function decodeAt(buf: Uint8Array, offset: number, depth = 0): { value: unknown;
     // bin 8
     case 0xc4: {
       needBytes(buf, offset + 1, 1, 'bin8 length')
-      const len = buf[offset + 1]
+      const len = byteAt(buf, offset + 1, 'bin8 length')
       needBytes(buf, offset + 2, len, 'bin8 data')
       return { value: buf.slice(offset + 2, offset + 2 + len), offset: offset + 2 + len }
     }
@@ -346,7 +355,7 @@ function decodeAt(buf: Uint8Array, offset: number, depth = 0): { value: unknown;
     // str 8
     case 0xd9: {
       needBytes(buf, offset + 1, 1, 'str8 length')
-      const len = buf[offset + 1]
+      const len = byteAt(buf, offset + 1, 'str8 length')
       needBytes(buf, offset + 2, len, 'str8 data')
       return { value: decoder.decode(buf.subarray(offset + 2, offset + 2 + len)), offset: offset + 2 + len }
     }
@@ -581,17 +590,23 @@ export function parseRoomFrame(buf: Uint8Array): {
   const frameType = buf[offset++]
 
   const compIdLen = buf[offset++]
+  // Inalcançável (buf.length >= 6); só estreita os tipos.
+  if (frameType === undefined || compIdLen === undefined) return null
   if (offset + compIdLen > buf.length) return null
   const componentId = decoder.decode(buf.subarray(offset, offset + compIdLen))
   offset += compIdLen
 
   const roomIdLen = buf[offset++]
+  if (roomIdLen === undefined) return null
   if (offset + roomIdLen > buf.length) return null
   const roomId = decoder.decode(buf.subarray(offset, offset + roomIdLen))
   offset += roomIdLen
 
   if (offset + 2 > buf.length) return null
-  const eventLen = (buf[offset] << 8) | buf[offset + 1]
+  const eventHi = buf[offset]
+  const eventLo = buf[offset + 1]
+  if (eventHi === undefined || eventLo === undefined) return null
+  const eventLen = (eventHi << 8) | eventLo
   offset += 2
 
   if (offset + eventLen > buf.length) return null

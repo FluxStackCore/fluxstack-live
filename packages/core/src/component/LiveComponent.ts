@@ -64,18 +64,18 @@ export interface ComponentOptions {
    *  When enabled, nested plain objects are compared field-by-field and
    *  removed keys are emitted as `null` so clients can delete them via deepMerge.
    *  Set to false to opt into shallow (reference-equality) diffing. */
-  deepDiff?: boolean
+  deepDiff?: boolean | undefined
   /** Enable deep diff for room state updates. Default: true */
-  roomDeepDiff?: boolean
+  roomDeepDiff?: boolean | undefined
   /** Max recursion depth for deep diff (component + room). Default: 3 */
-  deepDiffDepth?: number
+  deepDiffDepth?: number | undefined
   /** When true, room state can only be set from server-side code. Client ROOM_STATE_SET is rejected. Default: false */
-  serverOnlyRoomState?: boolean
+  serverOnlyRoomState?: boolean | undefined
   /** When true, the state proxy is RECURSIVE: a nested mutation like
    *  `this.state.nested.x = y` is detected and synced (default proxy is shallow,
    *  so nested mutations are silently dropped). Opt-in — costs extra proxies.
    *  Reference identity is preserved (`state.x === state.x`). Default: false. */
-  recursiveProxy?: boolean
+  recursiveProxy?: boolean | undefined
 }
 
 /** Opções do construtor de um LiveComponent (passadas pelo registry). */
@@ -171,8 +171,8 @@ export abstract class LiveComponent<
   public readonly id: string
   public state: TState // Proxy wrapper (getter delegates to _stateManager)
   protected ws: GenericWebSocket
-  public room?: string
-  public userId?: string
+  public room?: string | undefined
+  public userId?: string | undefined
   public broadcastToRoom: (message: BroadcastMessage) => void = () => {}
 
   // Server-only private state (NEVER sent to client)

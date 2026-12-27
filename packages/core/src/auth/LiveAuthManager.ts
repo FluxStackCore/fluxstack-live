@@ -51,7 +51,7 @@ function coerceAuthResult(result: unknown, denyReason: string): LiveAuthResult {
 
 export class LiveAuthManager {
   private providers = new Map<string, LiveAuthProvider>()
-  private defaultProviderName?: string
+  private defaultProviderName?: string | undefined
 
   /**
    * Register an auth provider.
@@ -302,7 +302,7 @@ export class LiveAuthManager {
   /**
    * Get info about registered providers.
    */
-  getInfo(): { providers: string[]; defaultProvider?: string } {
+  getInfo(): { providers: string[]; defaultProvider?: string | undefined } {
     return {
       providers: Array.from(this.providers.keys()),
       defaultProvider: this.defaultProviderName,

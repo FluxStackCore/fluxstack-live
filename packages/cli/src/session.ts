@@ -16,13 +16,15 @@ export function parseArgs(argv: string[]): Record<string, string | true> {
   const result: Record<string, string | true> = {}
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
-    if (arg.startsWith('--')) {
+    if (arg !== undefined && arg.startsWith('--')) {
       const key = arg.slice(2)
+      const next = argv[i + 1]
       const eqIdx = key.indexOf('=')
       if (eqIdx !== -1) {
         result[key.slice(0, eqIdx)] = key.slice(eqIdx + 1)
-      } else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
-        result[key] = argv[++i]
+      } else if (next !== undefined && !next.startsWith('--')) {
+        result[key] = next
+        i++
       } else {
         result[key] = true
       }
@@ -35,7 +37,7 @@ export interface InspectorConfig {
   wsUrl: string
   statsUrl: string
   componentsUrl: string
-  filter?: string
+  filter?: string | undefined
   raw: boolean
   quiet: boolean
   interactive: boolean

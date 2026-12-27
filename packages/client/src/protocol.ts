@@ -59,27 +59,27 @@ export function isSignedState(value: unknown): value is SignedState {
 
 /** Campos de envelope comuns (o `requestId` é posto por `sendMessageAndWait`). */
 export interface OutgoingEnvelope {
-  componentId?: string
-  requestId?: string
-  expectResponse?: boolean
-  timestamp?: number
+  componentId?: string | undefined
+  requestId?: string | undefined
+  expectResponse?: boolean | undefined
+  timestamp?: number | undefined
 }
 
 export interface MountPayload {
   component: string
-  props?: Record<string, unknown>
-  room?: string
+  props?: Record<string, unknown> | undefined
+  room?: string | undefined
   /** Ignorado pelo servidor (o userId vem só da autenticação). */
-  userId?: string
-  debugLabel?: string
+  userId?: string | undefined
+  debugLabel?: string | undefined
 }
 
 export interface RehydratePayload {
   component: string
   signedState: SignedState
-  room?: string
+  room?: string | undefined
   /** Ignorado pelo servidor (o userId vem só da autenticação). */
-  userId?: string
+  userId?: string | undefined
 }
 
 type WithComponent = { componentId: string }
@@ -190,8 +190,8 @@ export const clientMessages = {
 
 export interface MountResult {
   componentId: string
-  initialState?: Record<string, unknown>
-  signedState?: SignedState
+  initialState?: Record<string, unknown> | undefined
+  signedState?: SignedState | undefined
 }
 
 /** `result` de `COMPONENT_MOUNT` bem-sucedido; `null` se a forma não bate. */
@@ -213,7 +213,7 @@ export function readRehydrateResult(response: WebSocketResponse | undefined): { 
 }
 
 /** `payload` de `STATE_UPDATE`: `{ state, signedState? }`. */
-export function readStateUpdate(message: WebSocketResponse): { state: Record<string, unknown>; signedState?: SignedState } | null {
+export function readStateUpdate(message: WebSocketResponse): { state: Record<string, unknown>; signedState?: SignedState | undefined } | null {
   const payload = message.payload
   if (!isRecord(payload) || !isRecord(payload.state)) return null
   return { state: payload.state, signedState: isSignedState(payload.signedState) ? payload.signedState : undefined }
@@ -243,7 +243,7 @@ export function readStateSignature(message: WebSocketResponse): SignedState | nu
 export function readStateRehydrated(message: WebSocketResponse): {
   state: Record<string, unknown>
   newComponentId: string
-  signedState?: SignedState
+  signedState?: SignedState | undefined
 } | null {
   const payload = message.payload
   if (!isRecord(payload) || !isRecord(payload.state) || typeof payload.newComponentId !== 'string') return null
@@ -283,7 +283,7 @@ export function readAuthPayload(message: WebSocketResponse): { authenticated: bo
  * Resposta de `ROOM_JOIN`. O servidor responde `ROOM_JOINED` com
  * `payload: { roomId, state }`; formas antigas (`{ success, state }`) seguem aceitas.
  */
-export function readRoomJoinResponse(response: WebSocketResponse | undefined): { joined: boolean; state?: Record<string, unknown> } {
+export function readRoomJoinResponse(response: WebSocketResponse | undefined): { joined: boolean; state?: Record<string, unknown> | undefined } {
   if (!response) return { joined: false }
   const joined = response.type === 'ROOM_JOINED' || response.success === true
   if (!joined) return { joined: false }

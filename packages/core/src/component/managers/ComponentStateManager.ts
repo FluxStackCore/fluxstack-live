@@ -26,10 +26,10 @@ export interface StateManagerOptions<TState> {
   emitFn: (type: string, payload: unknown) => void
   onStateChangeFn: (changes: Partial<TState>) => void
   /** Chamado depois de cada delta enviado (JSON ou binário). Usado pela renovação do signedState. */
-  onDeltaFn?: () => void
-  deepDiff?: boolean
-  deepDiffDepth?: number
-  recursiveProxy?: boolean
+  onDeltaFn?: (() => void) | undefined
+  deepDiff?: boolean | undefined
+  deepDiffDepth?: number | undefined
+  recursiveProxy?: boolean | undefined
 }
 
 export class ComponentStateManager<TState = ComponentState> {
@@ -47,7 +47,7 @@ export class ComponentStateManager<TState = ComponentState> {
   private ws: GenericWebSocket
   private emitFn: (type: string, payload: unknown) => void
   private onStateChangeFn: (changes: Partial<TState>) => void
-  private onDeltaFn?: () => void
+  private onDeltaFn?: (() => void) | undefined
 
   constructor(opts: StateManagerOptions<TState>) {
     this.componentId = opts.componentId

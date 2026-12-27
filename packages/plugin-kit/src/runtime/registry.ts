@@ -41,23 +41,23 @@ type FluxStackPlugin = ErasedPlugin
  */
 export interface PluginRegistrySettings {
   /** Plugins enabled via configuration (names only) */
-  enabled?: string[]
+  enabled?: string[] | undefined
   /** Plugins disabled via configuration (names only) */
-  disabled?: string[]
+  disabled?: string[] | undefined
   /** Per-plugin config objects, keyed by plugin name */
-  config?: Record<string, unknown>
+  config?: Record<string, unknown> | undefined
   /** Whitelist of allowed plugin names (enforced for npm plugins only) */
-  allowedPlugins?: string[]
+  allowedPlugins?: string[] | undefined
   /** Whether to scan `plugins/` directory at startup */
-  discoverProjectPlugins?: boolean
+  discoverProjectPlugins?: boolean | undefined
   /** Whether to scan `node_modules/` for `fluxstack-plugin-*` packages */
-  discoverNpmPlugins?: boolean
+  discoverNpmPlugins?: boolean | undefined
   /**
    * Enforce the npm plugin whitelist at registration time (including `.use()`).
    * Default: true (secure by default). Set to false to trust all `.use()`-d
    * plugins (e.g. internal monorepo where every plugin is first-party).
    */
-  enforceNpmWhitelist?: boolean
+  enforceNpmWhitelist?: boolean | undefined
 }
 
 export interface PluginRegistryConfig {
@@ -88,7 +88,10 @@ const PRIORITY_MAP: Record<string, number> = {
 
 function normalizePriority(priority?: number | PluginPriority): number {
   if (typeof priority === 'number') return priority
-  if (typeof priority === 'string' && priority in PRIORITY_MAP) return PRIORITY_MAP[priority]
+  if (typeof priority === 'string' && priority in PRIORITY_MAP) {
+    const mapped = PRIORITY_MAP[priority]
+    if (mapped !== undefined) return mapped
+  }
   return 500 // default to normal
 }
 

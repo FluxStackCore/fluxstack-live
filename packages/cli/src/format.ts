@@ -5,7 +5,7 @@ import { C, color, colorForType } from './colors.js'
 export interface FormatOptions {
   raw?: boolean
   quiet?: boolean
-  filter?: string
+  filter?: string | undefined
 }
 
 /**

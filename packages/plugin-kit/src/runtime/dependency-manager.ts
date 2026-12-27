@@ -340,7 +340,9 @@ export class PluginDependencyManager {
         return this.compareVersions(b.version, a.version)
       })
 
-      const resolution = sortedVersions[0].version
+      const first = sortedVersions[0]
+      if (!first) continue
+      const resolution = first.version
       conflict.resolution = resolution
 
       this.logger?.debug(

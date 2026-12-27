@@ -59,13 +59,13 @@ export interface ActionSecurityContext {
    * do componente é o de quem montou primeiro — a identidade REAL do chamador
    * chega aqui e é repassada como 2º argumento da action.
    */
-  caller?: ActionCaller
+  caller?: ActionCaller | undefined
 }
 
 /** Identidade do chamador de uma action (repassada como 2º argumento). */
 export interface ActionCaller {
   /** connectionId da conexão que disparou a action (ausente em chamadas internas) */
-  connectionId?: string
+  connectionId?: string | undefined
   /** contexto de auth da conexão chamadora */
   auth: import('../../auth/types').LiveAuthContext
 }

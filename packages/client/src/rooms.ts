@@ -87,6 +87,7 @@ function _decodeAt(buf: Uint8Array, offset: number, depth: number): { value: unk
   }
   if (offset >= buf.length) return { value: null, offset }
   const byte = buf[offset]
+  if (byte === undefined) return { value: null, offset }
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
 
   if (byte < 0x80) return { value: byte, offset: offset + 1 }
@@ -102,17 +103,17 @@ function _decodeAt(buf: Uint8Array, offset: number, depth: number): { value: unk
     case 0xc0: return { value: null, offset: offset + 1 }
     case 0xc2: return { value: false, offset: offset + 1 }
     case 0xc3: return { value: true, offset: offset + 1 }
-    case 0xc4: { const l = buf[offset + 1]; return { value: buf.slice(offset + 2, offset + 2 + l), offset: offset + 2 + l } }
+    case 0xc4: { const l = view.getUint8(offset + 1); return { value: buf.slice(offset + 2, offset + 2 + l), offset: offset + 2 + l } }
     case 0xc5: { const l = view.getUint16(offset + 1, false); return { value: buf.slice(offset + 3, offset + 3 + l), offset: offset + 3 + l } }
     case 0xc6: { const l = view.getUint32(offset + 1, false); return { value: buf.slice(offset + 5, offset + 5 + l), offset: offset + 5 + l } }
     case 0xcb: return { value: view.getFloat64(offset + 1, false), offset: offset + 9 }
-    case 0xcc: return { value: buf[offset + 1], offset: offset + 2 }
+    case 0xcc: return { value: view.getUint8(offset + 1), offset: offset + 2 }
     case 0xcd: return { value: view.getUint16(offset + 1, false), offset: offset + 3 }
     case 0xce: return { value: view.getUint32(offset + 1, false), offset: offset + 5 }
     case 0xd0: return { value: view.getInt8(offset + 1), offset: offset + 2 }
     case 0xd1: return { value: view.getInt16(offset + 1, false), offset: offset + 3 }
     case 0xd2: return { value: view.getInt32(offset + 1, false), offset: offset + 5 }
-    case 0xd9: { const l = buf[offset + 1]; return { value: _decoder.decode(buf.subarray(offset + 2, offset + 2 + l)), offset: offset + 2 + l } }
+    case 0xd9: { const l = view.getUint8(offset + 1); return { value: _decoder.decode(buf.subarray(offset + 2, offset + 2 + l)), offset: offset + 2 + l } }
     case 0xda: { const l = view.getUint16(offset + 1, false); return { value: _decoder.decode(buf.subarray(offset + 3, offset + 3 + l)), offset: offset + 3 + l } }
     case 0xdb: { const l = view.getUint32(offset + 1, false); return { value: _decoder.decode(buf.subarray(offset + 5, offset + 5 + l)), offset: offset + 5 + l } }
     case 0xdc: return _decodeArr(buf, offset + 3, view.getUint16(offset + 1, false), depth)
@@ -147,13 +148,18 @@ function parseRoomFrame(buf: Uint8Array): {
   let offset = 0
   const frameType = buf[offset++]
   const compIdLen = buf[offset++]
+  if (frameType === undefined || compIdLen === undefined) return null
   if (offset + compIdLen > buf.length) return null
   const componentId = _decoder.decode(buf.subarray(offset, offset + compIdLen)); offset += compIdLen
   const roomIdLen = buf[offset++]
+  if (roomIdLen === undefined) return null
   if (offset + roomIdLen > buf.length) return null
   const roomId = _decoder.decode(buf.subarray(offset, offset + roomIdLen)); offset += roomIdLen
   if (offset + 2 > buf.length) return null
-  const eventLen = (buf[offset] << 8) | buf[offset + 1]; offset += 2
+  const eventHi = buf[offset]
+  const eventLo = buf[offset + 1]
+  if (eventHi === undefined || eventLo === undefined) return null
+  const eventLen = (eventHi << 8) | eventLo; offset += 2
   if (offset + eventLen > buf.length) return null
   const event = _decoder.decode(buf.subarray(offset, offset + eventLen)); offset += eventLen
   return { frameType, componentId, roomId, event, payload: buf.subarray(offset) }
@@ -268,13 +274,13 @@ export type RoomProxy<TState = Record<string, unknown>, TEvents extends object =
 
 export interface RoomManagerOptions {
   componentId: string | null
-  defaultRoom?: string
+  defaultRoom?: string | undefined
   /** Fire-and-forget (pode devolver Promise; a rejeição é descartada aqui). */
   sendMessage: (msg: LiveOutgoingMessage) => void | Promise<void>
   sendMessageAndWait: (msg: LiveOutgoingMessage, timeout?: number) => Promise<WebSocketResponse>
   onMessage: (handler: (msg: RoomServerMessage) => void) => Unsubscribe
   /** Optional: register for binary room frames (0x02 ROOM_EVENT, 0x03 ROOM_STATE) */
-  onBinaryMessage?: (handler: (frame: Uint8Array) => void) => Unsubscribe
+  onBinaryMessage?: ((handler: (frame: Uint8Array) => void) => Unsubscribe) | undefined
 }
 
 /** Client-side room manager. Framework-agnostic. */

@@ -34,16 +34,16 @@ export type LiveMessageType =
 export interface LiveMessage {
   type: LiveMessageType
   componentId: string
-  action?: string
-  property?: string
+  action?: string | undefined
+  property?: string | undefined
   payload?: unknown
-  timestamp?: number
-  userId?: string
-  room?: string
+  timestamp?: number | undefined
+  userId?: string | undefined
+  room?: string | undefined
   // Request-Response system
-  requestId?: string
-  responseId?: string
-  expectResponse?: boolean
+  requestId?: string | undefined
+  responseId?: string | undefined
+  expectResponse?: boolean | undefined
 }
 
 /**
@@ -56,29 +56,29 @@ export interface LiveMessage {
 export interface ClientMessagePayloads {
   COMPONENT_MOUNT: {
     component: string
-    props?: Record<string, unknown>
-    room?: string
+    props?: Record<string, unknown> | undefined
+    room?: string | undefined
     /** Ignorado pelo servidor (userId vem só da autenticação). */
-    userId?: string
-    debugLabel?: string
+    userId?: string | undefined
+    debugLabel?: string | undefined
   }
   COMPONENT_UNMOUNT: unknown
   COMPONENT_REHYDRATE: {
     component: string
     signedState: SignedState
-    room?: string
+    room?: string | undefined
     /** Ignorado pelo servidor (userId vem só da autenticação). */
-    userId?: string
+    userId?: string | undefined
   }
   /** Payload da action: formato definido por cada componente (valide com `actionSchemas`). */
   CALL_ACTION: unknown
   PROPERTY_UPDATE: { value: unknown }
   AUTH: LiveAuthCredentials | undefined
-  ROOM_JOIN: { roomId?: string; initialState?: unknown } | undefined
-  ROOM_LEAVE: { roomId?: string } | undefined
-  ROOM_EMIT: { roomId?: string; event: string; data?: unknown }
-  ROOM_STATE_SET: { roomId?: string; state: Record<string, unknown> }
-  ROOM_STATE_GET: { roomId?: string } | undefined
+  ROOM_JOIN: { roomId?: string | undefined; initialState?: unknown | undefined } | undefined
+  ROOM_LEAVE: { roomId?: string | undefined } | undefined
+  ROOM_EMIT: { roomId?: string | undefined; event: string; data?: unknown | undefined }
+  ROOM_STATE_SET: { roomId?: string | undefined; state: Record<string, unknown> }
+  ROOM_STATE_GET: { roomId?: string | undefined } | undefined
   /** Uploads usam campos no topo da mensagem (ver `ClientFileUpload*`). */
   FILE_UPLOAD_START: unknown
   FILE_UPLOAD_CHUNK: unknown
@@ -90,14 +90,14 @@ export type ClientMessageType = keyof ClientMessagePayloads
 
 /** Campos de envelope comuns a toda mensagem do cliente. */
 export interface ClientMessageEnvelope {
-  componentId?: string
-  requestId?: string
-  responseId?: string
-  expectResponse?: boolean
-  timestamp?: number
+  componentId?: string | undefined
+  requestId?: string | undefined
+  responseId?: string | undefined
+  expectResponse?: boolean | undefined
+  timestamp?: number | undefined
   /** Enviado por clientes antigos; o servidor NUNCA confia nele. */
-  userId?: string
-  room?: string
+  userId?: string | undefined
+  room?: string | undefined
 }
 
 /** Campo vindo da rede ainda não validado (quem consome valida). */
@@ -145,31 +145,31 @@ export interface WebSocketResponse {
   'AUTH_RESPONSE' |
   // Room system responses
   'ROOM_EVENT' | 'ROOM_STATE' | 'ROOM_SYSTEM' | 'ROOM_JOINED' | 'ROOM_LEFT'
-  originalType?: string
-  componentId?: string
-  success?: boolean
+  originalType?: string | undefined
+  componentId?: string | undefined
+  success?: boolean | undefined
   /** Resultado de mount/action/rehydrate — `unknown`: o cliente estreita conforme o `type`. */
   result?: unknown
   // Request-Response system
-  requestId?: string
-  responseId?: string
-  error?: string
-  timestamp?: number
-  connectionId?: string
+  requestId?: string | undefined
+  responseId?: string | undefined
+  error?: string | undefined
+  timestamp?: number | undefined
+  connectionId?: string | undefined
   payload?: unknown
   // File upload specific fields
-  uploadId?: string
-  chunkIndex?: number
-  totalChunks?: number
-  bytesUploaded?: number
-  totalBytes?: number
-  progress?: number
-  filename?: string
-  fileUrl?: string
+  uploadId?: string | undefined
+  chunkIndex?: number | undefined
+  totalChunks?: number | undefined
+  bytesUploaded?: number | undefined
+  totalBytes?: number | undefined
+  progress?: number | undefined
+  filename?: string | undefined
+  fileUrl?: string | undefined
   // Re-hydration specific fields
   signedState?: unknown
-  oldComponentId?: string
-  newComponentId?: string
+  oldComponentId?: string | undefined
+  newComponentId?: string | undefined
 }
 
 // ===== Room Messages =====
@@ -178,9 +178,9 @@ export interface RoomMessage {
   type: 'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_STATE_SET' | 'ROOM_STATE_GET'
   componentId: string
   roomId: string
-  event?: string
+  event?: string | undefined
   data?: unknown
-  requestId?: string
+  requestId?: string | undefined
   timestamp: number
 }
 
@@ -193,8 +193,8 @@ export interface ComponentState {
 export interface BroadcastMessage {
   type: string
   payload: unknown
-  room?: string
-  excludeUser?: string
+  room?: string | undefined
+  excludeUser?: string | undefined
 }
 
 // ===== Client-Side Component Instance =====
@@ -207,22 +207,22 @@ export interface LiveComponentInstance<TState = ComponentState, TActions = Recor
   loading: boolean
   errors: Record<string, string>
   connected: boolean
-  room?: string
+  room?: string | undefined
 }
 
 // ===== Client WebSocket Types =====
 
 export interface WebSocketMessage {
   type: string
-  componentId?: string
-  action?: string
+  componentId?: string | undefined
+  action?: string | undefined
   payload?: unknown
-  timestamp?: number
-  userId?: string
-  room?: string
-  requestId?: string
-  responseId?: string
-  expectResponse?: boolean
+  timestamp?: number | undefined
+  userId?: string | undefined
+  room?: string | undefined
+  requestId?: string | undefined
+  responseId?: string | undefined
+  expectResponse?: boolean | undefined
 }
 
 // ===== Hybrid State Types =====
@@ -250,11 +250,11 @@ export interface StateConflict {
 }
 
 export interface HybridComponentOptions {
-  fallbackToLocal?: boolean
-  room?: string
-  userId?: string
-  autoMount?: boolean
-  debug?: boolean
+  fallbackToLocal?: boolean | undefined
+  room?: string | undefined
+  userId?: string | undefined
+  autoMount?: boolean | undefined
+  debug?: boolean | undefined
 
   // Component lifecycle callbacks
   onConnect?: () => void
@@ -283,7 +283,7 @@ export interface HybridComponentOptions {
  */
 export interface RoomEmitOptions {
   /** When true, the calling component also receives the event. Default: false. */
-  includeSelf?: boolean
+  includeSelf?: boolean | undefined
 }
 
 export interface ServerRoomHandle<TState = Record<string, unknown>, TEvents extends object = Record<string, unknown>> {
@@ -318,7 +318,7 @@ export interface FileChunkData {
   totalChunks: number
   chunkSize: number
   data: string
-  hash?: string
+  hash?: string | undefined
 }
 
 export interface FileUploadStartMessage {
@@ -328,8 +328,8 @@ export interface FileUploadStartMessage {
   filename: string
   fileType: string
   fileSize: number
-  chunkSize?: number
-  requestId?: string
+  chunkSize?: number | undefined
+  requestId?: string | undefined
 }
 
 export interface FileUploadChunkMessage {
@@ -339,8 +339,8 @@ export interface FileUploadChunkMessage {
   chunkIndex: number
   totalChunks: number
   data: string | Buffer
-  hash?: string
-  requestId?: string
+  hash?: string | undefined
+  requestId?: string | undefined
 }
 
 export interface BinaryChunkHeader {
@@ -349,14 +349,14 @@ export interface BinaryChunkHeader {
   uploadId: string
   chunkIndex: number
   totalChunks: number
-  requestId?: string
+  requestId?: string | undefined
 }
 
 export interface FileUploadCompleteMessage {
   type: 'FILE_UPLOAD_COMPLETE'
   componentId: string
   uploadId: string
-  requestId?: string
+  requestId?: string | undefined
 }
 
 export interface FileUploadProgressResponse {
@@ -368,7 +368,7 @@ export interface FileUploadProgressResponse {
   bytesUploaded: number
   totalBytes: number
   progress: number
-  requestId?: string
+  requestId?: string | undefined
   timestamp: number
 }
 
@@ -377,10 +377,10 @@ export interface FileUploadCompleteResponse {
   componentId: string
   uploadId: string
   success: boolean
-  filename?: string
-  fileUrl?: string
-  error?: string
-  requestId?: string
+  filename?: string | undefined
+  fileUrl?: string | undefined
+  error?: string | undefined
+  requestId?: string | undefined
   timestamp: number
 }
 
@@ -395,11 +395,11 @@ export interface ActiveUpload {
   bytesReceived: number
   startTime: number
   lastChunkTime: number
-  tempFilePath?: string
+  tempFilePath?: string | undefined
   /** connectionId que iniciou o upload — só ela pode enviar chunks / completar */
-  ownerConnectionId?: string
+  ownerConnectionId?: string | undefined
   /** tamanho de chunk acordado no start (validado pelo server) */
-  chunkSize?: number
+  chunkSize?: number | undefined
 }
 
 // ===== Component Definition =====

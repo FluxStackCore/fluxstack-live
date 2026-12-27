@@ -53,6 +53,9 @@ jobs:
       - name: Catraca de tipagem (nenhum any novo)
         run: bun run check:any
 
+      - name: Tipagem rígida (índices, opcionais exatos, override)
+        run: bun run check:strict
+
       - name: Testes (vitest — todos os pacotes + integração)
         run: bunx vitest run
 

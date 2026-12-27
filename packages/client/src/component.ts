@@ -74,17 +74,20 @@ function deepMergeImpl(
   return result
 }
 
+/** Como `Required`, mas também remove o `| undefined` explícito (valores já com default aplicado). */
+type Resolved<T> = { [K in keyof T]-?: Exclude<T[K], undefined> }
+
 export interface LiveComponentOptions<TState extends object = Record<string, unknown>> {
   /** Initial state to merge with server defaults */
-  initialState?: Partial<TState>
+  initialState?: Partial<TState> | undefined
   /** Room to join on mount */
-  room?: string
+  room?: string | undefined
   /** User ID for component isolation */
-  userId?: string
+  userId?: string | undefined
   /** Auto-mount when connection is ready. Default: true */
-  autoMount?: boolean
+  autoMount?: boolean | undefined
   /** Enable debug logging. Default: false */
-  debug?: boolean
+  debug?: boolean | undefined
 }
 
 type StateChangeCallback<TState> = (state: TState, delta: Partial<TState> | null) => void
@@ -98,10 +101,10 @@ type ErrorCallback = (error: string) => void
 export class LiveComponentHandle<TState extends object = Record<string, unknown>> {
   private connection: LiveConnection
   private componentName: string
-  private options: Required<Omit<LiveComponentOptions<TState>, 'initialState' | 'room' | 'userId'>> & {
+  private options: Resolved<Omit<LiveComponentOptions<TState>, 'initialState' | 'room' | 'userId'>> & {
     initialState: Partial<TState>
-    room?: string
-    userId?: string
+    room?: string | undefined
+    userId?: string | undefined
   }
 
   private _componentId: string | null = null

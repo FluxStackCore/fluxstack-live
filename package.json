@@ -28,6 +28,7 @@
     "publish:dry": "bash scripts/publish.sh",
     "publish:npm": "bash scripts/publish.sh --publish",
     "check:any": "bun scripts/check-any.ts",
+    "check:strict": "bun scripts/check-strict.ts",
     "build:elysia": "cd packages/elysia && bunx tsup",
     "build:express": "cd packages/express && bunx tsup",
     "build:fastify": "cd packages/fastify && bunx tsup",

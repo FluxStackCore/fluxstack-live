@@ -95,13 +95,13 @@ interface RoomMember {
    * room cleanup can read any provider-defined field (user/bot/device id,
    * roles, etc.) even on abrupt disconnect.
    */
-  session?: LiveAuthSession
+  session?: LiveAuthSession | undefined
   /**
    * Resolved id used for onLeave's deprecated `userId` field. Preferred
    * source is `session.id`; falls back to an explicit `joinContext.userId`
    * when callers haven't migrated to passing session yet.
    */
-  userId?: string
+  userId?: string | undefined
   /**
    * Per-member, server-only metadata. Populated by `LiveRoom.onJoin` and
    * passed back to `onLeave` so domain code can clean up `room.state`

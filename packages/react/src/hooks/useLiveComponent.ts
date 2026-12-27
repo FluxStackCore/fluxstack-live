@@ -731,6 +731,7 @@ export function useLiveComponent<
       }, 50)
       return () => clearTimeout(timer)
     }
+    return undefined
   }, [wsAuthenticated, authDenied, log])
 
   // ===== Connection Changes =====

@@ -44,7 +44,7 @@ export abstract class ChunkRoom<
    * + 26 neighbours), which is roughly Minecraft's "view-distance: 2"
    * setting in terms of chunks reached.
    */
-  static spatial: SpatialRoomConfig = {
+  static override spatial: SpatialRoomConfig = {
     dimensions: 3,
     cellSize: 16,
     defaultRange: 1,

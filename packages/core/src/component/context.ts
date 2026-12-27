@@ -14,15 +14,15 @@ import type { LiveAuthSession } from '../auth/types'
 
 /** Opções de sala definidas por quem entra primeiro (salas legadas). */
 export interface RoomJoinOptions {
-  deepDiff?: boolean
-  deepDiffDepth?: number
-  serverOnlyState?: boolean
+  deepDiff?: boolean | undefined
+  deepDiffDepth?: number | undefined
+  serverOnlyState?: boolean | undefined
 }
 
 /** Contexto repassado ao `onJoin` de uma LiveRoom. */
 export interface RoomJoinExtra {
-  userId?: string
-  session?: LiveAuthSession
+  userId?: string | undefined
+  session?: LiveAuthSession | undefined
   /** Payload de `$room(Classe, id).join(payload)` — a sala valida. */
   payload?: unknown
 }
@@ -60,7 +60,7 @@ export interface LiveComponentContext {
   roomEvents: RoomEventBus
   roomManager: LiveRoomManagerInterface
   /** Custom ID generator. When set, used instead of default crypto.randomUUID(). */
-  generateId?: () => string
+  generateId?: (() => string) | undefined
 }
 
 let _ctx: LiveComponentContext | null = null

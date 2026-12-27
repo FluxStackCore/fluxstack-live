@@ -113,8 +113,9 @@ export class BinaryStateCodec<TState = Record<string, unknown>> {
 
     for (const key of keys) {
       // Explicit schema takes priority
-      if (schema && key in schema) {
-        const wireType = TYPE_NAME_MAP[schema[key]]
+      const explicitType = schema && key in schema ? schema[key] : undefined
+      if (explicitType !== undefined) {
+        const wireType = TYPE_NAME_MAP[explicitType]
         this._fieldIndex.set(key, this._fields.length)
         this._fields.push({ name: key, wireType, fixedSize: WIRE_SIZES[wireType] })
         continue
@@ -183,7 +184,7 @@ export class BinaryStateCodec<TState = Record<string, unknown>> {
     for (const key of Object.keys(d)) {
       const idx = this._fieldIndex.get(key)
       if (idx !== undefined) {
-        bitmask[idx >> 3] |= (1 << (idx & 7))
+        bitmask[idx >> 3] = (bitmask[idx >> 3] ?? 0) | (1 << (idx & 7))
         hasBinary = true
       } else if (this._unsupported.includes(key)) {
         if (!jsonFallback) jsonFallback = {}
@@ -197,11 +198,11 @@ export class BinaryStateCodec<TState = Record<string, unknown>> {
     // we don't double-encode them in the write loop below.
     let neededSize = this._bitmaskBytes
     for (let i = 0; i < this._fields.length; i++) {
-      if (!(bitmask[i >> 3] & (1 << (i & 7)))) {
+      const field = this._fields[i]
+      if (field === undefined || !((bitmask[i >> 3] ?? 0) & (1 << (i & 7)))) {
         strBytes[i] = null
         continue
       }
-      const field = this._fields[i]
       if (field.wireType === TYPE_STRING) {
         const enc = _enc.encode(d[field.name] as string)
         strBytes[i] = enc
@@ -223,8 +224,8 @@ export class BinaryStateCodec<TState = Record<string, unknown>> {
 
     // Write field values
     for (let i = 0; i < this._fields.length; i++) {
-      if (!(bitmask[i >> 3] & (1 << (i & 7)))) continue
       const field = this._fields[i]
+      if (field === undefined || !((bitmask[i >> 3] ?? 0) & (1 << (i & 7)))) continue
       const val = d[field.name]
       // Campos numéricos: o DataView converte com ToNumber (hot path — sem checagem extra).
       const num = val as number
@@ -290,8 +291,8 @@ export class BinaryStateCodec<TState = Record<string, unknown>> {
     let offset = this._bitmaskBytes
 
     for (let i = 0; i < this._fields.length; i++) {
-      if (!(buf[i >> 3] & (1 << (i & 7)))) continue
       const field = this._fields[i]
+      if (field === undefined || !((buf[i >> 3] ?? 0) & (1 << (i & 7)))) continue
 
       switch (field.wireType) {
         case TYPE_UINT8:

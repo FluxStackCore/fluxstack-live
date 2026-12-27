@@ -37,9 +37,9 @@ export interface LiveAuthSession {
   /** Unique identifier for the authenticated entity */
   id: string
   /** Roles (e.g., 'admin', 'moderator', 'service') */
-  roles?: string[]
+  roles?: string[] | undefined
   /** Granular permissions (e.g., 'chat.write', 'chat.admin') */
-  permissions?: string[]
+  permissions?: string[] | undefined
   /** Additional fields — dev defines freely */
   [key: string]: unknown
 }
@@ -57,13 +57,13 @@ export interface LiveAuthContext {
   /** Whether the connection is authenticated */
   readonly authenticated: boolean
   /** Session data (undefined if not authenticated). Shape defined by your provider. */
-  readonly session?: LiveAuthSession
+  readonly session?: LiveAuthSession | undefined
   /** @deprecated Use `session` instead */
-  readonly user?: LiveAuthSession
+  readonly user?: LiveAuthSession | undefined
   /** Original token used for authentication */
-  readonly token?: string
+  readonly token?: string | undefined
   /** Timestamp of when authentication occurred */
-  readonly authenticatedAt?: number
+  readonly authenticatedAt?: number | undefined
 
   /** Check if session has a specific role */
   hasRole(role: string): boolean
@@ -159,9 +159,9 @@ export interface LiveComponentAuth {
   /** Whether authentication is required to mount the component. Default: false */
   required?: boolean
   /** Required roles (OR logic - any role suffices) */
-  roles?: string[]
+  roles?: string[] | undefined
   /** Required permissions (AND logic - all must be present) */
-  permissions?: string[]
+  permissions?: string[] | undefined
   /**
    * Custom authorization function. Runs AFTER declarative checks (required, roles, permissions).
    * Return true to allow, false to deny, or a LiveAuthResult for a custom reason.
@@ -180,9 +180,9 @@ export interface LiveComponentAuth {
  */
 export interface LiveActionAuth {
   /** Required roles for this action (OR logic) */
-  roles?: string[]
+  roles?: string[] | undefined
   /** Required permissions for this action (AND logic) */
-  permissions?: string[]
+  permissions?: string[] | undefined
   /**
    * Custom authorization function. Runs AFTER declarative checks (roles, permissions).
    * Receives the auth context and the action payload.

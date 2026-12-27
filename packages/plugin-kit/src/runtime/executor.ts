@@ -92,8 +92,9 @@ export class PluginExecutor {
 
         const groupResults = await Promise.allSettled(groupPromises)
 
-        for (let i = 0; i < groupResults.length; i++) {
+        for (const [i, step] of group.entries()) {
           const result = groupResults[i]
+          if (!result) continue
           if (result.status === 'fulfilled') {
             results.push(result.value)
           } else {
@@ -101,7 +102,7 @@ export class PluginExecutor {
               success: false,
               error: result.reason,
               duration: 0,
-              plugin: group[i].plugin.name,
+              plugin: step.plugin.name,
               hook: plan.hook,
             })
           }

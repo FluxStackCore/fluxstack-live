@@ -86,32 +86,35 @@ export interface LiveAuthOptions {
   [key: string]: unknown
 }
 
+/** Como `Required`, mas também remove o `| undefined` explícito (valores já com default aplicado). */
+type Resolved<T> = { [K in keyof T]-?: Exclude<T[K], undefined> }
+
 export interface LiveConnectionOptions {
   /** WebSocket URL. Auto-detected from window.location if omitted. */
-  url?: string
+  url?: string | undefined
   /**
    * Transporte: 'websocket' (padrão), 'sse' (Server-Sent Events + POST HTTP),
    * 'http' (long-polling + POST), 'auto' (= ['websocket', 'sse', 'http']),
    * uma lista em ordem de preferência (ex.: ['sse', 'http']) — desce para o
    * próximo se o atual nunca abrir — ou uma fábrica custom.
    */
-  transport?: ClientTransportOption
+  transport?: ClientTransportOption | undefined
   /** URL base do SSE. Default: derivada de `url` (`/api/live/ws` → `/api/live/sse`). */
-  sseUrl?: string
+  sseUrl?: string | undefined
   /** URL base do HTTP long-polling. Default: derivada de `url` (`/api/live/ws` → `/api/live/http`). */
-  httpUrl?: string
+  httpUrl?: string | undefined
   /** Auth credentials to send on connection */
-  auth?: LiveAuthOptions
+  auth?: LiveAuthOptions | undefined
   /** Auto-connect on creation. Default: true */
-  autoConnect?: boolean
+  autoConnect?: boolean | undefined
   /** Reconnect interval in ms. Default: 1000 */
-  reconnectInterval?: number
+  reconnectInterval?: number | undefined
   /** Max reconnect attempts. Default: 5 */
-  maxReconnectAttempts?: number
+  maxReconnectAttempts?: number | undefined
   /** Heartbeat interval in ms. Default: 30000 */
-  heartbeatInterval?: number
+  heartbeatInterval?: number | undefined
   /** Enable debug logging. Default: false */
-  debug?: boolean
+  debug?: boolean | undefined
 }
 
 /** Auth state exposed to the client */
@@ -165,12 +168,12 @@ export class LiveConnection {
   private autoWsFailures = 0
   /** ordem de fallback do modo 'auto': do melhor para o que passa em qualquer rede */
   private static readonly AUTO_FALLBACK_AFTER = 2
-  private options: Required<Omit<LiveConnectionOptions, 'url' | 'auth' | 'transport' | 'sseUrl' | 'httpUrl'>> & {
-    url?: string
-    auth?: LiveAuthOptions
+  private options: Resolved<Omit<LiveConnectionOptions, 'url' | 'auth' | 'transport' | 'sseUrl' | 'httpUrl'>> & {
+    url?: string | undefined
+    auth?: LiveAuthOptions | undefined
     transport: ClientTransportOption
-    sseUrl?: string
-    httpUrl?: string
+    sseUrl?: string | undefined
+    httpUrl?: string | undefined
   }
   private reconnectAttempts = 0
   private reconnectTimeout: ReturnType<typeof setTimeout> | null = null
@@ -188,7 +191,7 @@ export class LiveConnection {
     reject: (error: Error) => void
     timeout: ReturnType<typeof setTimeout>
     /** chave de upload (ver uploadAliases) — removida junto com o request */
-    uploadAlias?: string
+    uploadAlias?: string | undefined
   }>()
   /**
    * `uploadId:chunkIndex` / `uploadId:complete` → requestId.
@@ -713,7 +716,7 @@ export class LiveConnection {
     if (frameType === 0x01) {
       // BINARY_STATE_DELTA: [0x01][idLen:u8][compId:utf8][payload]
       const idLen = buffer[1]
-      if (buffer.length < 2 + idLen) return
+      if (idLen === undefined || buffer.length < 2 + idLen) return
       const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + idLen))
       const payload = buffer.subarray(2 + idLen)
 

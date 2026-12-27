@@ -11,7 +11,7 @@ import type { LiveAuthContext, LiveAuthSession } from './types'
 export class AuthenticatedContext implements LiveAuthContext {
   readonly authenticated = true
   readonly session: LiveAuthSession
-  readonly token?: string
+  readonly token?: string | undefined
   readonly authenticatedAt: number
 
   /** @deprecated Use `session` instead */

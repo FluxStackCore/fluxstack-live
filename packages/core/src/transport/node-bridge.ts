@@ -72,8 +72,8 @@ export async function nodeToFetchRequest(req: NodeRequestLike, origin = 'http://
   const init: RequestInit & { duplex?: 'half' } = {
     method: req.method ?? 'GET',
     headers,
-    body: body as RequestInit['body'],
   }
+  if (body !== undefined) init.body = body as NonNullable<RequestInit['body']>
   // corpo em stream exige duplex: 'half' (Node/undici)
   if (body instanceof ReadableStream) init.duplex = 'half'
   return new Request(new URL(req.url ?? '/', base), init)

@@ -15,7 +15,7 @@ export interface SignedState {
   timestamp: number
   version: number
   componentId: string
-  nonce?: string
+  nonce?: string | undefined
   compressed?: boolean
   encrypted?: boolean
 }
@@ -134,11 +134,13 @@ export class StateSignatureManager {
   /**
    * Validate a hybrid nonce: check format, HMAC, and TTL.
    */
-  private validateNonce(nonce: string): { valid: boolean; error?: string } {
+  private validateNonce(nonce: string): { valid: boolean; error?: string | undefined } {
     const parts = nonce.split(':')
     if (parts.length !== 3) return { valid: false, error: 'Malformed nonce' }
 
     const [ts, rand, mac] = parts
+    // Inalcançável (length === 3 acima); só estreita os tipos.
+    if (ts === undefined || rand === undefined || mac === undefined) return { valid: false, error: 'Malformed nonce' }
     const timestamp = Number(ts)
 
     if (isNaN(timestamp)) return { valid: false, error: 'Malformed nonce timestamp' }
@@ -241,7 +243,7 @@ export class StateSignatureManager {
     return signedState
   }
 
-  validateState(signedState: SignedState, options?: { skipNonce?: boolean }): { valid: boolean; error?: string } {
+  validateState(signedState: SignedState, options?: { skipNonce?: boolean }): { valid: boolean; error?: string | undefined } {
     try {
       // Check max age
       const age = Date.now() - signedState.timestamp
@@ -297,6 +299,9 @@ export class StateSignatureManager {
     // of the ciphertext (or wrong key) throws, so we never return forged plaintext.
     if (signedState.encrypted) {
       const [ivB64, tagB64, encryptedData] = dataStr.split(':')
+      if (ivB64 === undefined || tagB64 === undefined || encryptedData === undefined) {
+        throw new Error('Malformed encrypted state')
+      }
       const iv = Buffer.from(ivB64, 'base64')
       const tag = Buffer.from(tagB64, 'base64')
       const key = this.deriveEncryptionKey()
@@ -322,7 +327,8 @@ export class StateSignatureManager {
   getLatestBackup(componentId: string): SignedState | null {
     const backups = this.stateBackups.get(componentId)
     if (!backups || backups.length === 0) return null
-    return backups[backups.length - 1].signedState
+    const latest = backups[backups.length - 1]
+    return latest ? latest.signedState : null
   }
 
   /** Remove all backups for a component. Call when the component is destroyed. */

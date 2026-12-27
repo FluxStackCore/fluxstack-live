@@ -320,7 +320,7 @@ export class ChunkedUploader {
             progressResponse = await sendBinaryAndWait(binaryMessage, requestId, 10000)
           } else {
             let binary = ''
-            for (let j = 0; j < chunkBytes.length; j++) binary += String.fromCharCode(chunkBytes[j])
+            for (const byte of chunkBytes) binary += String.fromCharCode(byte)
 
             const chunkMessage: FileUploadChunkMessage = {
               type: 'FILE_UPLOAD_CHUNK',

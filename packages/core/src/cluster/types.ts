@@ -104,13 +104,13 @@ export interface ClusterActionRequest {
   payload: unknown
   requestId: string
   /** connectionId de quem chamou (para rate limit por conexão no owner). */
-  callerConnectionId?: string
+  callerConnectionId?: string | undefined
   /**
    * Sessão autenticada de quem chamou. O owner autoriza a action com ela —
    * sem isso a chamada é tratada como anônima. Instâncias do cluster confiam
    * umas nas outras (canal Redis privado).
    */
-  callerSession?: import('../auth/types').LiveAuthSession
+  callerSession?: import('../auth/types').LiveAuthSession | undefined
 }
 
 /** Result of a singleton claim attempt. */
@@ -125,7 +125,7 @@ export interface ClusterSingletonClaim {
 export interface ClusterActionResponse {
   success: boolean
   result?: unknown
-  error?: string
+  error?: string | undefined
   requestId: string
 }
 

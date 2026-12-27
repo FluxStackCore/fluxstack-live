@@ -18,6 +18,7 @@ function decodeAt(buf: Uint8Array, pos: number, depth = 0, maxDepth = MAX_DECODE
   if (pos >= buf.length) return { value: null, offset: pos }
 
   const b = buf[pos]
+  if (b === undefined) return { value: null, offset: pos }
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
 
   // positive fixint
@@ -40,7 +41,7 @@ function decodeAt(buf: Uint8Array, pos: number, depth = 0, maxDepth = MAX_DECODE
     case 0xc3: return { value: true, offset: pos + 1 }
 
     // bin 8/16/32
-    case 0xc4: { const n = buf[pos + 1]; return { value: buf.slice(pos + 2, pos + 2 + n), offset: pos + 2 + n } }
+    case 0xc4: { const n = view.getUint8(pos + 1); return { value: buf.slice(pos + 2, pos + 2 + n), offset: pos + 2 + n } }
     case 0xc5: { const n = view.getUint16(pos + 1, false); return { value: buf.slice(pos + 3, pos + 3 + n), offset: pos + 3 + n } }
     case 0xc6: { const n = view.getUint32(pos + 1, false); return { value: buf.slice(pos + 5, pos + 5 + n), offset: pos + 5 + n } }
 
@@ -49,7 +50,7 @@ function decodeAt(buf: Uint8Array, pos: number, depth = 0, maxDepth = MAX_DECODE
     case 0xcb: return { value: view.getFloat64(pos + 1, false), offset: pos + 9 }
 
     // uint 8/16/32
-    case 0xcc: return { value: buf[pos + 1], offset: pos + 2 }
+    case 0xcc: return { value: view.getUint8(pos + 1), offset: pos + 2 }
     case 0xcd: return { value: view.getUint16(pos + 1, false), offset: pos + 3 }
     case 0xce: return { value: view.getUint32(pos + 1, false), offset: pos + 5 }
 
@@ -59,7 +60,7 @@ function decodeAt(buf: Uint8Array, pos: number, depth = 0, maxDepth = MAX_DECODE
     case 0xd2: return { value: view.getInt32(pos + 1, false), offset: pos + 5 }
 
     // str 8/16/32
-    case 0xd9: { const n = buf[pos + 1]; return { value: decoder.decode(buf.subarray(pos + 2, pos + 2 + n)), offset: pos + 2 + n } }
+    case 0xd9: { const n = view.getUint8(pos + 1); return { value: decoder.decode(buf.subarray(pos + 2, pos + 2 + n)), offset: pos + 2 + n } }
     case 0xda: { const n = view.getUint16(pos + 1, false); return { value: decoder.decode(buf.subarray(pos + 3, pos + 3 + n)), offset: pos + 3 + n } }
     case 0xdb: { const n = view.getUint32(pos + 1, false); return { value: decoder.decode(buf.subarray(pos + 5, pos + 5 + n)), offset: pos + 5 + n } }
 
@@ -122,6 +123,7 @@ export function decodeBinaryFrame(buf: Uint8Array): {
 
     const frameType = buf[pos++]
     const compIdLen = buf[pos++]
+    if (frameType === undefined || compIdLen === undefined) return null
     if (pos + compIdLen > buf.length) return null
     const componentId = decoder.decode(buf.subarray(pos, pos + compIdLen))
     pos += compIdLen
@@ -132,12 +134,16 @@ export function decodeBinaryFrame(buf: Uint8Array): {
     if (buf.length < 6) return null
 
     const roomIdLen = buf[pos++]
+    if (roomIdLen === undefined) return null
     if (pos + roomIdLen > buf.length) return null
     const roomId = decoder.decode(buf.subarray(pos, pos + roomIdLen))
     pos += roomIdLen
 
     if (pos + 2 > buf.length) return null
-    const eventLen = (buf[pos] << 8) | buf[pos + 1]
+    const eventHi = buf[pos]
+    const eventLo = buf[pos + 1]
+    if (eventHi === undefined || eventLo === undefined) return null
+    const eventLen = (eventHi << 8) | eventLo
     pos += 2
 
     if (pos + eventLen > buf.length) return null

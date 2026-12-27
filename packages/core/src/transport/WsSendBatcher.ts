@@ -18,10 +18,10 @@ export interface PendingMessage {
   type: string
   componentId: string
   payload?: unknown
-  timestamp?: number
-  userId?: string
-  room?: string
-  requestId?: string
+  timestamp?: number | undefined
+  userId?: string | undefined
+  room?: string | undefined
+  requestId?: string | undefined
 }
 
 /** `payload.delta` de um STATE_DELTA, quando é um objeto plano. */

@@ -18,16 +18,16 @@ import { sendImmediate } from '../../transport/WsSendBatcher'
 export interface RoomProxyContext {
   componentId: string
   ws: GenericWebSocket
-  defaultRoom?: string
+  defaultRoom?: string | undefined
   /** Lazy getter — only called when room features are used */
   getCtx: () => LiveComponentContext
   setStateFn: (updates: Record<string, unknown>) => void
   /** Deep diff setting for rooms (from component $options). Default: true */
-  deepDiff?: boolean
+  deepDiff?: boolean | undefined
   /** Max recursion depth for deep diff. Default: 3 */
-  deepDiffDepth?: number
+  deepDiffDepth?: number | undefined
   /** When true, only server-side code can set room state. Default: false */
-  serverOnlyState?: boolean
+  serverOnlyState?: boolean | undefined
 }
 
 /** Resultado de `join()` numa sala tipada. */
@@ -110,7 +110,7 @@ export class ComponentRoomProxy {
   private _cachedCtx: LiveComponentContext | null = null
 
   public roomType: string = 'default'
-  public room?: string
+  public room?: string | undefined
 
   private componentId: string
   private ws: GenericWebSocket

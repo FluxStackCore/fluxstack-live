@@ -25,9 +25,9 @@ export interface RoomJoinContext<TMembership = unknown> {
    * user, bot, device, service, etc. depending on the auth provider.
    * Frozen — do not mutate; use `membership` for per-member state.
    */
-  session?: LiveAuthSession
+  session?: LiveAuthSession | undefined
   /** @deprecated Use `session?.id`. Kept for backwards compatibility. */
-  userId?: string
+  userId?: string | undefined
   /** Payload enviado em `$room(Classe, id).join(payload)` (formato definido pela sala). */
   payload?: unknown
   /**
@@ -46,9 +46,9 @@ export interface RoomLeaveContext<TMembership = unknown> {
   /**
    * Full auth session captured at join time. See `RoomJoinContext.session`.
    */
-  session?: LiveAuthSession
+  session?: LiveAuthSession | undefined
   /** @deprecated Use `session?.id`. Kept for backwards compatibility. */
-  userId?: string
+  userId?: string | undefined
   reason: 'leave' | 'disconnect' | 'cleanup'
   /**
    * The membership bag populated during `onJoin`. Use this to find and

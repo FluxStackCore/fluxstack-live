@@ -17,8 +17,8 @@ export interface PersistedState {
   componentName: string
   /** Estado assinado pelo servidor (`SignedState`); validar com `isSignedState` antes de reenviar. */
   signedState: unknown
-  room?: string
-  userId?: string
+  room?: string | undefined
+  userId?: string | undefined
   lastUpdate: number
 }
 
@@ -80,7 +80,7 @@ export function getRehydratableState(
   enabled: boolean,
   name: string,
   maxAge: number = REHYDRATE_MAX_AGE,
-): { signedState: SignedState; room?: string; userId?: string } | null {
+): { signedState: SignedState; room?: string | undefined; userId?: string | undefined } | null {
   const persisted = getPersistedState(enabled, name)
   if (!persisted) return null
   if (Date.now() - persisted.lastUpdate > maxAge || !isSignedState(persisted.signedState)) {

@@ -55,12 +55,26 @@ export interface StateMigration {
   error?: string
 }
 
+/**
+ * Opções do construtor, sem chaves `undefined`: a assinatura que o dev escreve
+ * (`options?: { room?: string }`) vale também com `exactOptionalPropertyTypes`.
+ */
+function constructorOptions(
+  options: { room?: string | undefined; userId?: string | undefined } | undefined,
+): LiveComponentConstructorOptions | undefined {
+  if (!options) return undefined
+  const result: LiveComponentConstructorOptions = {}
+  if (options.room !== undefined) result.room = options.room
+  if (options.userId !== undefined) result.userId = options.userId
+  return result
+}
+
 export interface ComponentRegistryDeps {
   authManager: LiveAuthManager
   stateSignature: StateSignatureManager
   performanceMonitor: PerformanceMonitor
-  cluster?: IClusterAdapter
-  generateId?: () => string
+  cluster?: IClusterAdapter | undefined
+  generateId?: (() => string) | undefined
 }
 
 /** Remote singleton proxy — represents a singleton owned by another server instance. */
@@ -95,12 +109,12 @@ export class ComponentRegistry {
   private healthCheckInterval?: ReturnType<typeof setInterval>
   private singletons = new Map<string, { instance: AnyLiveComponent; connections: Map<string, GenericWebSocket> }>()
   private remoteSingletons = new Map<string, RemoteSingletonEntry>()
-  private cluster?: IClusterAdapter
+  private cluster?: IClusterAdapter | undefined
 
   private authManager: LiveAuthManager
   private stateSignature: StateSignatureManager
   private performanceMonitor: PerformanceMonitor
-  private _generateId?: () => string
+  private _generateId?: (() => string) | undefined
 
   /**
    * Renovação throttled do signedState (ver `SignedStateRenewer`). Sem ela a
@@ -283,7 +297,7 @@ export class ComponentRegistry {
     ws: GenericWebSocket,
     componentName: string,
     props: Record<string, unknown> = {},
-    options?: { room?: string; userId?: string; version?: string; debugLabel?: string }
+    options?: { room?: string | undefined; userId?: string | undefined; version?: string | undefined; debugLabel?: string | undefined }
   ): Promise<{ componentId: string; initialState: unknown; signedState: unknown }> {
     const startTime = Date.now()
 
@@ -399,7 +413,7 @@ export class ComponentRegistry {
       }
 
       // Create component with merged state (props may include recovered cluster state)
-      const component = new ComponentClass({ ...initialState, ...props }, ws, options)
+      const component = new ComponentClass({ ...initialState, ...props }, ws, constructorOptions(options))
       component.setAuthContext(authContext)
 
       // Cluster singleton: replace auto-generated ID with the one used for the atomic claim
@@ -513,7 +527,7 @@ export class ComponentRegistry {
     componentName: string,
     signedState: SignedState,
     ws: GenericWebSocket,
-    options?: LiveComponentConstructorOptions
+    options?: { room?: string | undefined; userId?: string | undefined }
   ): Promise<{ success: boolean; newComponentId?: string; error?: string }> {
     try {
       const validation = this.stateSignature.validateState(signedState, { skipNonce: true })
@@ -561,7 +575,7 @@ export class ComponentRegistry {
       }
 
       const finalState = definition ? { ...initialState, ...cleanState } : cleanState
-      const component = new ComponentClass(finalState, ws, options)
+      const component = new ComponentClass(finalState, ws, constructorOptions(options))
       component.setAuthContext(authContext)
 
       this.components.set(component.id, component)

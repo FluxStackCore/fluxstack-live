@@ -43,21 +43,21 @@ export interface LiveServerOptions {
   /** Transport adapter (Elysia, Express, etc.) */
   transport: LiveTransport
   /** WebSocket endpoint path. Defaults to '/api/live/ws' */
-  wsPath?: string
+  wsPath?: string | undefined
   /** Enable debug mode. Defaults to false. */
-  debug?: boolean
+  debug?: boolean | undefined
   /** State signature configuration */
-  stateSignature?: StateSignatureConfig
+  stateSignature?: StateSignatureConfig | undefined
   /** Performance monitor configuration */
-  performance?: PerformanceConfig
+  performance?: PerformanceConfig | undefined
   /** File upload configuration */
-  fileUpload?: FileUploadConfig
+  fileUpload?: FileUploadConfig | undefined
   /** Connection manager configuration */
-  connection?: Partial<ConnectionConfig>
+  connection?: Partial<ConnectionConfig> | undefined
   /** Rate limiter: max tokens per connection */
-  rateLimitMaxTokens?: number
+  rateLimitMaxTokens?: number | undefined
   /** Rate limiter: tokens refilled per second */
-  rateLimitRefillRate?: number
+  rateLimitRefillRate?: number | undefined
   /**
    * Maximum JSON nesting depth accepted on incoming WebSocket frames.
    * Defaults to MAX_JSON_DEPTH (32). Set to -1 to disable the check.
@@ -66,52 +66,52 @@ export interface LiveServerOptions {
    * with `'[' x 10_000` and exhaust CPU. Only opt out if you trust all
    * clients (e.g. internal tooling) and have an explicit reason.
    */
-  maxJsonDepth?: number
+  maxJsonDepth?: number | undefined
   /**
    * Tamanho máximo de um frame recebido (JSON ou binário), em bytes.
    * Default: MAX_MESSAGE_SIZE (4MB).
    */
-  maxMessageSize?: number
+  maxMessageSize?: number | undefined
   /**
    * Habilita o transporte SSE (Server-Sent Events + POST HTTP) em paralelo ao
    * WebSocket. Clientes escolhem com `transport: 'sse' | 'auto'`.
    * Exige um adapter com `registerRawRoutes` (Elysia, Express, Fastify).
    * `true` usa os defaults (`/api/live/sse`).
    */
-  sse?: boolean | SseTransportOptions
+  sse?: boolean | SseTransportOptions | undefined
   /**
    * Habilita o transporte HTTP puro (long-polling + POST): o último recurso,
    * para redes onde nem WebSocket nem SSE passam. Clientes usam com
    * `transport: 'http' | 'auto'`. Exige `registerRawRoutes` no adapter.
    * `true` usa os defaults (`/api/live/http`).
    */
-  http?: boolean | HttpPollingTransportOptions
+  http?: boolean | HttpPollingTransportOptions | undefined
   /** Components path for auto-discovery */
-  componentsPath?: string
+  componentsPath?: string | undefined
   /** HTTP monitoring routes prefix. Set to false to disable. Defaults to '/api/live' */
-  httpPrefix?: string | false
+  httpPrefix?: string | false | undefined
   /** Allowed origins for WebSocket connections (CSRF protection).
    *  When set, connections from unlisted origins are rejected.
    *  Example: ['https://myapp.com', 'http://localhost:3000'] */
-  allowedOrigins?: string[]
+  allowedOrigins?: string[] | undefined
   /** Optional cross-instance pub/sub adapter for horizontal scaling (e.g. Redis).
    *  When provided, room events, state changes, and membership are propagated
    *  across server instances. Without this, rooms are local to the current instance. */
-  roomPubSub?: IRoomPubSubAdapter
+  roomPubSub?: IRoomPubSubAdapter | undefined
   /** Optional cluster adapter for cross-instance component synchronization.
    *  When provided, singleton components are coordinated across instances,
    *  component state is mirrored to a shared store (Redis), and actions on
    *  remote singletons are forwarded to the owner instance. */
-  cluster?: IClusterAdapter
+  cluster?: IClusterAdapter | undefined
   /** LiveRoom classes to register. These define typed rooms with lifecycle hooks. */
-  rooms?: LiveRoomClass[]
+  rooms?: LiveRoomClass[] | undefined
   /** LiveComponent classes to register statically (e.g. from production bundles).
    *  Uses `static componentName` for the registry key, falling back to `class.name`. */
-  components?: LiveComponentClass[]
+  components?: LiveComponentClass[] | undefined
   /** Custom ID generator function. When provided, all auto-generated IDs
    *  (component IDs, connection IDs, cluster singleton IDs) will use this function
    *  instead of the default generators. Must return a unique string each call. */
-  generateId?: () => string
+  generateId?: (() => string) | undefined
 }
 
 export class LiveServer {
