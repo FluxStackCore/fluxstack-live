@@ -29,10 +29,17 @@ export interface SignedStateRenewerOptions {
   now?: () => number
 }
 
+/** Depois de entrar ou sair de uma sala, por quanto tempo as mudanças de estado são assinadas quase na hora (ms). */
+const URGENT_PERIOD_MS = 250
+/** Junta as mudanças seguidas desse período numa assinatura só (ms). */
+const URGENT_DELAY_MS = 10
+
 interface RenewEntry {
   /** Quando a última assinatura deste componente foi emitida (mount, renovação, resync...). */
   lastSignedAt: number
   timer: ReturnType<typeof setTimeout> | null
+  /** Até quando não esperar a janela (ver `expedite`). */
+  urgentUntil?: number
 }
 
 export class SignedStateRenewer {
@@ -74,8 +81,26 @@ export class SignedStateRenewer {
     }
     if (entry.timer) return // já tem assinatura agendada: ela pega este delta (trailing)
 
-    const delay = Math.max(0, entry.lastSignedAt + this.intervalMs - this.now())
-    const scheduled = entry
+    this.schedule(componentId, entry)
+  }
+
+  /**
+   * O componente entrou ou saiu de uma sala. O estado que registra isso não pode esperar a janela:
+   * se a conexão caísse nela, a pessoa voltaria fora da sala em que acabou de entrar.
+   */
+  expedite(componentId: string): void {
+    const entry = this.entries.get(componentId)
+    if (!entry) return
+    entry.urgentUntil = this.now() + URGENT_PERIOD_MS
+    if (!entry.timer) return
+    clearTimeout(entry.timer)
+    this.schedule(componentId, entry)
+  }
+
+  private schedule(componentId: string, scheduled: RenewEntry): void {
+    const wait = Math.max(0, scheduled.lastSignedAt + this.intervalMs - this.now())
+    const urgent = this.now() < (scheduled.urgentUntil ?? 0)
+    const delay = urgent ? Math.min(wait, URGENT_DELAY_MS) : wait
     scheduled.timer = setTimeout(() => this.fire(componentId, scheduled), delay)
     // Não segurar o processo vivo só por causa de uma renovação pendente.
     const t = scheduled.timer as { unref?: () => void }

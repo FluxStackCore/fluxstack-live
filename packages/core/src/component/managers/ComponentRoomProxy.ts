@@ -31,6 +31,8 @@ export interface RoomProxyContext {
   serverOnlyState?: boolean | undefined
   /** Nome do componente, para os avisos. */
   componentName?: string | undefined
+  /** O componente entrou ou saiu de uma sala. */
+  onMembershipFn?: (() => void) | undefined
 }
 
 interface RoomListener {
@@ -153,6 +155,7 @@ export class ComponentRoomProxy {
   private roomEventUnsubscribers: (() => void)[] = []
   private roomListeners = new Set<RoomListener>()
   private joinedRooms: Set<string> = new Set()
+  private readonly onMembershipFn: (() => void) | undefined
   /** Entradas em andamento por sala. */
   private joining = new Map<string, number>()
   /** Salas de onde saiu ou foi recusado (e o motivo): os ouvintes ficam mudos até entrar. */
@@ -191,6 +194,7 @@ export class ComponentRoomProxy {
     this._deepDiffDepth = rctx.deepDiffDepth
     this._serverOnlyState = rctx.serverOnlyState ?? false
     this.componentName = rctx.componentName ?? rctx.componentId
+    this.onMembershipFn = rctx.onMembershipFn
 
     // Auto-join default room if specified
     const { room } = this
@@ -287,6 +291,7 @@ export class ComponentRoomProxy {
         if (!inside) this.outside.set(roomId, `join was refused: ${result.reason}`)
         return result
       }
+      if (inside) this.onMembershipFn?.()
       if (notify && inside) this.notifyClient('ROOM_JOINED', roomId, { state: result.state })
       return {}
     } finally {
@@ -300,12 +305,14 @@ export class ComponentRoomProxy {
     if (this.destroyed) return
     const { roomManager } = this.ctx
     if (!this.isInsideOrJoining(roomId) && !roomManager.isInRoom(this.componentId, roomId)) return
+    this.onMembershipFn?.()
     this.joinedRooms.delete(roomId)
     this._roomsCache = null
     this.outside.set(roomId, 'it left the room')
     this.stays.set(roomId, (this.stays.get(roomId) ?? 0) + 1)
 
     await roomManager.leaveRoom(this.componentId, roomId, 'leave')
+    this.onMembershipFn?.()
     // Pode ter entrado de novo enquanto o onLeave rodava.
     if (this.destroyed || this.syncMembership(roomId)) return
     if (!this.joining.has(roomId)) this.outside.set(roomId, 'it left the room')

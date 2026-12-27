@@ -1230,7 +1230,8 @@ export class ComponentRegistry {
   private installSignatureRenewal(component: AnyLiveComponent): void {
     if (!this.signatureRenewer.enabled) return
     const id = component.id
-    internals(component)[STATE_DELTA_HOOK_KEY] = () => this.signatureRenewer.notifyDelta(id)
+    internals(component)[STATE_DELTA_HOOK_KEY] = (change) =>
+      change === 'rooms' ? this.signatureRenewer.expedite(id) : this.signatureRenewer.notifyDelta(id)
   }
 
   /**

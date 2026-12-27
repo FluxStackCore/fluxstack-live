@@ -50,6 +50,37 @@ describe('SignedStateRenewer (throttle leading + trailing)', () => {
     expect(renew).toHaveBeenCalledTimes(1)
   })
 
+  it('expedite (entrou ou saiu de sala): o estado é assinado quase na hora, e a rajada numa assinatura só', () => {
+    const { r, renew } = make(1000)
+    r.markSigned('a')
+    r.notifyDelta('a') // agendada para o fim da janela
+    r.expedite('a')
+    vi.advanceTimersByTime(10)
+    expect(renew).toHaveBeenCalledTimes(1)
+    // Outro aviso da sala veio antes do estado que registra a entrada: ele também não espera.
+    vi.advanceTimersByTime(50)
+    r.notifyDelta('a')
+    r.notifyDelta('a')
+    vi.advanceTimersByTime(10)
+    expect(renew).toHaveBeenCalledTimes(2)
+    // Passado o período, volta a janela normal.
+    vi.advanceTimersByTime(300)
+    r.notifyDelta('a')
+    vi.advanceTimersByTime(100)
+    expect(renew).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(1000)
+    expect(renew).toHaveBeenCalledTimes(3)
+  })
+
+  it('expedite sem mudança de estado não assina', () => {
+    const { r, renew } = make()
+    r.markSigned('a')
+    r.expedite('a')
+    r.expedite('desconhecido')
+    vi.advanceTimersByTime(5000)
+    expect(renew).not.toHaveBeenCalled()
+  })
+
   it('sem delta não assina', () => {
     const { r, renew } = make(100)
     r.markSigned('a')

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [0.11.1]
+
+### Fixed
+
+- **core**: a connection lost up to one second after a component joined or left a room brought it back with the previous rooms: the signed state the client resumes from was renewed only once per second. Joining and leaving now renew it right away.
+
 ## [0.11.0]
 
 Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack/live*` packages aligned at 0.11.0 (some were still at 0.9.0 and depended on `^0.9.0`, which does not accept 0.10.x).

@@ -193,7 +193,7 @@ export abstract class LiveComponent<
   public [EMIT_OVERRIDE_KEY]: ((type: string, payload: unknown, onlyTo?: string) => void) | null = null
 
   /** @internal Gancho pós-delta instalado pelo registry (renovação do signedState). */
-  public [STATE_DELTA_HOOK_KEY]: (() => void) | null = null
+  public [STATE_DELTA_HOOK_KEY]: ((change: 'state' | 'rooms') => void) | null = null
 
   // ===== Internal Managers (composition) =====
   private _stateManager: ComponentStateManager<TState>
@@ -227,7 +227,7 @@ export abstract class LiveComponent<
       ws: this.ws,
       emitFn: (type, payload) => this._messaging.emit(type, payload),
       onStateChangeFn: (changes) => this.onStateChange(changes),
-      onDeltaFn: () => this[STATE_DELTA_HOOK_KEY]?.(),
+      onDeltaFn: () => this[STATE_DELTA_HOOK_KEY]?.('state'),
       deepDiff: ctor.$options?.deepDiff ?? true,
       deepDiffDepth: ctor.$options?.deepDiffDepth,
       recursiveProxy: ctor.$options?.recursiveProxy ?? false,
@@ -250,6 +250,7 @@ export abstract class LiveComponent<
       deepDiffDepth: ctor.$options?.deepDiffDepth,
       serverOnlyState: ctor.$options?.serverOnlyRoomState,
       componentName: ctor.componentName,
+      onMembershipFn: () => this[STATE_DELTA_HOOK_KEY]?.('rooms'),
     })
 
     // Create direct property accessors (this.count instead of this.state.count)
