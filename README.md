@@ -15,7 +15,7 @@ Live Components turn server-side classes into reactive state that syncs automati
 | `@fluxstack/live-client` | Browser WebSocket client |
 | `@fluxstack/live-react` | React hooks and providers (`Live.use()`) |
 | `@fluxstack/live-vue` | Vue 3 composables (`useLive()`, `provideLiveConnection()`) |
-| `@fluxstack/live-redis` | Redis adapters for horizontal scaling (rooms + cluster) |
+| `@fluxstack/live-redis` | Redis adapters for horizontal scaling (experimental) |
 
 ## Quick Start
 
@@ -95,7 +95,7 @@ function App() {
 - **State signing**: HMAC-SHA256 state signing for tamper detection + rehydration on reconnect
 - **Rate limiting**: Per-action rate limits (`static actionRateLimit`)
 - **Binary delta**: Deep diff + msgpack — only changed fields sent over the wire, zero npm dependencies
-- **Horizontal scaling**: Cluster adapter for multi-server singleton coordination
+- **Horizontal scaling** (experimental): Cluster adapter for multi-server singleton coordination
 
 ## Typed Rooms (LiveRoom)
 
@@ -224,7 +224,15 @@ Room state updates use deep diff by default. When you call `setState({ score: 10
 
 When running multiple server instances behind a load balancer, singletons need coordination — only one server should own the instance, and others must proxy to it.
 
-The cluster adapter handles this transparently:
+> **Experimental.** Known limits in 0.11:
+>
+> - **Rooms do not cross instances.** Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server.
+> - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
+> - Two simultaneous first mounts of a singleton on the same server can leave the second client without a working instance.
+>
+> A single server is not affected by any of this.
+
+The cluster adapter coordinates this:
 
 ```typescript
 import { Elysia } from 'elysia'

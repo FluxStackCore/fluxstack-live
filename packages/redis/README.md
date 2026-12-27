@@ -2,11 +2,19 @@
 
 Redis adapters for `@fluxstack/live` horizontal scaling.
 
+> **Experimental.** Known limits in 0.11:
+>
+> - **Rooms do not cross instances.** Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server.
+> - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
+> - Two simultaneous first mounts of a singleton on the same server can leave the second client without a working instance.
+>
+> A single server is not affected by any of this.
+
 Provides two adapters:
 
 | Adapter               | Purpose                                                    |
 | --------------------- | ---------------------------------------------------------- |
-| `RedisRoomAdapter`    | Cross-instance room event pub/sub                          |
+| `RedisRoomAdapter`    | Publishes room events and state to Redis                   |
 | `RedisClusterAdapter` | Singleton coordination, state mirroring, action forwarding |
 
 ## Installation
@@ -76,7 +84,7 @@ interface RedisClusterAdapterOptions {
 
 ## RedisRoomAdapter
 
-Cross-instance room event propagation. When a component emits to a room, the event reaches components on all server instances.
+Publishes room events, membership and state to Redis. `LiveRoomManager` does not subscribe to them yet, so members on other instances are not notified; call `adapter.subscribe()` yourself if you need the events elsewhere.
 
 ### Usage
 
@@ -94,9 +102,7 @@ const server = new LiveServer({
 })
 ```
 
-## Full Scaling Setup
-
-For complete horizontal scaling (singletons + rooms):
+## Using both adapters
 
 ```typescript
 const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
