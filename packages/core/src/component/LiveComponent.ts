@@ -249,6 +249,7 @@ export abstract class LiveComponent<
       deepDiff: ctor.$options?.roomDeepDiff,
       deepDiffDepth: ctor.$options?.deepDiffDepth,
       serverOnlyState: ctor.$options?.serverOnlyRoomState,
+      componentName: ctor.componentName,
     })
 
     // Create direct property accessors (this.count instead of this.state.count)

@@ -9,11 +9,12 @@
 // running LiveServer.
 
 import type { GenericWebSocket } from '../../transport/types'
-import type { LiveComponentContext } from '../context'
+import type { LiveComponentContext, RoomJoinExtra, RoomJoinOptions } from '../context'
 import type { RoomEmitOptions, ServerRoomHandle, ServerRoomProxy } from '../../protocol/messages'
 import type { AnyLiveRoom, InferRoomEvents, LiveRoomClass } from '../../rooms/LiveRoom'
 import { liveLog, liveWarn } from '../../debug/LiveLogger'
 import { sendImmediate } from '../../transport/WsSendBatcher'
+import { errorMessage } from '../../utils/errors'
 
 export interface RoomProxyContext {
   componentId: string
@@ -28,6 +29,18 @@ export interface RoomProxyContext {
   deepDiffDepth?: number | undefined
   /** When true, only server-side code can set room state. Default: false */
   serverOnlyState?: boolean | undefined
+  /** Nome do componente, para os avisos. */
+  componentName?: string | undefined
+}
+
+interface RoomListener {
+  roomId: string
+  event: string
+  /** Quantas vezes o componente já tinha saído da sala quando registrou. */
+  stay: number
+  /** Registrado com a entrada feita ou em andamento. */
+  inside: boolean
+  off: () => void
 }
 
 /** Resultado de `join()` numa sala tipada. */
@@ -138,8 +151,20 @@ function wrapWithStateProxy<T extends object>(
 
 export class ComponentRoomProxy {
   private roomEventUnsubscribers: (() => void)[] = []
+  private roomListeners = new Set<RoomListener>()
   private joinedRooms: Set<string> = new Set()
+  /** Entradas em andamento por sala. */
+  private joining = new Map<string, number>()
+  /** Salas de onde saiu ou foi recusado (e o motivo): os ouvintes ficam mudos até entrar. */
+  private outside = new Map<string, string>()
+  private stays = new Map<string, number>()
+  private warnedRooms = new Set<string>()
+  /** A sala padrão tem classe: o componente não entra nela pelo `payload.room` do cliente. */
+  private defaultRoomRefused = false
+  private destroyed = false
   private roomHandles: Map<string, ServerRoomHandle> = new Map()
+  /** Separado de `roomHandles`: `$room('chat:1')` não pode fazer `$room(ChatRoom, '1')` perder os métodos da sala. */
+  private typedHandles: Map<string, TypedRoomHandle<AnyLiveRoom>> = new Map()
   private _roomProxy: LiveComponentRoomAccessor | null = null
   private _roomsCache: string[] | null = null
   private _cachedCtx: LiveComponentContext | null = null
@@ -154,6 +179,7 @@ export class ComponentRoomProxy {
   private _deepDiff: boolean
   private _deepDiffDepth: number | undefined
   private _serverOnlyState: boolean
+  private componentName: string
 
   constructor(rctx: RoomProxyContext) {
     this.componentId = rctx.componentId
@@ -164,17 +190,24 @@ export class ComponentRoomProxy {
     this._deepDiff = rctx.deepDiff ?? true
     this._deepDiffDepth = rctx.deepDiffDepth
     this._serverOnlyState = rctx.serverOnlyState ?? false
+    this.componentName = rctx.componentName ?? rctx.componentId
 
     // Auto-join default room if specified
-    if (this.room) {
-      this.joinedRooms.add(this.room)
-      this.ctx.roomManager
-        .joinRoom(this.componentId, this.room, this.ws, undefined, {
-          deepDiff: this._deepDiff,
-          deepDiffDepth: this._deepDiffDepth,
-          serverOnlyState: this._serverOnlyState,
-        })
-        .catch(() => {})
+    const { room } = this
+    if (room && this.ctx.roomManager.isTypedRoom?.(room)) {
+      // `room` vem do cliente (payload.room do mount): entrar por aqui pularia a
+      // regra de que salas com classe só aceitam entrada decidida pelo servidor.
+      this.defaultRoomRefused = true
+      this.warn(
+        `did not auto-join '${room}': it is a LiveRoom. Join it from the server: this.$room(RoomClass, id).join()`,
+      )
+    } else if (room) {
+      this.enter(room, undefined, this.untypedOptions(), undefined, false).then(
+        (result) => {
+          if (result.rejected) this.warn(`could not join default room '${room}': ${result.reason}`)
+        },
+        (err: unknown) => this.warn(`could not join default room ${JSON.stringify(room)}: ${errorMessage(err)}`),
+      )
     }
   }
 
@@ -184,6 +217,156 @@ export class ComponentRoomProxy {
       this._cachedCtx = this.getCtx()
     }
     return this._cachedCtx
+  }
+
+  /** Componentes também são criados sem LiveServer (testes): aí não há sala de onde sair. */
+  private contextIfAny(): LiveComponentContext | null {
+    try {
+      return this.ctx
+    } catch {
+      return null
+    }
+  }
+
+  private untypedOptions(): RoomJoinOptions {
+    return {
+      deepDiff: this._deepDiff,
+      deepDiffDepth: this._deepDiffDepth,
+      serverOnlyState: this._serverOnlyState,
+    }
+  }
+
+  private warn(message: string): void {
+    console.warn(`[LiveRoom] ${this.componentName}: ${message}`)
+  }
+
+  /** `$rooms` segue o gerenciador, que é quem decide se a entrada valeu. */
+  private syncMembership(roomId: string): boolean {
+    const inside = this.ctx.roomManager.isInRoom(this.componentId, roomId)
+    if (inside) {
+      this.joinedRooms.add(roomId)
+      this.outside.delete(roomId)
+    } else {
+      this.joinedRooms.delete(roomId)
+    }
+    this._roomsCache = null
+    return inside
+  }
+
+  private notifyClient(type: 'ROOM_JOINED' | 'ROOM_LEFT', roomId: string, data: Record<string, unknown>): void {
+    const event = type === 'ROOM_JOINED' ? '$room:joined' : '$room:left'
+    sendImmediate(
+      this.ws,
+      JSON.stringify({ type, componentId: this.componentId, roomId, event, data, timestamp: Date.now() }),
+    )
+  }
+
+  private async enter(
+    roomId: string,
+    initialState: Record<string, unknown> | undefined,
+    options: RoomJoinOptions | undefined,
+    extra: RoomJoinExtra | undefined,
+    notify = true,
+  ): Promise<RoomJoinResult> {
+    // Uma action pode seguir rodando depois do unmount: entrar agora deixaria um membro fantasma.
+    if (this.destroyed) return { rejected: true, reason: 'Component was destroyed' }
+    const { roomManager } = this.ctx
+    if (this.joinedRooms.has(roomId) && roomManager.isInRoom(this.componentId, roomId)) return {}
+
+    this.outside.delete(roomId)
+    this.joining.set(roomId, (this.joining.get(roomId) ?? 0) + 1)
+    try {
+      const joining = roomManager.joinRoom(this.componentId, roomId, this.ws, initialState, options, extra)
+      // Sem hooks assíncronos a entrada já valeu aqui, antes do await.
+      this.syncMembership(roomId)
+      const result = await joining
+      if (this.destroyed) return result.rejected ? result : {}
+
+      const inside = this.syncMembership(roomId)
+      if (result.rejected) {
+        if (!inside) this.outside.set(roomId, `join was refused: ${result.reason}`)
+        return result
+      }
+      if (notify && inside) this.notifyClient('ROOM_JOINED', roomId, { state: result.state })
+      return {}
+    } finally {
+      const pending = (this.joining.get(roomId) ?? 1) - 1
+      if (pending > 0) this.joining.set(roomId, pending)
+      else this.joining.delete(roomId)
+    }
+  }
+
+  private async exit(roomId: string): Promise<void> {
+    if (this.destroyed) return
+    const { roomManager } = this.ctx
+    if (!this.isInsideOrJoining(roomId) && !roomManager.isInRoom(this.componentId, roomId)) return
+    this.joinedRooms.delete(roomId)
+    this._roomsCache = null
+    this.outside.set(roomId, 'it left the room')
+    this.stays.set(roomId, (this.stays.get(roomId) ?? 0) + 1)
+
+    await roomManager.leaveRoom(this.componentId, roomId, 'leave')
+    // Pode ter entrado de novo enquanto o onLeave rodava.
+    if (this.destroyed || this.syncMembership(roomId)) return
+    if (!this.joining.has(roomId)) this.outside.set(roomId, 'it left the room')
+    this.notifyClient('ROOM_LEFT', roomId, {})
+  }
+
+  private isInsideOrJoining(roomId: string): boolean {
+    return this.joinedRooms.has(roomId) || this.joining.has(roomId)
+  }
+
+  private listen(roomId: string, event: string, handler: (data: unknown) => void): () => void {
+    const stay = this.stays.get(roomId) ?? 0
+    const inside = this.isInsideOrJoining(roomId)
+    // Quem entra, escuta, sai, volta e escuta de novo troca o ouvinte da estadia
+    // anterior, em vez de receber cada evento duas vezes.
+    if (inside) {
+      for (const old of this.roomListeners) {
+        if (old.roomId === roomId && old.event === event && old.inside && old.stay < stay) old.off()
+      }
+    }
+    const unsubscribe = this.ctx.roomEvents.on('room', roomId, event, this.componentId, (data: unknown) => {
+      if (!this.outside.has(roomId)) handler(data)
+    })
+    const listener: RoomListener = {
+      roomId,
+      event,
+      stay,
+      inside,
+      off: () => {
+        unsubscribe()
+        this.roomListeners.delete(listener)
+      },
+    }
+    this.roomListeners.add(listener)
+    return listener.off
+  }
+
+  /** Emitir ou gravar numa sala em que não se está funciona, mas quase sempre é um join esquecido. */
+  private warnIfOutside(roomId: string, operation: string): void {
+    if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return
+    if (this.warnedRooms.has(roomId) || this.ctx.roomManager.isInRoom(this.componentId, roomId)) return
+    this.warnedRooms.add(roomId)
+    const reason = this.joining.has(roomId)
+      ? 'its join has not finished yet'
+      : (this.outside.get(roomId) ?? 'it never joined')
+    this.warn(`${operation} on room '${roomId}' without being a member (${reason}). Await $room(...).join() first.`)
+  }
+
+  private emitTo(roomId: string, event: string, data: unknown, options?: RoomEmitOptions): number {
+    this.warnIfOutside(roomId, `emit('${event}')`)
+    // Issue #15: by default exclude the caller so `room.emit` means
+    // "broadcast to everyone else", matching the historical behaviour.
+    // Callers that want their own `room.on` handler to fire too
+    // (e.g. a state-rebuild trigger) can opt in via { includeSelf: true }.
+    const excludeId = options?.includeSelf ? undefined : this.componentId
+    return this.ctx.roomManager.emitToRoom(roomId, event, data, excludeId)
+  }
+
+  private setStateOf(roomId: string, updates: object): void {
+    this.warnIfOutside(roomId, 'setState()')
+    this.ctx.roomManager.setRoomState(roomId, updates, this.componentId)
   }
 
   get $room(): LiveComponentRoomAccessor {
@@ -205,49 +388,26 @@ export class ComponentRoomProxy {
         },
 
         join: async (initialState?: Record<string, unknown>) => {
-          if (self.joinedRooms.has(roomId)) return
-          self.joinedRooms.add(roomId)
-          self._roomsCache = null
-          await self.ctx.roomManager.joinRoom(self.componentId, roomId, self.ws, initialState, {
-            deepDiff: self._deepDiff,
-            deepDiffDepth: self._deepDiffDepth,
-            serverOnlyState: self._serverOnlyState,
-          })
+          const result = await self.enter(roomId, initialState, self.untypedOptions(), undefined)
+          // Este handle não devolve o resultado (o tipado sim): a recusa não pode passar em branco.
+          if (result.rejected) self.warn(`could not join room '${roomId}': ${result.reason}`)
           // onRoomJoin hook is called from LiveComponent
         },
 
-        leave: async () => {
-          if (!self.joinedRooms.has(roomId)) return
-          self.joinedRooms.delete(roomId)
-          self._roomsCache = null
-          await self.ctx.roomManager.leaveRoom(self.componentId, roomId)
-          // onRoomLeave hook is called from LiveComponent
-        },
+        leave: () => self.exit(roomId),
 
-        emit: (event: string, data: unknown, options?: RoomEmitOptions): number => {
-          // Issue #15: by default exclude the caller so `room.emit` means
-          // "broadcast to everyone else", matching the historical behaviour.
-          // Callers that want their own `room.on` handler to fire too
-          // (e.g. a state-rebuild trigger) can opt in via { includeSelf: true }.
-          const excludeId = options?.includeSelf ? undefined : self.componentId
-          return self.ctx.roomManager.emitToRoom(roomId, event, data, excludeId)
-        },
+        emit: (event: string, data: unknown, options?: RoomEmitOptions): number =>
+          self.emitTo(roomId, event, data, options),
 
-        on: (event: string, handler: (data: unknown) => void): (() => void) => {
-          const unsubscribe = self.ctx.roomEvents.on('room', roomId, event, self.componentId, handler)
-          self.roomEventUnsubscribers.push(unsubscribe)
-          return unsubscribe
-        },
+        on: (event: string, handler: (data: unknown) => void): (() => void) => self.listen(roomId, event, handler),
 
-        setState: (updates: Partial<Record<string, unknown>>) => {
-          self.ctx.roomManager.setRoomState(roomId, updates, self.componentId)
-        },
+        setState: (updates: Partial<Record<string, unknown>>) => self.setStateOf(roomId, updates),
       }
 
       const proxied = wrapWithStateProxy(
         handle,
         () => self.ctx.roomManager.getRoomState(roomId),
-        (updates) => self.ctx.roomManager.setRoomState(roomId, updates, self.componentId),
+        (updates) => self.setStateOf(roomId, updates),
       )
       this.roomHandles.set(roomId, proxied)
       return proxied
@@ -265,50 +425,56 @@ export class ComponentRoomProxy {
       return createHandle(roomIdOrClass)
     }) as LiveComponentRoomAccessor
 
-    const defaultHandle = this.room ? createHandle(this.room) : null
+    const defaultRoom = this.defaultRoomRefused ? undefined : this.room
+    const defaultHandle = defaultRoom ? createHandle(defaultRoom) : null
+    const noDefaultRoom = () =>
+      new Error(
+        this.defaultRoomRefused
+          ? `Room '${this.room}' is a LiveRoom and cannot be the default room. Use this.$room(RoomClass, id).join()`
+          : 'No default room set',
+      )
 
     Object.defineProperties(proxyFn, {
       id: { get: () => self.room },
       state: { get: () => defaultHandle?.state ?? {} },
       join: {
         value: (initialState?: Record<string, unknown>) => {
-          if (!defaultHandle) throw new Error('No default room set')
-          defaultHandle.join(initialState)
+          if (!defaultHandle) throw noDefaultRoom()
+          return defaultHandle.join(initialState)
         },
       },
       leave: {
         value: () => {
-          if (!defaultHandle) throw new Error('No default room set')
-          defaultHandle.leave()
+          if (!defaultHandle) throw noDefaultRoom()
+          return defaultHandle.leave()
         },
       },
       emit: {
         value: (event: string, data: unknown, options?: RoomEmitOptions) => {
-          if (!defaultHandle) throw new Error('No default room set')
+          if (!defaultHandle) throw noDefaultRoom()
           return defaultHandle.emit(event, data, options)
         },
       },
       on: {
         value: (event: string, handler: (data: unknown) => void) => {
-          if (!defaultHandle) throw new Error('No default room set')
+          if (!defaultHandle) throw noDefaultRoom()
           return defaultHandle.on(event, handler)
         },
       },
       setState: {
         value: (updates: Record<string, unknown>) => {
-          if (!defaultHandle) throw new Error('No default room set')
+          if (!defaultHandle) throw noDefaultRoom()
           defaultHandle.setState(updates)
         },
       },
     })
 
     // Wrap the top-level proxy so $room.players reads from default room state
-    const defaultRoom = this.room
     const wrapped = defaultRoom
       ? wrapWithStateProxy(
           proxyFn,
           () => self.ctx.roomManager.getRoomState(defaultRoom),
-          (updates) => self.ctx.roomManager.setRoomState(defaultRoom, updates, self.componentId),
+          (updates) => self.setStateOf(defaultRoom, updates),
         )
       : proxyFn
 
@@ -332,10 +498,8 @@ export class ComponentRoomProxy {
     const roomId = `${roomClass.roomName}:${instanceId}`
     const self = this
 
-    // Return cached handle if it exists
-    // (mesmo Map dos handles não tipados: um id de sala tem um único handle)
-    const cached = this.roomHandles.get(roomId)
-    if (cached) return cached as TypedRoomHandle<R>
+    const cached = this.typedHandles.get(roomId)
+    if (cached) return cached as unknown as TypedRoomHandle<R>
 
     const handle = {
       get id() {
@@ -357,55 +521,17 @@ export class ComponentRoomProxy {
         return self.ctx.roomManager.getMemberCount?.(roomId) ?? 0
       },
 
-      join: async (payload?: unknown): Promise<RoomJoinResult> => {
-        if (self.joinedRooms.has(roomId)) return {}
-        const result = await self.ctx.roomManager.joinRoom(self.componentId, roomId, self.ws, undefined, undefined, {
-          userId: undefined,
-          payload,
-        })
-        if ('rejected' in result && result.rejected) {
-          return result
-        }
-        self.joinedRooms.add(roomId)
-        self._roomsCache = null
-        // Notify client about server-initiated join with initial state
-        sendImmediate(
-          self.ws,
-          JSON.stringify({
-            type: 'ROOM_JOINED',
-            componentId: self.componentId,
-            roomId: roomId,
-            event: '$room:joined',
-            data: { state: result.state },
-            timestamp: Date.now(),
-          }),
-        )
-        return {}
-      },
+      join: (payload?: unknown): Promise<RoomJoinResult> =>
+        self.enter(roomId, undefined, undefined, { userId: undefined, payload }),
 
-      leave: async () => {
-        if (!self.joinedRooms.has(roomId)) return
-        self.joinedRooms.delete(roomId)
-        self._roomsCache = null
-        await self.ctx.roomManager.leaveRoom(self.componentId, roomId, 'leave')
-      },
+      leave: () => self.exit(roomId),
 
-      emit: (event: string, data: unknown, options?: RoomEmitOptions): number => {
-        // Issue #15: see the untyped handle above for rationale. The default
-        // still excludes the caller; pass `{ includeSelf: true }` to opt in.
-        const excludeId = options?.includeSelf ? undefined : self.componentId
-        return self.ctx.roomManager.emitToRoom(roomId, event, data, excludeId)
-      },
+      emit: (event: string, data: unknown, options?: RoomEmitOptions): number =>
+        self.emitTo(roomId, event, data, options),
 
-      on: (event: string, handler: (data: unknown) => void): (() => void) => {
-        const unsubscribe = self.ctx.roomEvents.on('room', roomId, event, self.componentId, handler)
-        self.roomEventUnsubscribers.push(unsubscribe)
-        return unsubscribe
-      },
+      on: (event: string, handler: (data: unknown) => void): (() => void) => self.listen(roomId, event, handler),
 
-      setState: (updates: Partial<R['state']>) => {
-        self.ctx.roomManager.setRoomState(roomId, updates, self.componentId)
-      },
+      setState: (updates: Partial<R['state']>) => self.setStateOf(roomId, updates),
     }
 
     // Create a Proxy that falls through to the LiveRoom instance for custom methods
@@ -440,8 +566,8 @@ export class ComponentRoomProxy {
     // O Proxy acima cai para os métodos da instância R em runtime; o TS não
     // enxerga isso, daí o cast para o handle tipado.
     const typed = proxied as TypedRoomHandle<R>
-    // Cache compartilhado com os handles não tipados (um id de sala, um handle): o TS não relaciona R genérico a ServerRoomHandle.
-    this.roomHandles.set(roomId, typed as unknown as ServerRoomHandle)
+    // Coleção heterogênea: o R de cada sala é apagado no Map.
+    this.typedHandles.set(roomId, typed as unknown as TypedRoomHandle<AnyLiveRoom>)
     return typed
   }
 
@@ -504,17 +630,27 @@ export class ComponentRoomProxy {
       unsubscribe()
     }
     this.roomEventUnsubscribers = []
+    for (const listener of this.roomListeners) listener.off()
+    this.destroyed = true
 
-    // Only access ctx if we have joined rooms (avoids throwing when no context exists)
-    if (this.joinedRooms.size > 0 && this._cachedCtx) {
-      for (const roomId of this.joinedRooms) {
+    // Sai de tudo: das salas do servidor, das entradas em andamento e das que o
+    // cliente abriu por ROOM_JOIN, que só o gerenciador conhece.
+    const roomManager = this.contextIfAny()?.roomManager
+    if (roomManager) {
+      const roomIds = new Set([
+        ...this.joinedRooms,
+        ...this.joining.keys(),
+        ...roomManager.getComponentRooms(this.componentId),
+      ])
+      for (const roomId of roomIds) {
         // leaveRoom is async but destroy() is sync — fire-and-forget during cleanup
-        const result = this._cachedCtx.roomManager.leaveRoom(this.componentId, roomId)
+        const result = roomManager.leaveRoom(this.componentId, roomId)
         if (result instanceof Promise) result.catch(() => {})
       }
     }
     this.joinedRooms.clear()
     this.roomHandles.clear()
+    this.typedHandles.clear()
     this._roomProxy = null
     this._roomsCache = null
   }
