@@ -113,9 +113,10 @@ export {
   getPersistedState,
   clearPersistedState,
   getRehydratableState,
+  persistenceKey,
   REHYDRATE_MAX_AGE,
 } from './persistence'
-export type { PersistedState } from './persistence'
+export type { PersistedState, PersistenceKeyParts } from './persistence'
 
 // State Validation
 export { StateValidator } from './state-validator'

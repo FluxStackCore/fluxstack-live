@@ -58,6 +58,9 @@ Arquivos: `component/SignedStateRenewer.ts` (throttle), `ComponentRegistry.ts`
   ou ciphertext → `Invalid signature`. Trocar a classe → `Component class mismatch`.
   Nada disso muda com a renovação (testes em
   `__tests__/integration/signed-state-renewal.test.ts`).
+- **Dono (`__owner`):** a assinatura inclui o `session.id` de quem estava logado; retomar com
+  outra sessão (ou sem login) → `State belongs to another user` e mount do zero. Estado
+  feito sem login não tem dono e pode ser retomado depois do login. Singletons não têm dono.
 - **Nonce / skipNonce:** o rehydrate valida com `skipNonce: true` (já era assim), então
   o nonce de um token re-assinado não é consumido como anti-replay na re-hidratação;
   cada renovação gera nonce novo, e o `usedNonces`/high-water mark do caminho

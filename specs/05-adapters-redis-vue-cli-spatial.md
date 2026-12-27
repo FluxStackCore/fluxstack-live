@@ -55,7 +55,8 @@ e continua do estado atual; `rehydrating: Ref<boolean>` durante o pedido.
 - **`persistState`** (padrão `true`, igual ao React): `false` = nunca re-hidrata e não
   grava nada. Ligado, também persiste em `localStorage` com os helpers do client
   (`persistState`/`getRehydratableState`/`clearPersistedState`, chave
-  `fluxstack_component_<nome>`, a mesma do React) e, na primeira conexão, re-hidrata a
+  `fluxstack_component_<persistenceKey>`: componente + hash de sala, usuário e estado
+  inicial, ou de `persistKey`; a mesma regra do React) e, na primeira conexão, re-hidrata a
   partir dele (reload) se o token tiver < 1 h e forma válida (`REHYDRATE_MAX_AGE`).
   Sem `localStorage` (SSR/Node) a persistência é no-op silencioso e fica só a memória.
 - `onRehydrate?: () => void` chamado após re-hidratação aceita. `unmount()` explícito

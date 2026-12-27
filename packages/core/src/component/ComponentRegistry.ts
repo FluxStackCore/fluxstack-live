@@ -564,7 +564,14 @@ export class ComponentRegistry {
         return { success: false, error: 'Component class mismatch - state tampering detected', code: 'INVALID_STATE' }
       }
 
-      const { __componentName, ...cleanState } = clientState
+      // O estado fica no navegador: outra pessoa no mesmo computador, ou a mesma
+      // depois do logout, não pode retomar o de quem estava logado. Estado feito
+      // sem login não tem dono e segue valendo depois dele.
+      if (clientState.__owner !== undefined && clientState.__owner !== authContext.session?.id) {
+        return { success: false, error: 'State belongs to another user', code: 'INVALID_STATE' }
+      }
+
+      const { __componentName, __owner, ...cleanState } = clientState
 
       // Singleton: re-hidratar NÃO pode criar uma instância privada — o cliente
       // volta para a instância compartilhada (entra nela se existir; se o server
@@ -598,7 +605,7 @@ export class ComponentRegistry {
       })
 
       try { internals(component).onConnect() } catch (err) { logSwallowed('onConnect')(err) }
-      try { internals(component).onRehydrate(clientState) } catch (err) { logSwallowed('onRehydrate')(err) }
+      try { internals(component).onRehydrate(cleanState) } catch (err) { logSwallowed('onRehydrate')(err) }
       try { await internals(component).onMount() } catch (err) { logSwallowed('onMount')(err) }
 
       return { success: true, newComponentId: component.id }
@@ -1006,6 +1013,11 @@ export class ComponentRegistry {
     const signedState = this.stateSignature.signState(component.id, {
       ...state,
       __componentName: componentName,
+      // Dono: só quem estava logado pode retomar este estado (ver rehydrateComponent).
+      // Singleton não tem dono: o estado e a assinatura são de todos os conectados.
+      __owner: (component.constructor as LiveComponentClass).singleton === true
+        ? undefined
+        : component.$auth?.session?.id,
     }, version, { compress: true, backup: opts.backup ?? true })
     this.signatureMeta.set(component.id, { name: componentName, version })
     this.signatureRenewer.markSigned(component.id)

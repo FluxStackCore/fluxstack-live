@@ -13,6 +13,56 @@ export const REHYDRATE_MAX_AGE = 60 * 60 * 1000 // 1 hora
 /** Sem `localStorage` (SSR, Node, workers): persistência vira no-op silencioso. */
 const hasStorage = (): boolean => typeof localStorage !== 'undefined'
 
+export interface PersistenceKeyParts {
+  component: string
+  room?: string | undefined
+  userId?: string | undefined
+  /** Estado inicial (props) com que o componente é montado. */
+  props?: unknown
+  /** Identidade escolhida pelo app, no lugar de `props`. */
+  persistKey?: string | undefined
+}
+
+/**
+ * Nome do registro persistido (passe como `name` às funções abaixo).
+ *
+ * Só o nome do componente não basta: `<Item id=1>` e `<Item id=2>` dividiriam o
+ * registro e abrir o item 2 retomaria o 1. Entram a sala, o usuário e o estado
+ * inicial. Use `persistKey` quando o estado inicial muda a cada carga (valor
+ * aleatório, data) ou para separar dois componentes idênticos na mesma página.
+ */
+export function persistenceKey({ component, room, userId, props, persistKey }: PersistenceKeyParts): string {
+  let identity: string
+  try {
+    identity = JSON.stringify([room ?? null, userId ?? null, persistKey ?? null, persistKey === undefined ? props : null])
+  } catch {
+    identity = JSON.stringify([room ?? null, userId ?? null, persistKey ?? null, null])
+  }
+  return `${component}:${hash53(identity)}`
+}
+
+/** cyrb53: hash curto e síncrono, só para nomear registros (não é criptográfico). */
+function hash53(text: string): string {
+  let a = 0xdeadbeef
+  let b = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    a = Math.imul(a ^ c, 2654435761)
+    b = Math.imul(b ^ c, 1597334677)
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
+}
+
+/** Remove registros vencidos: as chaves variam por uso e se acumulariam. */
+function pruneExpired(): void {
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const key = localStorage.key(i)
+    if (key?.startsWith(STORAGE_KEY_PREFIX)) getPersistedState(true, key.slice(STORAGE_KEY_PREFIX.length))
+  }
+}
+
 export interface PersistedState {
   componentName: string
   /** Estado assinado pelo servidor (`SignedState`); validar com `isSignedState` antes de reenviar. */
@@ -31,6 +81,8 @@ export function persistState(
 ): void {
   if (!enabled || !hasStorage()) return
   try {
+    // Só ao criar um registro; as renovações (até uma por segundo) não varrem nada.
+    if (localStorage.getItem(`${STORAGE_KEY_PREFIX}${name}`) === null) pruneExpired()
     localStorage.setItem(`${STORAGE_KEY_PREFIX}${name}`, JSON.stringify({
       componentName: name, signedState, room, userId, lastUpdate: Date.now(),
     }))

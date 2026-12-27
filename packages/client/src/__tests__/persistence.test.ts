@@ -2,7 +2,7 @@
 // quota-exceeded resilience. Zero coverage before this file.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { persistState, getPersistedState, clearPersistedState, getRehydratableState } from '../persistence'
+import { persistState, getPersistedState, clearPersistedState, getRehydratableState, persistenceKey } from '../persistence'
 
 // jsdom-free mock — vitest does not bring a DOM by default for this package.
 class FakeStorage implements Storage {
@@ -177,5 +177,32 @@ describe('sem localStorage (SSR/Node)', () => {
     expect(() => clearPersistedState(true, 'X')).not.toThrow()
     expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
+  })
+})
+
+describe('persistenceKey', () => {
+  const key = (over: Partial<Parameters<typeof persistenceKey>[0]> = {}) =>
+    persistenceKey({ component: 'Item', props: { itemId: 1 }, ...over })
+
+  it('é estável para o mesmo uso', () => {
+    expect(key()).toBe(key())
+  })
+
+  it('separa por estado inicial, sala e usuário', () => {
+    const keys = [key(), key({ props: { itemId: 2 } }), key({ room: 'a' }), key({ room: 'b' }), key({ userId: 'a' })]
+    expect(new Set(keys).size).toBe(keys.length)
+  })
+
+  it('persistKey substitui o estado inicial, mas não a sala nem o usuário', () => {
+    expect(key({ persistKey: 'x', props: { n: 1 } })).toBe(key({ persistKey: 'x', props: { n: 2 } }))
+    expect(key({ persistKey: 'x', room: 'a' })).not.toBe(key({ persistKey: 'x', room: 'b' }))
+  })
+
+  it('persistState descarta entradas vencidas de outras chaves', () => {
+    fake._setRaw('fluxstack_component_Velho', JSON.stringify({ componentName: 'Velho', lastUpdate: 1 }))
+    fake._setRaw('outra-coisa', 'fica')
+    persistState(true, key(), {})
+    expect(fake.getItem('fluxstack_component_Velho')).toBeNull()
+    expect(fake.getItem('outra-coisa')).toBe('fica')
   })
 })

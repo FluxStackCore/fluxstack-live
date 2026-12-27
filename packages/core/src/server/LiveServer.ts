@@ -22,7 +22,7 @@ import { ComponentRegistry } from '../component/ComponentRegistry'
 import { setLiveComponentContext } from '../component/context'
 import type { LiveComponentClass } from '../component/LiveComponent'
 import { RateLimiterRegistry } from '../connection/RateLimiter'
-import { liveLog } from '../debug/LiveLogger'
+import { liveLog, liveWarn } from '../debug/LiveLogger'
 import { decodeBinaryChunk } from '../protocol/binary'
 import { DEFAULT_WS_PATH, MAX_MESSAGE_SIZE, MAX_ROOMS_PER_CONNECTION, MAX_JSON_DEPTH } from '../protocol/constants'
 import { sendImmediate, setResyncHandler } from '../transport/WsSendBatcher'
@@ -234,8 +234,12 @@ export class LiveServer {
     const wsConfig: WebSocketConfig = {
       path: this.options.wsPath ?? DEFAULT_WS_PATH,
       onOpen: (ws) => this.handleOpen(ws),
-      onMessage: (ws, message, isBinary) => this.handleMessage(ws, message, isBinary),
-      onClose: (ws, code, reason) => this.handleClose(ws, code, reason),
+      // Nunca rejeitam: os adapters não esperam a Promise, e no Node/Bun uma
+      // rejeição sem tratamento encerra o processo.
+      onMessage: (ws, message, isBinary) => this.handleMessage(ws, message, isBinary).catch(
+        (error: unknown) => console.error('[LiveServer] message handler failed:', errorMessage(error))),
+      onClose: (ws, code, reason) => this.handleClose(ws, code, reason).catch(
+        (error: unknown) => console.error('[LiveServer] close handler failed:', errorMessage(error))),
       onError: (ws, error) => this.handleError(ws, error),
     }
     await this.transport.registerWebSocket(wsConfig)
@@ -338,7 +342,14 @@ export class LiveServer {
       origin,
     }
 
-    this.connectionManager.registerConnection(ws, connectionId)
+    try {
+      this.connectionManager.registerConnection(ws, connectionId)
+    } catch (error) {
+      // Limite de conexões: recusa só esta. Lançar aqui derrubaria o processo no Express/Fastify.
+      liveWarn('websocket', null, `Connection rejected: ${errorMessage(error)}`)
+      ws.close(1013, 'Server is at capacity')
+      return
+    }
 
     sendImmediate(ws, JSON.stringify({
       type: 'CONNECTION_ESTABLISHED',
@@ -387,6 +398,11 @@ export class LiveServer {
     }
 
     // JSON protocol — check size before parsing
+    // Alguns adapters entregam frames já convertidos (`1`, `null`): só texto e bytes seguem.
+    if (typeof rawMessage !== 'string' && !(rawMessage instanceof ArrayBuffer) && !ArrayBuffer.isView(rawMessage)) {
+      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Invalid message: expected text or binary frame', code: 'INVALID_MESSAGE' }))
+      return
+    }
     const str = typeof rawMessage === 'string' ? rawMessage : new TextDecoder().decode(rawMessage as ArrayBuffer)
     if (str.length > maxSize) {
       sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Message too large', code: 'INVALID_MESSAGE' }))

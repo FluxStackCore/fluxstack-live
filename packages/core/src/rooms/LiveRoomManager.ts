@@ -131,6 +131,8 @@ interface Room {
   instance?: AnyLiveRoom
   /** Resolved binary codec for this room. null = JSON text mode (legacy rooms). */
   codec: RoomCodec | null
+  /** Destruição agendada enquanto a sala está vazia (cancelada quando alguém entra). */
+  emptyTimer?: ReturnType<typeof setTimeout> | undefined
 }
 
 export class LiveRoomManager implements LiveRoomManagerInterface {
@@ -285,6 +287,9 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       }
     }
 
+    clearTimeout(room.emptyTimer)
+    room.emptyTimer = undefined
+
     // Add member (carry the onJoin-populated membership bag for onLeave).
     room.members.set(componentId, {
       componentId,
@@ -335,30 +340,33 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     const room = this.rooms.get(roomId)
     if (!room) return
 
+    // Sai cedo se não for membro (nunca entrou, ou outro caminho já o removeu) e
+    // remove ANTES do hook: fechar a aba passa por cleanupComponent e pelo
+    // destroy(), e onLeave não pode rodar duas vezes para a mesma pessoa.
+    const memberEntry = room.members.get(componentId)
+    if (!memberEntry) return
+    room.members.delete(componentId)
+    this.componentRooms.get(componentId)?.delete(roomId)
+
     // Call onLeave lifecycle hook for LiveRoom-backed rooms (await async cleanup).
-    // Fixes #5 H6: isolate throws so a broken hook cannot prevent member removal
-    // and the downstream broadcasts below.
+    // Fixes #5 H6: isolate throws so a broken hook cannot prevent
+    // the downstream broadcasts below.
     if (room.instance) {
-      const memberEntry = room.members.get(componentId)
       try {
         await room.instance.onLeave({
           componentId,
-          session: memberEntry?.session,
-          userId: memberEntry?.userId,
+          session: memberEntry.session,
+          userId: memberEntry.userId,
           reason: leaveReason,
-          membership: memberEntry?.membership ?? {},
+          membership: memberEntry.membership,
         })
       } catch (err) {
         liveWarn('rooms', componentId, `Room '${roomId}' onLeave threw: ${errorMessage(err)}. Continuing with cleanup.`)
       }
     }
 
-    room.members.delete(componentId)
-
     const now = Date.now()
     room.lastActivity = now
-
-    this.componentRooms.get(componentId)?.delete(roomId)
 
     const memberCount = room.members.size
     liveLog('rooms', componentId, `Component '${componentId}' left room '${roomId}' (${memberCount} members)`)
@@ -397,9 +405,12 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * ignored and the room was always destroyed.
    */
   private scheduleEmptyRoomDestruction(roomId: string): void {
-    setTimeout(async () => {
+    const room = this.rooms.get(roomId)
+    if (!room) return
+    clearTimeout(room.emptyTimer)
+    room.emptyTimer = setTimeout(async () => {
       const currentRoom = this.rooms.get(roomId)
-      if (!currentRoom || currentRoom.members.size !== 0) return
+      if (currentRoom !== room || currentRoom.members.size !== 0) return
 
       // Call onDestroy for LiveRoom-backed rooms. Await the result so
       // Promise<false> is properly honoured, and isolate throws so a
@@ -427,35 +438,37 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     const roomIds = this.componentRooms.get(componentId)
     if (!roomIds || roomIds.size === 0) return
 
+    // Solta o rastreio já: uma entrada feita durante um onLeave assíncrono cria o seu.
+    this.componentRooms.delete(componentId)
+
     const now = Date.now()
     const notifications: { roomId: string; count: number }[] = []
 
     // Phase 1: Call onLeave hooks + remove member from all rooms (no broadcasts yet)
     for (const roomId of roomIds) {
       const room = this.rooms.get(roomId)
-      if (!room) continue
+      const memberEntry = room?.members.get(componentId)
+      if (!room || !memberEntry) continue
+      room.members.delete(componentId)
 
       // Call onLeave lifecycle hook for LiveRoom-backed rooms (await async cleanup).
       // Fixes #5 H6: a single broken onLeave must not interrupt the loop —
       // otherwise the component would remain a member of every subsequent
-      // room and componentRooms.delete() at the end of this method would
-      // never execute, leaking memory and missing leave notifications.
+      // room, leaking memory and missing leave notifications.
       if (room.instance) {
-        const memberEntry = room.members.get(componentId)
         try {
           await room.instance.onLeave({
             componentId,
-            session: memberEntry?.session,
-            userId: memberEntry?.userId,
+            session: memberEntry.session,
+            userId: memberEntry.userId,
             reason: 'disconnect',
-            membership: memberEntry?.membership ?? {},
+            membership: memberEntry.membership,
           })
         } catch (err) {
           liveWarn('rooms', componentId, `Room '${roomId}' onLeave threw during cleanup: ${errorMessage(err)}. Continuing with remaining rooms.`)
         }
       }
 
-      room.members.delete(componentId)
       room.lastActivity = now
       const memberCount = room.members.size
 
@@ -482,8 +495,6 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         timestamp: now
       })
     }
-
-    this.componentRooms.delete(componentId)
   }
 
   /**

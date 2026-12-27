@@ -366,13 +366,14 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
   }
 
   /** Handle binary room frames (0x02 ROOM_EVENT, 0x03 ROOM_STATE) */
-  private handleBinaryFrame(frame: Uint8Array): void {
+  /** `true` quando o frame é deste componente (mesmo que ilegível). */
+  private handleBinaryFrame(frame: Uint8Array): boolean {
     const parsed = parseRoomFrame(frame)
     if (!parsed) {
-      return
+      return false
     }
     if (parsed.componentId !== this.componentId) {
-      return
+      return false
     }
 
     // Decode defensively: a corrupt/truncated/deeply-nested frame must not crash
@@ -382,7 +383,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       data = msgpackDecode(parsed.payload)
     } catch (err) {
       console.warn('[live-client] dropped a corrupt binary room frame:', err)
-      return
+      return true
     }
 
     if (parsed.frameType === BINARY_ROOM_EVENT) {
@@ -397,6 +398,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       room.state = deepMerge(room.state, stateChanges)
       this.dispatchToHandlers(parsed.roomId, '$state:change', stateChanges)
     }
+    return true
   }
 
   /** Dispatch to handlers registered in this.roomHandlers (decoupled from this.rooms). */

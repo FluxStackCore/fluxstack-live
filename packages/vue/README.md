@@ -113,6 +113,7 @@ const {
   autoMount: true,    // Mount when connected (default: true)
   debug: false,       // Log to console (default: false)
   persistState: true, // Rehydrate after reconnect/reload (default: true)
+  persistKey: 'item-1', // Saved-state identity; default: room + user + initial state
   onRehydrate: () => {},
 })
 ```

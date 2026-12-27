@@ -185,7 +185,7 @@ export class LiveConnection {
   private heartbeatInterval: ReturnType<typeof setInterval> | null = null
   private componentCallbacks = new Map<string, ComponentCallback>()
   private binaryCallbacks = new Map<string, (payload: Uint8Array) => void>()
-  private roomBinaryHandlers = new Set<(frame: Uint8Array) => void>()
+  private roomBinaryHandlers = new Set<(frame: Uint8Array) => void | boolean>()
   private _textDecoder = new TextDecoder()
   private pendingRequests = new Map<string, {
     resolve: (value: WebSocketResponse) => void
@@ -202,7 +202,7 @@ export class LiveConnection {
    */
   private uploadAliases = new Map<string, string>()
   /** componentId → mensagens que chegaram antes do registerComponent (ver UNROUTED_TTL_MS). */
-  private unrouted = new Map<string, { at: number; messages: WebSocketResponse[] }>()
+  private unrouted = new Map<string, { at: number; messages: (WebSocketResponse | Uint8Array)[] }>()
   private stateListeners = new Set<StateChangeCallback>()
   private _state: LiveConnectionState = {
     connected: false,
@@ -631,7 +631,7 @@ export class LiveConnection {
   }
 
   /** Guarda mensagem de componente ainda sem callback (entregue no registerComponent). */
-  private bufferUnrouted(componentId: string, response: WebSocketResponse): void {
+  private bufferUnrouted(componentId: string, response: WebSocketResponse | Uint8Array): void {
     const now = Date.now()
     // Descarta entradas vencidas antes de crescer.
     for (const [id, entry] of this.unrouted) {
@@ -724,16 +724,27 @@ export class LiveConnection {
       const callback = this.binaryCallbacks.get(componentId)
       if (callback) callback(payload)
     } else if (frameType === 0x02 || frameType === 0x03) {
-      // BINARY_ROOM_EVENT (0x02) or BINARY_ROOM_STATE (0x03)
+      // BINARY_ROOM_EVENT (0x02) or BINARY_ROOM_STATE (0x03): mesmo cabeçalho de id.
       // Route to all registered room binary handlers (RoomManager instances)
+      let claimed = false
       for (const callback of this.roomBinaryHandlers) {
-        callback(buffer)
+        if (callback(buffer) === true) claimed = true
+      }
+      // Chegou antes de o componente saber o próprio id: entregue no registerComponent.
+      if (!claimed) {
+        const idLen = buffer[1] ?? 0
+        const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + idLen))
+        if (!this.componentCallbacks.has(componentId)) this.bufferUnrouted(componentId, buffer)
       }
     }
   }
 
-  /** Register a handler for binary room frames (0x02 / 0x03). Returns unsubscribe. */
-  registerRoomBinaryHandler(callback: (frame: Uint8Array) => void): () => void {
+  /**
+   * Register a handler for binary room frames (0x02 / 0x03). Returns unsubscribe.
+   * Return `true` when the frame belongs to this handler's component; frames nobody
+   * claims are kept briefly and redelivered when their component registers.
+   */
+  registerRoomBinaryHandler(callback: (frame: Uint8Array) => void | boolean): () => void {
     this.roomBinaryHandlers.add(callback)
     return () => {
       this.roomBinaryHandlers.delete(callback)
@@ -758,7 +769,8 @@ export class LiveConnection {
         for (const msg of buffered.messages) {
           // O callback pode ter sido trocado/removido por uma mensagem anterior.
           if (this.componentCallbacks.get(componentId) !== callback) break
-          callback(msg)
+          if (msg instanceof Uint8Array) this.handleBinaryMessage(msg)
+          else callback(msg)
         }
       }
     }

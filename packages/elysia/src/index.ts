@@ -133,11 +133,11 @@ export class ElysiaTransport implements LiveTransport {
       message(elysiaWs: ElysiaWsLike, rawMessage: unknown) {
         const ws = wrapElysiaWs(elysiaWs)
         const isBinary = rawMessage instanceof ArrayBuffer || rawMessage instanceof Uint8Array
-        // Elysia auto-parses JSON messages into objects. LiveServer expects
-        // raw strings, so re-stringify if needed.
-        const message = (!isBinary && typeof rawMessage === 'object' && rawMessage !== null && !(rawMessage instanceof ArrayBuffer) && !(rawMessage instanceof Uint8Array))
-          ? JSON.stringify(rawMessage)
-          : rawMessage
+        // Elysia auto-parses JSON messages (objects, but also `1`, `true`, `null`).
+        // LiveServer expects raw strings, so re-stringify everything else.
+        const message = isBinary || typeof rawMessage === 'string'
+          ? rawMessage
+          : JSON.stringify(rawMessage)
         config.onMessage(ws, message, isBinary)
       },
       close(elysiaWs: ElysiaWsLike, code?: number, reason?: string) {

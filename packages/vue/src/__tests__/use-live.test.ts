@@ -2,6 +2,7 @@
 // fake: mount, sincronização de estado (STATE_UPDATE / STATE_DELTA), actions,
 // erros, remount após queda e limpeza no unmount.
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { persistenceKey } from '@fluxstack/live-client'
 import { useLive, type UseLiveComponentOptions, type UseLiveComponentReturn } from '../index'
 import { mountWithLive, fakeTransportFactory, flush, type FakeTransport, type Mounted } from './harness'
 
@@ -397,20 +398,22 @@ describe('useLive — persistência em localStorage', () => {
     delete (globalThis as { localStorage?: unknown }).localStorage
   })
 
-  const stored = () => JSON.parse(storage.getItem('fluxstack_component_Todo') ?? 'null') as { signedState: { version: number } } | null
+  const keyFor = (room?: string) => `fluxstack_component_${persistenceKey({ component: 'Todo', room, props: initial })}`
+  const KEY = keyFor()
+  const stored = (key = KEY) => JSON.parse(storage.getItem(key) ?? 'null') as { signedState: { version: number } } | null
 
   it('persiste o signedState do mount e cada renovação (mesma chave do React)', async () => {
     const { t } = setup({ room: 'sala-1' })
     t.current().accept()
     await answerSignedMount(t.current(), 'cmp-1')
-    expect(stored()?.signedState.version).toBe(1)
+    expect(stored(keyFor('sala-1'))?.signedState.version).toBe(1)
     t.current().serverSend({ type: 'STATE_SIGNATURE', componentId: 'cmp-1', payload: { signedState: signed(2, 4) } })
-    expect(stored()?.signedState.version).toBe(2)
-    expect(stored()).toMatchObject({ componentName: 'Todo', room: 'sala-1' })
+    expect(stored(keyFor('sala-1'))?.signedState.version).toBe(2)
+    expect(stored(keyFor('sala-1'))).toMatchObject({ room: 'sala-1' })
   })
 
   it('após um "reload" re-hidrata a partir do localStorage na primeira conexão', async () => {
-    storage.setItem('fluxstack_component_Todo', JSON.stringify({
+    storage.setItem(KEY, JSON.stringify({
       componentName: 'Todo', signedState: signed(7, 9), lastUpdate: Date.now(),
     }))
     const { t, live } = setup()
@@ -425,7 +428,7 @@ describe('useLive — persistência em localStorage', () => {
   })
 
   it('token persistido recusado é apagado e o componente monta', async () => {
-    storage.setItem('fluxstack_component_Todo', JSON.stringify({
+    storage.setItem(KEY, JSON.stringify({
       componentName: 'Todo', signedState: signed(7, 9), lastUpdate: Date.now(),
     }))
     const { t, live } = setup()
@@ -435,11 +438,11 @@ describe('useLive — persistência em localStorage', () => {
     t.current().serverSend({ type: 'COMPONENT_REHYDRATED', requestId: req.requestId, success: false, error: 'State expired' })
     await answerMount(t.current(), 'cmp-1')
     expect(live.mounted.value).toBe(true)
-    expect(storage.getItem('fluxstack_component_Todo')).toBeNull()
+    expect(storage.getItem(KEY)).toBeNull()
   })
 
   it('token persistido com mais de 1 h é ignorado (monta direto)', async () => {
-    storage.setItem('fluxstack_component_Todo', JSON.stringify({
+    storage.setItem(KEY, JSON.stringify({
       componentName: 'Todo', signedState: signed(7, 9), lastUpdate: Date.now() - 2 * 60 * 60 * 1000,
     }))
     const { t } = setup()
@@ -449,7 +452,7 @@ describe('useLive — persistência em localStorage', () => {
   })
 
   it('persistState: false não grava nem lê localStorage', async () => {
-    storage.setItem('fluxstack_component_Todo', JSON.stringify({
+    storage.setItem(KEY, JSON.stringify({
       componentName: 'Todo', signedState: signed(7, 9), lastUpdate: Date.now(),
     }))
     const { t } = setup({ persistState: false })

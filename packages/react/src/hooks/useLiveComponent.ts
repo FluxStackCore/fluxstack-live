@@ -17,10 +17,10 @@ import { useLiveComponents } from '../LiveComponentsProvider'
 import {
   RoomManager,
   persistState,
-  getPersistedState,
+  persistenceKey,
+  getRehydratableState,
   clearPersistedState,
   clientMessages,
-  isSignedState,
   readBroadcast,
   readErrorMessage,
   readErrorCode,
@@ -35,7 +35,7 @@ import {
   toRecord,
 } from '@fluxstack/live-client'
 import type { RoomProxy, RoomServerMessage } from '@fluxstack/live-client'
-import type { ActionCallArgs, ActionCallResult, AnyLiveErrorCode, WebSocketResponse } from '@fluxstack/live'
+import type { ActionCallArgs, ActionCallResult, AnyLiveErrorCode, SignedState, WebSocketResponse } from '@fluxstack/live'
 import { generateId } from '@fluxstack/live-client'
 import { computeStatus, notReadyError as makeNotReadyError } from './readiness'
 
@@ -252,6 +252,12 @@ export interface UseLiveComponentOptions<TState = Record<string, unknown>> exten
   optimistic?: boolean
   syncMode?: 'immediate' | 'debounced' | 'manual'
   persistState?: boolean
+  /**
+   * Identidade do estado salvo no navegador. Por padrão entram o componente, a
+   * sala, o usuário e o estado inicial. Defina quando o estado inicial muda a
+   * cada carga (valor aleatório, data) ou para separar componentes idênticos.
+   */
+  persistKey?: string
   debugLabel?: string
   /** Binary decoder for high-frequency binary state deltas. When set, the component will accept binary WebSocket frames and decode them into state deltas. */
   binaryDecoder?: (buffer: Uint8Array) => Partial<TState> | Record<string, unknown>
@@ -316,6 +322,7 @@ export function useLiveComponent<
     optimistic = true,
     syncMode = 'debounced',
     persistState: persistEnabled = true,
+    persistKey,
     fallbackToLocal = true,
     room,
     userId,
@@ -364,8 +371,25 @@ export function useLiveComponent<
   // Handler refs — keep registration effect stable across state updates
   const handlersRef = useRef({ onStateChange, onRehydrate, onError })
   handlersRef.current = { onStateChange, onRehydrate, onError }
-  const persistMetaRef = useRef({ persistEnabled, componentName, room, userId })
-  persistMetaRef.current = { persistEnabled, componentName, room, userId }
+  // Estado inicial da PRIMEIRA renderização: o que veio depois não muda quem este componente é.
+  const firstPropsRef = useRef(initialState)
+  const persistName = useMemo(
+    () => persistenceKey({ component: componentName, room, userId, props: firstPropsRef.current, persistKey }),
+    [componentName, room, userId, persistKey],
+  )
+  // Assinatura mais recente desta instância: numa reconexão vale mais que o
+  // localStorage, que componentes idênticos na mesma página compartilham.
+  const latestSignedRef = useRef<SignedState | null>(null)
+  const rememberSigned = (signed: SignedState) => {
+    latestSignedRef.current = signed
+    persistState(persistEnabled, persistName, signed, room, userId)
+  }
+  const forgetSigned = () => {
+    latestSignedRef.current = null
+    clearPersistedState(persistEnabled, persistName)
+  }
+  const rememberSignedRef = useRef(rememberSigned)
+  rememberSignedRef.current = rememberSigned
   const binaryDecoderRef = useRef(binaryDecoder)
   binaryDecoderRef.current = binaryDecoder
 
@@ -441,7 +465,7 @@ export function useLiveComponent<
         mountedRef.current = true
 
         if (result.signedState) {
-          persistState(persistEnabled, componentName, result.signedState, room, userId)
+          rememberSignedRef.current(result.signedState)
         }
         if (result.initialState) {
           // Estado inicial vindo do servidor: chaves do estado deste componente.
@@ -483,13 +507,11 @@ export function useLiveComponent<
   const rehydrate = useCallback(async () => {
     if (!connected || rehydratingRef.current || mountingRef.current || mountedRef.current) return false
 
-    const persisted = getPersistedState(persistEnabled, componentName)
+    if (!persistEnabled) return false
+    const persisted = latestSignedRef.current
+      ? { signedState: latestSignedRef.current, room, userId }
+      : getRehydratableState(persistEnabled, persistName)
     if (!persisted) return false
-
-    if (Date.now() - persisted.lastUpdate > 60 * 60 * 1000 || !isSignedState(persisted.signedState)) {
-      clearPersistedState(persistEnabled, componentName)
-      return false
-    }
 
     rehydratingRef.current = true
     setRehydrating(true)
@@ -514,16 +536,16 @@ export function useLiveComponent<
         setTimeout(() => onRehydrate?.(), 0)
         return true
       }
-      clearPersistedState(persistEnabled, componentName)
+      forgetSigned()
       return false
     } catch {
-      clearPersistedState(persistEnabled, componentName)
+      forgetSigned()
       return false
     } finally {
       rehydratingRef.current = false
       setRehydrating(false)
     }
-  }, [connected, componentName, persistEnabled, sendMessageAndWait, onRehydrate])
+  }, [connected, componentName, persistEnabled, persistName, room, userId, sendMessageAndWait, onRehydrate])
 
   // Build a precise error explaining WHY an action can't run right now.
   // Differentiates "WebSocket down" from "component not mounted yet" (#35).
@@ -624,9 +646,22 @@ export function useLiveComponent<
     }
   }, [stateData, debounce, setProperty, localVersion])
 
+  // Tracks whether this hook instance is still mounted. Async callbacks
+  // (rehydrate().then, setTimeout) and the message callback consult it, so a
+  // fast unmount (Strict Mode, route change mid-flight) cannot resurrect state
+  // on a disposed instance.
+  // Efeito próprio, sem deps e ANTES do registro: registerComponent entrega na
+  // hora o que chegou antes (STATE_REHYDRATED, ROOM_JOINED); se a flag só fosse
+  // religada depois, essas mensagens seriam descartadas.
+  const hookAliveRef = useRef(true)
+  useEffect(() => {
+    hookAliveRef.current = true
+    return () => { hookAliveRef.current = false }
+  }, [])
+
   // ===== Register with WebSocket =====
   // Minimal deps — this effect must only re-run when componentId changes.
-  // All other values are read from refs (handlersRef, persistMetaRef, binaryDecoderRef)
+  // All other values are read from refs (handlersRef, rememberSignedRef, binaryDecoderRef)
   // to prevent unregister/register churn on every state update.
   useEffect(() => {
     if (!componentId) return
@@ -636,10 +671,7 @@ export function useLiveComponent<
       // unmount and unregister(). Dropping it avoids poisoning zustand with
       // state that will resurface on the next mount.
       if (!hookAliveRef.current) return
-      const persistSigned = (signedState: unknown) => {
-        const { persistEnabled: pe, componentName: cn, room: r, userId: u } = persistMetaRef.current
-        persistState(pe, cn, signedState, r, u)
-      }
+      const persistSigned = (signedState: SignedState) => { rememberSignedRef.current(signedState) }
       switch (message.type) {
         case 'STATE_UPDATE': {
           const update = readStateUpdate(message)
@@ -735,13 +767,6 @@ export function useLiveComponent<
     }
   }, [componentId, registerComponent, registerBinaryHandler, updateState])
 
-  // Tracks whether this hook instance is still mounted. Set false in the
-  // final cleanup effect. Async callbacks (rehydrate().then, setTimeout)
-  // consult this before calling into mount/setState paths, so that a fast
-  // unmount (Strict Mode, route change mid-flight) cannot resurrect state
-  // on a disposed instance.
-  const hookAliveRef = useRef(true)
-
   // ===== Auto Mount =====
   useEffect(() => {
     if (connected && autoMount && !mountedRef.current && !componentId && !mountingRef.current && !rehydrating && !mountFailed) {
@@ -790,13 +815,10 @@ export function useLiveComponent<
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null
           if (!hookAliveRef.current) return
-          const persisted = getPersistedState(persistEnabled, componentName)
-          if (persisted?.signedState) {
-            // Re-hidratação recusada (assinatura vencida, componente mudou...) → mount normal.
-            rehydrate().then(ok => {
-              if (!ok && hookAliveRef.current && !mountedRef.current) mount()
-            })
-          } else mount()
+          // Sem estado salvo, ou re-hidratação recusada (assinatura vencida, componente mudou...) → mount normal.
+          rehydrate().then(ok => {
+            if (!ok && hookAliveRef.current && !mountedRef.current) mount()
+          })
         }, 100)
       }
     }
@@ -850,14 +872,12 @@ export function useLiveComponent<
   // the timeout fires, we cancel the pending unmount.
   const pendingUnmountRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
-    // Remount: re-arm liveness and cancel any pending unmount.
-    hookAliveRef.current = true
+    // Remount: cancel any pending unmount.
     if (pendingUnmountRef.current) {
       clearTimeout(pendingUnmountRef.current)
       pendingUnmountRef.current = null
     }
     return () => {
-      hookAliveRef.current = false
       debounceTimers.current.forEach(t => clearTimeout(t))
       if (mountedRef.current) {
         pendingUnmountRef.current = setTimeout(() => {

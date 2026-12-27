@@ -33,6 +33,7 @@ import {
   clearPersistedState,
   getRehydratableState,
   persistState,
+  persistenceKey,
   readErrorMessage,
   readErrorCode,
   LiveError,
@@ -219,6 +220,12 @@ export interface UseLiveComponentOptions {
    * `false` = toda (re)conexão monta do zero e nada é gravado.
    */
   persistState?: boolean
+  /**
+   * Identidade do estado salvo no navegador. Por padrão entram o componente, a
+   * sala, o usuário e o estado inicial. Defina quando o estado inicial muda a
+   * cada carga (valor aleatório, data) ou para separar componentes idênticos.
+   */
+  persistKey?: string
   /** Chamado depois de uma re-hidratação aceita pelo servidor. */
   onRehydrate?: () => void
 }
@@ -301,6 +308,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     autoMount = true,
     debug = false,
     persistState: persistEnabled = true,
+    persistKey,
     onRehydrate,
   } = options
 
@@ -323,6 +331,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   }
   const componentId = ref<string | null>(null)
   const latestSigned = shallowRef<SignedState | null>(null)
+  const persistName = persistenceKey({ component: componentName, room, userId, props: initialState, persistKey })
 
   const instanceId = generateId()
 
@@ -345,12 +354,12 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   function rememberSigned(signed: SignedState | undefined | null) {
     if (!signed) return
     latestSigned.value = signed
-    persistState(persistEnabled, componentName, signed, room, userId)
+    persistState(persistEnabled, persistName, signed, room, userId)
   }
 
   function forgetSigned() {
     latestSigned.value = null
-    clearPersistedState(persistEnabled, componentName)
+    clearPersistedState(persistEnabled, persistName)
   }
 
   // Handle server messages (state sync)
@@ -478,7 +487,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     if (!persistEnabled || busy() || !connected.value) return 'none'
 
     // Memória (reconexão) primeiro; senão o que sobreviveu a um reload.
-    const persisted = latestSigned.value ? null : getRehydratableState(persistEnabled, componentName)
+    const persisted = latestSigned.value ? null : getRehydratableState(persistEnabled, persistName)
     const signedState = latestSigned.value ?? persisted?.signedState
     if (!signedState) return 'none'
 

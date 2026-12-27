@@ -18,6 +18,11 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **core**: uploads are bound to the connection that started them; `totalChunks` is computed server-side; chunk size and total bytes are capped; quota applies per connection when anonymous; uploads are cancelled on disconnect; `FILE_UPLOAD_START` requires a component owned by the connection.
 - **core**: `MAX_MESSAGE_SIZE` lowered from 100MB to 4MB and configurable via `maxMessageSize`; binary frames are size-checked too. Elysia adapter sets `maxPayloadLength` (default 4MB).
 - **core**: `actionRateLimit` buckets are per connection, so one client cannot exhaust a singleton's limit for everybody.
+- **core / elysia**: a WebSocket frame such as `1`, `true` or `null` no longer kills the process; it is answered with `INVALID_MESSAGE`. Message and close handlers never reject.
+- **core**: going over `maxConnections` closes the extra connection with code 1013 instead of throwing (which crashed Node on Express/Fastify).
+- **core**: mount props can no longer shadow component members. A client could send `{ $auth: ... }` to forge `this.$auth`, or disable `onAction`. The `this.field` shortcut now exists only for keys of `defaultState`.
+- **core**: signed state is bound to the logged-in user. Rehydrating it as another user, or logged out, is refused and the component mounts from scratch.
+- **client / react / vue**: saved state is keyed by component, room, user and initial state (`persistenceKey`), not only by component name. `<Item id=1>` and `<Item id=2>` used to restore each other's state. New `persistKey` option for when the initial state changes on every load.
 - **core**: msgpack decoder rejects nesting deeper than 64, container counts larger than the remaining buffer, and drops `__proto__`/`constructor`/`prototype` keys.
 
 ### Added
@@ -39,6 +44,9 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 
 - **core**: Node bridge (Express/Fastify) now honours `res.write()` backpressure, and HTTP transport bodies are read with a size cap before buffering — an endless chunked POST could grow memory without bound.
 - **core**: assigning a whole object through the state proxy (`this.state.tags = {...}`) now emits a deep diff; removed keys used to survive on clients.
+- **core**: leaving a room twice, or leaving without being a member, no longer runs `onLeave` (wrong online counts); joining cancels the pending destruction of an empty room.
+- **client**: binary room frames that arrive before the component registers are kept and delivered, instead of lost.
+- **react**: messages kept during mount were discarded, so after a reload the screen showed the initial state while the server had the restored one.
 - **client**: in-flight requests are rejected as soon as the transport closes instead of waiting for the timeout.
 - **vue / plugin-kit / cli**: 15 bugs found by new tests (see `.ai-notes/bugs/2026-09-26-testes-vue-pluginkit-cli.md`), incl. the CLI inspector never recognising mounts.
 - **react**: provider default `maxReconnectAttempts` was 5, contradicting the documented infinite reconnection. Now defaults to infinite.

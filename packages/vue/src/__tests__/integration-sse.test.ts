@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { LiveServer, LiveComponent } from '@fluxstack/live'
 import type { LiveTransport, RawHttpRoute, WebSocketConfig } from '@fluxstack/live'
-import { SseClientTransport } from '@fluxstack/live-client'
+import { SseClientTransport, persistenceKey } from '@fluxstack/live-client'
 import { useLive, type UseLiveComponentOptions, type UseLiveComponentReturn } from '../index'
 import { mountWithLive, until, type Mounted } from './harness'
 
@@ -140,7 +140,7 @@ class MemoryStorage {
 }
 
 type Persisted = { signedState: { data: string } }
-const STORAGE_KEY = 'fluxstack_component_VueBoard'
+const STORAGE_KEY = `fluxstack_component_${persistenceKey({ component: 'VueBoard', props: { count: 0, owner: 'client', tags: {} } })}`
 
 const componentsOnServer = () => server!.registry.getStats().components
 

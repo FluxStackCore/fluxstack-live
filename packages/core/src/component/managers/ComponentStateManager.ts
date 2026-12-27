@@ -326,13 +326,21 @@ export class ComponentStateManager<TState = ComponentState> {
   /**
    * Create getters/setters for each state property directly on `target`.
    * This allows `this.count` instead of `this.state.count` in subclasses.
+   *
+   * Só para as chaves de `defaultState`: o estado inicial inclui props do
+   * navegador, e um atalho criado a partir delas encobriria membros do
+   * componente (`$auth`, `onAction`, `destroy`) ou preencheria campos do servidor.
    */
   applyDirectAccessors(target: object, constructorFn: Function): void {
     let forbidden = _forbiddenSetCache.get(constructorFn)
     if (!forbidden) {
+      const inherited: string[] = []
+      for (let proto: unknown = Object.getPrototypeOf(target); proto; proto = Object.getPrototypeOf(proto)) {
+        inherited.push(...Object.getOwnPropertyNames(proto))
+      }
       forbidden = new Set([
         ...Object.keys(target),
-        ...Object.getOwnPropertyNames(Object.getPrototypeOf(target)),
+        ...inherited,
         'state', '_state', 'ws', 'id', 'room', 'userId', 'broadcastToRoom',
         '$private', '_privateState',
         '$room', '$rooms', 'roomType', 'roomHandles', 'joinedRooms', 'roomEventUnsubscribers',
@@ -342,7 +350,8 @@ export class ComponentStateManager<TState = ComponentState> {
       _forbiddenSetCache.set(constructorFn, forbidden)
     }
 
-    for (const key of Object.keys(this._state as object)) {
+    const { defaultState } = constructorFn as Function & { defaultState?: object }
+    for (const key of Object.keys(defaultState ?? {})) {
       if (!forbidden.has(key)) {
         Object.defineProperty(target, key, {
           get: () => this.bag[key],
