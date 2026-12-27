@@ -91,6 +91,33 @@ interface RemoteSingletonEntry {
   ownerInstanceId: string
   lastState: Record<string, unknown>
   connections: Map<string, GenericWebSocket>
+  uses: Map<string, number>
+}
+
+/** Singleton desta instância. */
+interface LocalSingletonEntry {
+  instance: AnyLiveComponent
+  connections: Map<string, GenericWebSocket>
+  /** Usos por conexão: a mesma página pode montar o singleton mais de uma vez. */
+  uses: Map<string, number>
+}
+
+/** Registra mais um uso da conexão. `true` se é o primeiro. */
+function addUse(uses: Map<string, number>, connId: string): boolean {
+  const count = uses.get(connId) ?? 0
+  uses.set(connId, count + 1)
+  return count === 0
+}
+
+/** Desfaz um uso (ou todos, na desconexão). `true` se a conexão saiu de vez. */
+function dropUse(uses: Map<string, number>, connId: string, all: boolean): boolean {
+  const count = uses.get(connId)
+  if (count === undefined) return false
+  if (!all && count > 1) {
+    uses.set(connId, count - 1)
+    return false
+  }
+  return uses.delete(connId)
 }
 
 /**
@@ -113,7 +140,7 @@ export class ComponentRegistry {
   private wsConnections = new Map<string, GenericWebSocket>()
   private autoDiscoveredComponents = new Map<string, LiveComponentClass>()
   private healthCheckInterval?: ReturnType<typeof setInterval>
-  private singletons = new Map<string, { instance: AnyLiveComponent; connections: Map<string, GenericWebSocket> }>()
+  private singletons = new Map<string, LocalSingletonEntry>()
   private remoteSingletons = new Map<string, RemoteSingletonEntry>()
   private cluster?: IClusterAdapter | undefined
 
@@ -334,6 +361,8 @@ export class ComponentRegistry {
       userId?: string | undefined
       version?: string | undefined
       debugLabel?: string | undefined
+      /** Estado assinado pelo servidor que semeia um singleton (re-hidratação depois de um restart). */
+      singletonSeed?: Record<string, unknown> | undefined
     },
   ): Promise<{ componentId: string; initialState: unknown; signedState: unknown }> {
     const startTime = Date.now()
@@ -372,11 +401,15 @@ export class ComponentRegistry {
       const isSingleton = ComponentClass.singleton === true
       let clusterSingletonId: string | null = null
       if (isSingleton) {
+        // As props vêm do navegador de quem montou primeiro; o estado é de todos.
+        props = options?.singletonSeed ?? {}
+
         // Check local singleton first
         const existing = this.singletons.get(componentName)
         if (existing) {
           const connId = ws.data?.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
           existing.connections.set(connId, ws)
+          const joined = addUse(existing.uses, connId)
           this.ensureWsData(ws, options?.userId)
           ws.data.components.set(existing.instance.id, existing.instance)
 
@@ -392,10 +425,12 @@ export class ComponentRegistry {
             }),
           )
 
-          try {
-            internals(existing.instance).onClientJoin(connId, existing.connections.size)
-          } catch (err) {
-            logSwallowed('onClientJoin')(err)
+          if (joined) {
+            try {
+              internals(existing.instance).onClientJoin(connId, existing.connections.size)
+            } catch (err) {
+              logSwallowed('onClientJoin')(err)
+            }
           }
 
           return { componentId: existing.instance.id, initialState: currentState, signedState }
@@ -407,6 +442,7 @@ export class ComponentRegistry {
           const connId = ws.data?.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
           this.ensureWsData(ws, options?.userId)
           existingRemote.connections.set(connId, ws)
+          addUse(existingRemote.uses, connId)
 
           sendImmediate(
             ws,
@@ -439,6 +475,7 @@ export class ComponentRegistry {
                 ownerInstanceId: owner.instanceId,
                 lastState: isRecord(stored?.state) ? stored.state : {},
                 connections: new Map([[connId, ws]]),
+                uses: new Map([[connId, 1]]),
               }
               this.remoteSingletons.set(componentName, remote)
 
@@ -492,7 +529,7 @@ export class ComponentRegistry {
         const connId = ws.data.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
         const connections = new Map<string, GenericWebSocket>()
         connections.set(connId, ws)
-        this.singletons.set(componentName, { instance: component, connections })
+        this.singletons.set(componentName, { instance: component, connections, uses: new Map([[connId, 1]]) })
 
         // Cluster: save initial state (claim already established with correct ID)
         if (this.cluster) {
@@ -503,7 +540,7 @@ export class ComponentRegistry {
             .catch(logSwallowed('cluster.saveSingletonState'))
         }
 
-        internals(component)[EMIT_OVERRIDE_KEY] = (type: string, payload: unknown) => {
+        internals(component)[EMIT_OVERRIDE_KEY] = (type: string, payload: unknown, onlyTo?: string) => {
           const message: LiveMessage = {
             // emit() aceita qualquer string (tipos custom); o envelope só descreve os conhecidos.
             type: type as LiveMessageType,
@@ -517,6 +554,7 @@ export class ComponentRegistry {
           if (singleton) {
             const dead: string[] = []
             for (const [cId, cWs] of singleton.connections) {
+              if (onlyTo !== undefined && cId !== onlyTo) continue
               try {
                 cWs.send(serialized)
               } catch {
@@ -601,7 +639,14 @@ export class ComponentRegistry {
     signedState: SignedState,
     ws: GenericWebSocket,
     options?: { room?: string | undefined; userId?: string | undefined },
-  ): Promise<{ success: boolean; newComponentId?: string; error?: string; code?: AnyLiveErrorCode }> {
+  ): Promise<{
+    success: boolean
+    newComponentId?: string
+    /** Só em singletons, que não emitem STATE_REHYDRATED. */
+    initialState?: unknown
+    error?: string
+    code?: AnyLiveErrorCode
+  }> {
     try {
       const validation = this.stateSignature.validateState(signedState, { skipNonce: true })
       if (!validation.valid)
@@ -657,8 +702,8 @@ export class ComponentRegistry {
       // reiniciou e ela não existe, o estado assinado pelo próprio server semeia
       // a nova). O estado atual é enviado pelo mount (STATE_UPDATE).
       if (ComponentClass.singleton === true) {
-        const mounted = await this.mountComponent(ws, componentName, cleanState, options)
-        return { success: true, newComponentId: mounted.componentId }
+        const mounted = await this.mountComponent(ws, componentName, {}, { ...options, singletonSeed: cleanState })
+        return { success: true, newComponentId: mounted.componentId, initialState: mounted.initialState }
       }
 
       const finalState = definition ? { ...initialState, ...cleanState } : cleanState
@@ -725,11 +770,35 @@ export class ComponentRegistry {
     return false
   }
 
-  private removeSingletonConnection(componentId: string, connId?: string, _context = 'unmount'): boolean {
+  /** Singleton que continua vivo, com outras conexões, quando `ws` sair. */
+  isSharedBeyond(componentId: string, ws: GenericWebSocket): boolean {
+    for (const [, s] of this.singletons) {
+      if (s.instance.id !== componentId) continue
+      for (const connId of s.connections.keys()) if (connId !== ws.data?.connectionId) return true
+    }
+    return false
+  }
+
+  private removeSingletonConnection(
+    componentId: string,
+    ws?: GenericWebSocket,
+    context: 'unmount' | 'disconnect' = 'unmount',
+  ): boolean {
+    const connId = ws?.data?.connectionId
+    const all = context === 'disconnect'
+
     // Check local singletons
     for (const [name, singleton] of this.singletons) {
       if (singleton.instance.id !== componentId) continue
-      if (connId) singleton.connections.delete(connId)
+      if (connId && dropUse(singleton.uses, connId, all)) {
+        singleton.connections.delete(connId)
+        ws?.data?.components?.delete(componentId)
+        try {
+          internals(singleton.instance).onClientLeave(connId, singleton.connections.size)
+        } catch (err) {
+          logSwallowed('onClientLeave')(err)
+        }
+      }
       if (singleton.connections.size === 0) {
         // Capture final state synchronously BEFORE cleanup destroys the instance
         const finalState = singleton.instance.getSerializableState()
@@ -755,7 +824,7 @@ export class ComponentRegistry {
     // Check remote singletons
     for (const [name, remote] of this.remoteSingletons) {
       if (remote.componentId !== componentId) continue
-      if (connId) remote.connections.delete(connId)
+      if (connId && dropUse(remote.uses, connId, all)) remote.connections.delete(connId)
       if (remote.connections.size === 0) {
         this.remoteSingletons.delete(name)
       }
@@ -766,34 +835,11 @@ export class ComponentRegistry {
   }
 
   unmountComponent(componentId: string, ws?: GenericWebSocket) {
+    if (this.removeSingletonConnection(componentId, ws)) return
+
     const component = this.components.get(componentId)
-    if (!component) {
-      // May be a remote singleton — try to remove the connection
-      if (ws) {
-        const connId = ws.data?.connectionId
-        this.removeSingletonConnection(componentId, connId, 'unmount')
-      }
-      return
-    }
-
-    if (ws) {
-      const connId = ws.data?.connectionId
-      ws.data?.components?.delete(componentId)
-
-      if (this.isSingletonComponent(componentId)) {
-        const singleton = this.singletons.get(this.getSingletonName(componentId) || '')
-        const remaining = singleton ? singleton.connections.size - 1 : 0
-        try {
-          internals(component).onClientLeave(connId || 'unknown', Math.max(0, remaining))
-        } catch (err) {
-          logSwallowed('onClientLeave')(err)
-        }
-      }
-
-      if (this.removeSingletonConnection(componentId, connId, 'unmount')) return
-    } else {
-      if (this.removeSingletonConnection(componentId, undefined, 'unmount')) return
-    }
+    if (!component) return
+    ws?.data?.components?.delete(componentId)
 
     component.destroy?.()
     this.forgetSignedState(componentId)
@@ -801,13 +847,6 @@ export class ComponentRegistry {
     this.components.delete(componentId)
     this.wsConnections.delete(componentId)
     unregisterComponentLogging(componentId)
-  }
-
-  private getSingletonName(componentId: string): string | null {
-    for (const [name, s] of this.singletons) {
-      if (s.instance.id === componentId) return name
-    }
-    return null
   }
 
   /** Find a remote singleton entry by componentId. */
@@ -1066,7 +1105,7 @@ export class ComponentRegistry {
           logSwallowed('onDisconnect')(err)
         }
       }
-      if (!this.removeSingletonConnection(componentId, connId || undefined, 'disconnect')) {
+      if (!this.removeSingletonConnection(componentId, ws, 'disconnect')) {
         this.cleanupComponent(componentId)
       }
     }

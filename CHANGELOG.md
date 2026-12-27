@@ -36,6 +36,7 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **core**: mount props can no longer shadow component members. A client could send `{ $auth: ... }` to forge `this.$auth`, or disable `onAction`. The `this.field` shortcut now exists only for keys of `defaultState`.
 - **core**: signed state is bound to the logged-in user. Rehydrating it as another user, or logged out, is refused and the component mounts from scratch.
 - **client / react / vue**: saved state is keyed by component, room, user and initial state (`persistenceKey`), not only by component name. `<Item id=1>` and `<Item id=2>` used to restore each other's state. New `persistKey` option for when the initial state changes on every load.
+- **core**: props sent on mount are ignored for singletons; the first visitor used to define the state everyone sees. The state starts from `defaultState` (or from the state saved by the server).
 - **core**: msgpack decoder rejects nesting deeper than 64, container counts larger than the remaining buffer, and drops `__proto__`/`constructor`/`prototype` keys.
 
 ### Added
@@ -66,6 +67,7 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 - **react**: provider default `maxReconnectAttempts` was 5, contradicting the documented infinite reconnection. Now defaults to infinite.
 - **core**: lifecycle-hook and cluster-persistence errors in `ComponentRegistry` are logged instead of silently swallowed.
 - **core**: a key removed below `deepDiffDepth` (default 3) never disappeared, on the server or on clients. The delta now marks it, for component and room state.
+- **core**: singletons — using one twice on the same connection counts both uses, so unmounting one keeps the other, and `onClientJoin`/`onClientLeave` run once per connection; `onClientLeave` also runs when the connection drops; the `ERROR` event of a failed action goes only to its caller; a connection leaving no longer takes the singleton out of its rooms.
 - Tests: Redis test files no longer share a database (parallel `flushdb` wiped each other); cluster tests wait on conditions instead of fixed sleeps; perf benchmarks get 30s timeouts.
 
 ## [0.9.0] - 2026-04-16
