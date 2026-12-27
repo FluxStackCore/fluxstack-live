@@ -147,6 +147,8 @@ export class ComponentRegistry {
   private healthCheckInterval?: ReturnType<typeof setInterval>
   private singletons = new Map<string, LocalSingletonEntry>()
   private remoteSingletons = new Map<string, RemoteSingletonEntry>()
+  /** Com cluster, criar um singleton espera a rede: quem chega no meio aguarda o primeiro. */
+  private creatingSingletons = new Map<string, Promise<void>>()
   private cluster?: IClusterAdapter | undefined
 
   private authManager: LiveAuthManager
@@ -372,6 +374,7 @@ export class ComponentRegistry {
     },
   ): Promise<{ componentId: string; initialState: unknown; signedState: unknown }> {
     const startTime = Date.now()
+    let singletonReady = () => {}
 
     try {
       const definition = this.definitions.get(componentName)
@@ -409,6 +412,20 @@ export class ComponentRegistry {
       if (isSingleton) {
         // As props vêm do navegador de quem montou primeiro; o estado é de todos.
         props = options?.singletonSeed ?? {}
+
+        if (this.cluster) {
+          while (this.creatingSingletons.has(componentName)) await this.creatingSingletons.get(componentName)
+          this.creatingSingletons.set(
+            componentName,
+            new Promise<void>((resolve) => {
+              singletonReady = () => {
+                this.creatingSingletons.delete(componentName)
+                singletonReady = () => {}
+                resolve()
+              }
+            }),
+          )
+        }
 
         // Check local singleton first
         const existing = this.singletons.get(componentName)
@@ -536,6 +553,7 @@ export class ComponentRegistry {
         const connections = new Map<string, GenericWebSocket>()
         connections.set(connId, ws)
         this.singletons.set(componentName, { instance: component, connections, uses: new Map([[connId, 1]]) })
+        singletonReady()
 
         // Cluster: save initial state (claim already established with correct ID)
         if (this.cluster) {
@@ -636,6 +654,8 @@ export class ComponentRegistry {
         console.error(`Failed to mount component ${componentName}:`, error)
       }
       throw error
+    } finally {
+      singletonReady()
     }
   }
 

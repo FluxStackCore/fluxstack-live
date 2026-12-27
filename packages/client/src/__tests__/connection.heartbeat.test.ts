@@ -72,6 +72,15 @@ describe('batimento', () => {
     expect(await outcome).toBe('CONNECTION_LOST')
   })
 
+  it('conexão presa fechando (sem o aviso de fechamento) é trocada no batimento seguinte', async () => {
+    connect('responde')
+    await vi.advanceTimersByTimeAsync(BEAT / 2)
+    created[0]!.isOpen = false
+    await vi.advanceTimersByTimeAsync(BEAT * 2)
+    expect(created).toHaveLength(2)
+    expect(conn.state.connected).toBe(true)
+  })
+
   it('conexão que morre antes do primeiro intervalo também é percebida', async () => {
     connect('responde')
     await vi.advanceTimersByTimeAsync(0)

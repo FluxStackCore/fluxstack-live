@@ -372,6 +372,11 @@ export class LiveConnection {
           this.proven.add(mode)
           this.autoWsFailures = 0
           this.log('Connected', { transport: transport.kind })
+          // Antes de tudo: sem isto a conexão que caiu ocuparia o lugar da pessoa nas salas.
+          if (this.resumeToken) {
+            this.sendMessage(clientMessages.replaceConnection(this.resumeToken)).catch(() => {})
+            this.resumeToken = null
+          }
           this.beginAuthExchange()
           this.setState({ connected: true, connecting: false, transport: transport.kind })
           this.reconnectAttempts = 0
@@ -522,6 +527,9 @@ export class LiveConnection {
     }
   }
 
+  /** Segredo da conexão atual, para encerrá-la no servidor ao voltar de uma queda (servidor 0.11+). */
+  private resumeToken: string | null = null
+
   /** PINGs seguidos que não puderam ser enviados. */
   private failedBeats = 0
   /** Intervalos seguidos sem receber nada. */
@@ -540,7 +548,8 @@ export class LiveConnection {
     // Já na abertura: sem o primeiro PONG, uma queda neste intervalo passaria despercebida.
     this.beat()
     this.heartbeatInterval = setInterval(() => {
-      if (!this.transport?.isOpen) return
+      // Sem rede, o navegador pode deixar o WebSocket "fechando" por muito tempo, sem avisar.
+      if (!this.transport?.isOpen) return this.heartbeatLost()
       if (this.heardFromServer) this.silentBeats = 0
       else if (this.serverAnswersPing) this.silentBeats++
       this.heardFromServer = false
@@ -550,7 +559,7 @@ export class LiveConnection {
   }
 
   private beat(): void {
-    this.sendMessage(clientMessages.ping()).then(
+    this.sendMessage(clientMessages.ping(this.options.heartbeatInterval)).then(
       () => {
         this.failedBeats = 0
       },
@@ -613,6 +622,8 @@ export class LiveConnection {
         connectionId: response.connectionId || null,
         authenticated: isRecord(established) && established.authenticated === true,
       })
+      if (isRecord(established) && typeof established.resumeToken === 'string')
+        this.resumeToken = established.resumeToken
 
       // Send AUTH message if credentials provided (always via socket, never in URL)
       if (this.hasCredentials()) {

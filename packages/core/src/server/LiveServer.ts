@@ -32,6 +32,7 @@ import { liveLog, liveWarn } from '../debug/LiveLogger'
 import { decodeBinaryChunk } from '../protocol/binary'
 import { DEFAULT_WS_PATH, MAX_MESSAGE_SIZE, MAX_ROOMS_PER_CONNECTION, MAX_JSON_DEPTH } from '../protocol/constants'
 import { sendImmediate, setResyncHandler } from '../transport/WsSendBatcher'
+import { randomToken } from '../transport/http-common'
 import { SseConnectionHub, type SseTransportOptions } from '../transport/sse'
 import { HttpPollingHub, type HttpPollingTransportOptions } from '../transport/http-polling'
 import { sanitizePayload } from '../security/sanitize'
@@ -45,6 +46,19 @@ import { generateLiveComponentsFile } from '../build/index'
 import { generateId as defaultGenerateId } from '../utils/generateId'
 import { errorMessage } from '../utils/errors'
 import { LiveError, errorCode, type AnyLiveErrorCode } from '../protocol/errors'
+
+/** Silêncio que encerra uma conexão com batimento. Abas em segundo plano só batem 1 vez por minuto. */
+const MIN_SILENCE_MS = 120_000
+const SILENCE_CHECK_MS = 15_000
+
+interface OpenConnection {
+  ws: GenericWebSocket
+  /** Segredo desta conexão: quem o apresenta numa conexão nova pode encerrar esta. */
+  resumeToken: string
+  lastSeen: number
+  /** Silêncio tolerado; 0 = cliente que não diz o intervalo do batimento (não é cobrado). */
+  silenceLimit: number
+}
 
 export interface LiveServerOptions {
   /** Transport adapter (Elysia, Express, etc.) */
@@ -150,6 +164,9 @@ export class LiveServer {
   public httpPollingHub: HttpPollingHub | null = null
   /** Connections with a backpressure resync coalesced for the current microtask. */
   private _pendingResync = new Set<GenericWebSocket>()
+  /** Conexões abertas, por `connectionId`. */
+  private open = new Map<string, OpenConnection>()
+  private silenceTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(options: LiveServerOptions) {
     this.options = options
@@ -248,6 +265,9 @@ export class LiveServer {
       await this.registry.autoDiscoverComponents(this.options.componentsPath)
     }
 
+    this.silenceTimer = setInterval(() => this.closeSilent(), SILENCE_CHECK_MS)
+    ;(this.silenceTimer as { unref?: () => void }).unref?.()
+
     // Register WebSocket handler
     const wsConfig: WebSocketConfig = {
       path: this.options.wsPath ?? DEFAULT_WS_PATH,
@@ -329,6 +349,7 @@ export class LiveServer {
    * Graceful shutdown.
    */
   async shutdown(): Promise<void> {
+    if (this.silenceTimer) clearInterval(this.silenceTimer)
     this.sseHub?.closeAll()
     this.httpPollingHub?.closeAll()
     this.registry.cleanup()
@@ -375,20 +396,57 @@ export class LiveServer {
       return
     }
 
+    const resumeToken = randomToken()
+    this.open.set(connectionId, { ws, resumeToken, lastSeen: Date.now(), silenceLimit: 0 })
+
     sendImmediate(
       ws,
       JSON.stringify({
         type: 'CONNECTION_ESTABLISHED',
         connectionId,
+        resumeToken,
       }),
     )
 
     liveLog('websocket', null, `Connection opened: ${connectionId}`)
   }
 
+  /** Encerra já, sem esperar o transporte notar que a rede do outro lado sumiu. */
+  private async dropConnection({ ws }: OpenConnection, reason: string): Promise<void> {
+    const cleaned = this.handleClose(ws, 4000, reason)
+    try {
+      ws.close(4000, reason)
+    } catch {
+      /* já caiu */
+    }
+    await cleaned
+  }
+
+  /** O cliente voltou de uma queda: a conexão anterior dele sai das salas na hora. */
+  private async replaceConnection(ws: GenericWebSocket, token: unknown): Promise<void> {
+    if (typeof token !== 'string') return
+    for (const previous of this.open.values()) {
+      if (previous.resumeToken !== token || previous.ws === ws) continue
+      return this.dropConnection(previous, 'Replaced by a newer connection')
+    }
+  }
+
+  private closeSilent(): void {
+    const now = Date.now()
+    for (const connection of Array.from(this.open.values())) {
+      const { silenceLimit, lastSeen } = connection
+      if (silenceLimit === 0 || now - lastSeen <= silenceLimit) continue
+      this.dropConnection(connection, 'No heartbeat').catch((error: unknown) =>
+        console.error('[LiveServer] close handler failed:', errorMessage(error)),
+      )
+    }
+  }
+
   private async handleMessage(ws: GenericWebSocket, rawMessage: unknown, isBinary: boolean): Promise<void> {
     // Rate limit
     const connectionId = ws.data?.connectionId
+    const connection = this.open.get(connectionId)
+    if (connection) connection.lastSeen = Date.now()
     if (connectionId) {
       const limiter = this.rateLimiter.get(connectionId)
       if (!limiter.tryConsume()) {
@@ -526,7 +584,16 @@ export class LiveServer {
     // Heartbeat do cliente: sem a resposta ele não distingue conexão ociosa de conexão morta.
     if (parsed.type === 'PING') {
       const requestId = typeof parsed.requestId === 'string' ? parsed.requestId : undefined
+      const { every } = parsed
+      if (connection && typeof every === 'number' && every > 0) {
+        connection.silenceLimit = Math.max(every * 4, MIN_SILENCE_MS)
+      }
       sendImmediate(ws, JSON.stringify({ type: 'PONG', requestId }))
+      return
+    }
+
+    if (parsed.type === 'CONNECTION_REPLACE') {
+      await this.replaceConnection(ws, parsed.token)
       return
     }
 
@@ -695,6 +762,8 @@ export class LiveServer {
 
   private async handleClose(ws: GenericWebSocket, _code: number, _reason: string): Promise<void> {
     const connectionId = ws.data?.connectionId
+    // Já encerrada por `dropConnection`: este é o aviso atrasado do transporte.
+    if (connectionId && !this.open.delete(connectionId)) return
     const componentCount = ws.data?.components?.size || 0
 
     // Clean up rooms for each componentId (NOT connectionId — rooms are keyed by componentId)
@@ -893,7 +962,7 @@ export class LiveServer {
             JSON.stringify({
               type: 'ERROR',
               componentId,
-              error: `Clients cannot emit '${message.payload.event}' in this room`,
+              error: `Clients cannot emit '${message.payload.event}' in this room (not in clientEvents)`,
               code: 'ROOM_DENIED',
               requestId: message.requestId,
             }),

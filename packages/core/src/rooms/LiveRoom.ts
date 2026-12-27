@@ -87,10 +87,10 @@ export interface LiveRoomOptions {
   codec?: RoomCodecOption
   /**
    * Events a member's browser may emit (`$room.emit` on the client). Others are refused with
-   * `ROOM_DENIED`; server code is not affected. Undefined = any event, so a member can forge
-   * events your server also emits. Use `[]` for server-only events.
+   * `ROOM_DENIED`; server code is not affected. Default: none. `'*'` allows any event, so a
+   * member can forge the ones your server emits.
    */
-  clientEvents?: readonly string[]
+  clientEvents?: readonly string[] | '*'
 }
 
 // ===== LiveRoom Base Class =====

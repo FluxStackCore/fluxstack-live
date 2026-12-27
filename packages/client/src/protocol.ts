@@ -108,6 +108,7 @@ export type OutgoingClientMessage =
   | FileUploadChunkMessage
   | FileUploadCompleteMessage
   | HeartbeatMessage
+  | ReplaceConnectionMessage
 
 /**
  * Heartbeat do `LiveConnection`. O servidor responde `PONG` (desde 0.11); os
@@ -115,6 +116,14 @@ export type OutgoingClientMessage =
  */
 export interface HeartbeatMessage {
   type: 'PING'
+  /** Intervalo do batimento, em ms: o servidor encerra a conexão que passa muito dele em silêncio. */
+  every: number
+}
+
+/** Primeira mensagem depois de uma queda: o servidor encerra a conexão anterior, dona do token. */
+export interface ReplaceConnectionMessage {
+  type: 'CONNECTION_REPLACE'
+  token: string
 }
 
 export type OutgoingMessageType = OutgoingClientMessage['type']
@@ -194,8 +203,12 @@ export const clientMessages = {
     return { type: 'ROOM_STATE_SET', componentId, roomId, payload: { state }, timestamp: Date.now() }
   },
 
-  ping(): HeartbeatMessage {
-    return { type: 'PING' }
+  ping(every: number): HeartbeatMessage {
+    return { type: 'PING', every }
+  },
+
+  replaceConnection(token: string): ReplaceConnectionMessage {
+    return { type: 'CONNECTION_REPLACE', token }
   },
 } as const
 

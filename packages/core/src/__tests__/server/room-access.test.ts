@@ -97,9 +97,9 @@ describe('ROOM_EMIT em sala com classe', () => {
     expect(client.received.find((m) => m.requestId === 'score')).toMatchObject({ code: 'ROOM_DENIED' })
   })
 
-  it('sem clientEvents, continua como antes', async () => {
+  it('sem clientEvents, nenhum evento do navegador passa', async () => {
     const { heard, emit } = await twoMembers('chat:1')
     await emit('msg')
-    expect(heard).toEqual(['msg'])
+    expect(heard).toEqual([])
   })
 })

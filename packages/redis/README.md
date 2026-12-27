@@ -8,7 +8,6 @@ One server owns the instance. The others forward actions to it through Redis and
 >
 > - **Rooms do not cross instances.** Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server.
 > - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
-> - Two simultaneous first mounts of a singleton on the same server can leave the second client without a working instance.
 >
 >   A single server is not affected by any of this.
 

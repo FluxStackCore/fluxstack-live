@@ -14,7 +14,7 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 
 - **core, elysia, express, fastify**: the `httpPrefix` routes (`/stats`, `/components`, `/rooms/:roomId/messages`, `/rooms/:roomId/emit`) answer 403 unless the new `authorizeHttp(request)` option accepts the request. Before, anyone could list room and component ids and publish into any room, password-protected ones included. **Breaking** if you call them: pass `authorizeHttp`.
 - **core**: the `room` sent on mount goes through the auth provider's `authorizeRoom`, like `ROOM_JOIN`; a refusal answers `AUTH_DENIED`. It no longer enters rooms backed by a `LiveRoom` class: join those from the server.
-- **core**: new `LiveRoom.$options.clientEvents` lists the events a member's browser may emit. Without it any member can still emit any event, including the ones your server emits.
+- **core**: **breaking** — in rooms backed by a `LiveRoom` class, browsers can only emit the events listed in the new `$options.clientEvents`; without it, none (`'*'` allows any). Before, any member could forge the events your server emits. Rooms without a class are not affected.
 - **core**: `setValue` called by the client follows `updatableFields`, like `PROPERTY_UPDATE`. Before, listing it in `publicActions` opened every field.
 - **core**: `CALL_ACTION`, `PROPERTY_UPDATE` and every room message now require the target component to belong to the calling connection. Before, any client that learned a `componentId` (they leak through room broadcasts) could run actions, write state or emit/leave rooms as another user.
 - **core**: `static actionAuth` is evaluated against the **caller's** connection auth, not the component's `$auth`. In singletons the latter belongs to whoever mounted first, so every later client inherited those permissions. Cluster-forwarded actions now carry the caller session (`ClusterActionRequest.callerSession`).
@@ -57,6 +57,9 @@ Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack
 
 - **core/build**: `liveStripPlugin` sent an empty `defaultState` and no actions to the browser when the state type was written inline (`LiveComponent<{ count: number }>`), and got lost with braces inside strings, comments and type annotations. `serverDir` works. A `defaultState` that uses an imported constant now stops the build with the file and the reason, instead of breaking in the browser.
 - **client**: a server restart no longer moves the page from SSE (or WebSocket) to HTTP until reload. A transport that already worked gets about a minute of retries before the next one is tried, and is tried first again on the following reconnection.
+- **core/client**: after a network drop the server had not noticed, the old connection stayed in the rooms and the person was counted twice (or was refused by `maxMembers`). The client now names its previous connection when it comes back and the server closes it at once. A connection whose heartbeat stops for about 2 minutes is closed too.
+- **client**: a WebSocket stuck closing without a `close` event (network gone) kept `connected: true` indefinitely; the next heartbeat now replaces it.
+- **core**: with a cluster adapter, two simultaneous first mounts of a singleton on the same server left the second client without a working instance.
 - **client**: `useLive` uses `wss://` on HTTPS pages.
 - **core**: `componentsPath` accepts a relative path and works with Node.js on Windows; a component file that fails to load is reported instead of silently skipped.
 - **elysia / express / fastify**: `/live-client.js` answered 404 on Bun. **express / fastify**: the helpers accept `sse` and `http`.

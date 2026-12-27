@@ -153,7 +153,7 @@ export class Chat extends LiveComponent<typeof Chat.defaultState, {}, ChatEvents
 }
 ```
 
-**Rooms** (`LiveRoom`) have their own state, private data, member limit and typed events. There is a full example in the [repository README](https://github.com/FluxStackCore/fluxstack-live#what-a-component-can-be). Declare `clientEvents` in the room's `$options`: without it, a member's browser may emit any event.
+**Rooms** (`LiveRoom`) have their own state, private data, member limit and typed events. There is a full example in the [repository README](https://github.com/FluxStackCore/fluxstack-live#what-a-component-can-be). Browsers can only emit the events listed in `clientEvents`, in the room's `$options`.
 
 ## `LiveServer` options
 

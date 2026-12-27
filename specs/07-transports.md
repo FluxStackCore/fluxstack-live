@@ -174,3 +174,11 @@ new LiveConnection({ transport })
 - Em cluster, a conexão SSE é fixa numa instância (como WS): o balanceador
   precisa de sticky session **ou** de rotear o POST pelo token. O hub não
   compartilha sessões entre instâncias.
+
+## Conexão que cai sem avisar (0.11)
+
+- `CONNECTION_ESTABLISHED` traz `resumeToken`, um segredo da conexão. Ao voltar de uma queda, a primeira mensagem do cliente é
+  `{ type: 'CONNECTION_REPLACE', token }`: o servidor encerra a conexão antiga (código 4000) e ela sai das salas na hora.
+- `PING` traz `every` (intervalo em ms). Sem nenhuma mensagem por 4 intervalos, no mínimo 2 minutos, o servidor encerra a conexão.
+  Cliente que não manda `every` (0.10) não é cobrado.
+- No cliente, um WebSocket preso em "fechando" é trocado no batimento seguinte.

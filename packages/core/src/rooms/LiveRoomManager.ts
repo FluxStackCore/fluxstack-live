@@ -963,11 +963,23 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     return this.rooms.get(roomId)?.serverOnlyState ?? false
   }
 
-  /** `clientEvents` da LiveRoom; sem a opção (ou sem classe), o cliente emite qualquer evento. */
+  /** Sala com classe: só o que está em `clientEvents`. Sala sem classe: qualquer evento. */
   canClientEmit(roomId: string, event: string): boolean {
-    const allowed = this.roomRegistry?.resolveFromId(roomId)?.$options?.clientEvents
-    return !allowed || allowed.includes(event)
+    const roomClass = this.roomRegistry?.resolveFromId(roomId)
+    if (!roomClass) return true
+    const allowed = roomClass.$options?.clientEvents
+    if (allowed === '*' || allowed?.includes(event)) return true
+    if (!allowed && !this.warnedClientEvents.has(roomClass)) {
+      this.warnedClientEvents.add(roomClass)
+      console.warn(
+        `[LiveRoom] '${roomClass.roomName}' refused an event emitted by a browser. ` +
+          `List the ones browsers may emit: static $options = { clientEvents: ['name'] }`,
+      )
+    }
+    return false
   }
+  /** Classes sem `clientEvents` já avisadas. */
+  private warnedClientEvents = new WeakSet<object>()
 
   /** Sala com classe LiveRoom registrada: só se entra pelo servidor, com `$room(Classe, id).join()`. */
   isTypedRoom(roomId: string): boolean {
