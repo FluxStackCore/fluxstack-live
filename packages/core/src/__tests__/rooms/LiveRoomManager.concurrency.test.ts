@@ -189,6 +189,14 @@ describe('sair durante a entrada', () => {
   })
 })
 
+describe('conexão já fechada', () => {
+  it('ROOM_JOIN que esperava autorização quando a conexão caiu não vira membro', async () => {
+    const closed = { ...newWs(), readyState: 3 } as unknown as GenericWebSocket
+    expect((await mgr.joinRoom('a', 'livre', closed)).rejected).toBe(true)
+    expect(mgr.getStats()).toMatchObject({ totalRooms: 0 })
+  })
+})
+
 describe('hooks que não terminam ou chamam a própria sala', () => {
   it('onJoin travado: a saída desiste de esperar e a pessoa não vira membro depois', async () => {
     vi.useFakeTimers()

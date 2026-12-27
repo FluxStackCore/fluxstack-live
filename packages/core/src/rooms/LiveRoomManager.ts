@@ -220,6 +220,9 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       throw new Error('Invalid room name. Must be 1-64 alphanumeric characters, hyphens, underscores, dots, or colons.')
     }
 
+    // A limpeza da conexão já passou: ninguém tiraria este membro da sala.
+    if (ws?.readyState === 3) return { rejected: true, reason: 'Connection is closed' }
+
     // Síncrono: componentes leem `room.state` logo depois de join() sem await.
     const room = this.openRoom(componentId, roomId, initialState, options)
     return this.inOrder(componentId, roomId, () =>
