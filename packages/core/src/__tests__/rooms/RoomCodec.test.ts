@@ -453,3 +453,16 @@ describe('codec interop', () => {
     expect(fromMsgpack).toEqual(fromJson)
   })
 })
+
+describe('jsonCodec na rede', () => {
+  // O cliente distingue JSON de msgpack pelo tamanho; um byte só ("5") seria ambíguo.
+  it('nunca gera um payload de um byte, e continua sendo JSON válido', () => {
+    const bytes = jsonCodec.encode(5)
+    expect(bytes.length).toBeGreaterThan(1)
+    expect(jsonCodec.decode(bytes)).toBe(5)
+  })
+
+  it('undefined vira null em vez de um payload vazio', () => {
+    expect(jsonCodec.decode(jsonCodec.encode(undefined))).toBeNull()
+  })
+})

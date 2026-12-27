@@ -457,7 +457,10 @@ export const msgpackCodec: RoomCodec = {
 
 export const jsonCodec: RoomCodec = {
   encode(data: unknown): Uint8Array {
-    return encoder.encode(JSON.stringify(data))
+    // `undefined` não existe em JSON. E um único byte ("5") também é msgpack
+    // válido: o espaço deixa o cliente distinguir os dois formatos.
+    const json = JSON.stringify(data) ?? 'null'
+    return encoder.encode(json.length === 1 ? ` ${json}` : json)
   },
   decode(buf: Uint8Array): unknown {
     return JSON.parse(decoder.decode(buf))

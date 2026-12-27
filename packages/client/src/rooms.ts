@@ -86,6 +86,17 @@ function msgpackDecode(buf: Uint8Array): unknown {
   return _decodeAt(buf, 0, 0).value
 }
 
+/**
+ * O frame não diz o codec da sala. Texto JSON começa num byte que em msgpack é
+ * um inteiro de 1 byte: se sobrou conteúdo depois dele, o payload é JSON
+ * (`codec: 'json'`). Lança se não for nenhum dos dois.
+ */
+function decodeRoomPayload(buf: Uint8Array): unknown {
+  const first = buf[0]
+  if (first === undefined || first >= 0x80 || buf.length === 1) return msgpackDecode(buf)
+  return JSON.parse(_decoder.decode(buf))
+}
+
 function _decodeAt(buf: Uint8Array, offset: number, depth: number): { value: unknown; offset: number } {
   if (depth > _MSGPACK_MAX_DEPTH) {
     throw new RangeError(`msgpack: max nesting depth ${_MSGPACK_MAX_DEPTH} exceeded (corrupt frame)`)
@@ -371,8 +382,16 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     {
       joined: boolean
       state: TState
+      /** Um ROOM_JOIN ficou sem resposta: o servidor pode ter aceitado. */
+      unsure?: boolean
     }
   >()
+  // Salas que o consumidor abriu com join() (e não fechou): um componente novo,
+  // depois de queda ou restart do servidor, precisa entrar nelas de novo.
+  private wantedRooms = new Map<string, { initialState?: TState | undefined }>()
+  // Último join/leave em andamento por sala: o seguinte espera por ele.
+  private pendingOps = new Map<string, Promise<void>>()
+  private warnedRooms = new Set<string>()
   // Event handlers — decoupled from `this.rooms` so they survive unmount/remount
   // cycles, leave/rejoin, and transport reconnection. Only cleared explicitly
   // via the returned Unsubscribe, removeAllListeners(), or disposeRoom().
@@ -439,7 +458,11 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
       case 'ROOM_LEFT': {
         const room = this.rooms.get(msg.roomId)
-        if (room) room.joined = false
+        if (room) {
+          room.joined = false
+          room.unsure = false
+        }
+        this.wantedRooms.delete(msg.roomId)
         break
       }
     }
@@ -460,9 +483,12 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     // the client. Fail loud in the console, drop the frame gracefully.
     let data: unknown
     try {
-      data = msgpackDecode(parsed.payload)
+      data = decodeRoomPayload(parsed.payload)
     } catch (err) {
-      console.warn('[live-client] dropped a corrupt binary room frame:', err)
+      console.warn(
+        `[Room:${parsed.roomId}] dropped a binary frame that is neither msgpack nor JSON (custom codec or corrupt frame):`,
+        err,
+      )
       return true
     }
 
@@ -513,6 +539,80 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     return map
   }
 
+  /** Um join e um leave seguidos valem na ordem em que foram chamados. */
+  private inOrder(roomId: string, run: () => Promise<void>): Promise<void> {
+    const previous = this.pendingOps.get(roomId)
+    const result = previous ? previous.then(run) : run()
+    const done = result.catch(() => {})
+    this.pendingOps.set(roomId, done)
+    void done.then(() => {
+      if (this.pendingOps.get(roomId) === done) this.pendingOps.delete(roomId)
+    })
+    return result
+  }
+
+  private async requestJoin(roomId: string, initialState?: TState): Promise<void> {
+    const componentId = this.componentId
+    if (!componentId) throw new Error('Component not mounted')
+    const room = this.getOrCreateRoom(roomId)
+    if (room.joined) return
+
+    if (initialState) room.state = initialState
+
+    let response: WebSocketResponse
+    try {
+      // initialState vai em payload.initialState (antes ia em `data` e era ignorado).
+      response = await this.sendMessageAndWait(clientMessages.roomJoin(componentId, roomId, initialState), 5000)
+    } catch (error) {
+      if (this.componentId === componentId) this.getOrCreateRoom(roomId).unsure = true
+      throw error
+    }
+    // A conexão caiu no meio: a resposta é do componente antigo.
+    if (this.componentId !== componentId) return
+
+    // O servidor responde ROOM_JOINED com payload { roomId, state } (sem `success`).
+    const joinResult = readRoomJoinResponse(response)
+    if (!joinResult.joined) return
+    // Re-resolve: the room could have been recreated while we awaited.
+    const current = this.getOrCreateRoom(roomId)
+    current.joined = true
+    current.unsure = false
+    // Estado vindo do servidor; a forma é a declarada pelo consumidor (TState).
+    if (joinResult.state) current.state = joinResult.state as TState
+  }
+
+  private async requestLeave(roomId: string): Promise<void> {
+    const componentId = this.componentId
+    const room = this.getOrCreateRoom(roomId)
+    if (!componentId || (!room.joined && !room.unsure)) return
+
+    await this.sendMessageAndWait(clientMessages.roomLeave(componentId, roomId), 5000)
+    if (this.componentId !== componentId) return
+    const current = this.getOrCreateRoom(roomId)
+    current.joined = false
+    current.unsure = false
+  }
+
+  /** O servidor recusa eventos de quem não é membro: dizer qual sala e o que falta. */
+  private warnIfOutside(roomId: string, operation: string): void {
+    if (this.warnedRooms.has(roomId)) return
+    let reason: string
+    if (!this.componentId) {
+      reason = 'was dropped because the component is not mounted yet. Wait for $ready'
+    } else if (
+      // Na sala padrão o servidor entra sozinho, sem avisar o cliente.
+      roomId === this.defaultRoom ||
+      this.getOrCreateRoom(roomId).joined ||
+      this.pendingOps.has(roomId)
+    ) {
+      return
+    } else {
+      reason = 'will be refused by the server because this component is not in the room. Await join() first'
+    }
+    this.warnedRooms.add(roomId)
+    console.warn(`[Room:${roomId}] ${operation} ${reason}.`)
+  }
+
   /** Create handle for a specific room (cached) */
   createHandle(roomId: string): RoomHandle<TState, TEvents> {
     if (this.handles.has(roomId)) return this.handles.get(roomId)!
@@ -540,41 +640,26 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
       join: async (initialState?: TState) => {
         if (!this.componentId) throw new Error('Component not mounted')
-        const room = getRoom()
-        if (room.joined) return
-
-        if (initialState) room.state = initialState
-
-        // initialState vai em payload.initialState (antes ia em `data` e era ignorado).
-        const response = await this.sendMessageAndWait(
-          clientMessages.roomJoin(this.componentId, roomId, initialState),
-          5000,
-        )
-
-        // O servidor responde ROOM_JOINED com payload { roomId, state } (sem `success`).
-        const joinResult = readRoomJoinResponse(response)
-        if (joinResult.joined) {
-          // Re-resolve: the room could have been recreated while we awaited.
-          const current = getRoom()
-          current.joined = true
-          // Estado vindo do servidor; a forma é a declarada pelo consumidor (TState).
-          if (joinResult.state) current.state = joinResult.state as TState
+        const wanted = { initialState }
+        this.wantedRooms.set(roomId, wanted)
+        try {
+          await this.inOrder(roomId, () => this.requestJoin(roomId, initialState))
+        } catch (error) {
+          if (this.wantedRooms.get(roomId) === wanted) this.wantedRooms.delete(roomId)
+          throw error
         }
       },
 
       leave: async () => {
-        const room = getRoom()
-        if (!this.componentId || !room.joined) return
-
-        await this.sendMessageAndWait(clientMessages.roomLeave(this.componentId, roomId), 5000)
-
-        // Only flip joined state. Handlers live in this.roomHandlers and must
-        // survive leave/rejoin cycles — the consumer controls their lifetime
-        // via the returned Unsubscribe, removeAllListeners(), or disposeRoom().
-        getRoom().joined = false
+        this.wantedRooms.delete(roomId)
+        // Handlers live in this.roomHandlers and must survive leave/rejoin
+        // cycles — the consumer controls their lifetime via the returned
+        // Unsubscribe, removeAllListeners(), or disposeRoom().
+        await this.inOrder(roomId, () => this.requestLeave(roomId))
       },
 
       emit: <K extends keyof TEvents>(event: K, data: TEvents[K]) => {
+        this.warnIfOutside(roomId, `emit('${String(event)}')`)
         if (!this.componentId) return
         // O servidor lê payload.event / payload.data (antes iam no topo e eram recusados).
         fireAndForget(this.sendMessage(clientMessages.roomEmit(this.componentId, roomId, String(event), data)))
@@ -601,6 +686,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       },
 
       setState: (updates: Partial<TState>) => {
+        this.warnIfOutside(roomId, 'setState()')
         if (!this.componentId) return
         const room = getRoom()
         room.state = deepMerge(room.state, updates)
@@ -717,14 +803,37 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
   /** Update componentId (when component mounts) */
   setComponentId(id: string | null): void {
+    if (id === this.componentId) return
     this.componentId = id
+    // Outro componente no servidor: ele não herda as salas do anterior.
+    for (const room of this.rooms.values()) {
+      room.joined = false
+      room.unsure = false
+    }
+    if (id === null) return
+    // Fora da pilha atual: o hook do React chama isto durante o render.
+    void Promise.resolve().then(() => {
+      if (this.componentId === id) this.rejoinWantedRooms()
+    })
+  }
+
+  private rejoinWantedRooms(): void {
+    for (const [roomId, { initialState }] of this.wantedRooms) {
+      this.inOrder(roomId, async () => {
+        if (this.wantedRooms.has(roomId)) await this.requestJoin(roomId, initialState)
+      }).catch((error: unknown) => {
+        console.warn(`[Room:${roomId}] could not rejoin after reconnecting:`, error)
+      })
+    }
   }
 
   /**
    * Transport cleanup for unmount/remount cycles (e.g. React Strict Mode).
    *
-   * Unsubscribes from the transport and clears room/handle caches, but
-   * PRESERVES consumer-registered handlers (this.roomHandlers). This matches
+   * Unsubscribes from the transport and clears the handle cache, but PRESERVES
+   * room state (Fast Refresh runs this cycle with the component still mounted on
+   * the server; `setComponentId` is what invalidates `joined`) and
+   * consumer-registered handlers (this.roomHandlers). This matches
    * the natural React pattern where handlers are registered inside useEffect
    * and cleaned up via the effect's return function — not by the framework.
    *
@@ -740,7 +849,6 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     this.globalUnsubscribe = null
     this.binaryUnsubscribe?.()
     this.binaryUnsubscribe = null
-    this.rooms.clear()
     this.handles.clear()
     // Intentionally NOT clearing this.roomHandlers — see doc above.
   }
@@ -751,6 +859,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
    */
   disposeRoom(roomId: string): void {
     this.rooms.delete(roomId)
+    this.wantedRooms.delete(roomId)
     this.handles.delete(roomId)
     this.roomHandlers.delete(roomId)
   }
@@ -761,6 +870,8 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
    */
   disposeAll(): void {
     this.destroy()
+    this.rooms.clear()
+    this.wantedRooms.clear()
     this.roomHandlers.clear()
   }
 }
