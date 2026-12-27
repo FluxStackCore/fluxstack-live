@@ -44,7 +44,7 @@ function connectAndWait(port: number, timeout = 5000): Promise<{ ws: WebSocket; 
       }
     }
 
-    ws.onerror = (event: Event) => {
+    ws.onerror = (_event: Event) => {
       clearTimeout(timer)
       reject(new Error('WebSocket error'))
     }

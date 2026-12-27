@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
 import { RoomEventBus } from '../../rooms/RoomEventBus'
-import { createMockWS, spyOnConsole } from '../helpers'
+import { createMockWS, } from '../helpers'
 
 // Mock the WsSendBatcher so we can inspect queued messages
 vi.mock('../../transport/WsSendBatcher', () => ({

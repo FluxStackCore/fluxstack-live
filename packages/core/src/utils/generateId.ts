@@ -6,7 +6,7 @@ const BUFFER_SIZE = 8192 // 1024 IDs per refill
 const CODES = new Uint8Array(64)
 for (let i = 0; i < 64; i++) CODES[i] = ALPHABET.charCodeAt(i)
 
-let buffer = new Uint8Array(BUFFER_SIZE)
+const buffer = new Uint8Array(BUFFER_SIZE)
 let offset = BUFFER_SIZE // start exhausted so first call fills
 const tmp = new Uint8Array(ID_LENGTH)
 

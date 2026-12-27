@@ -9,7 +9,6 @@
 // events keep using emit()).
 
 import { LiveRoom, type RoomLeaveContext } from '@fluxstack/live'
-import type { LiveRoomManager } from '@fluxstack/live'
 import { SpatialGrid, type Position, type SpatialGridOptions } from './SpatialGrid'
 
 export interface SpatialRoomConfig extends SpatialGridOptions {}
@@ -91,7 +90,7 @@ export abstract class SpatialLiveRoom<
     const range = options?.range ?? this.grid.defaultRange
     const includeSelf = options?.includeSelf ?? false
     const grid = this._grid
-    if (!grid || !grid.has(senderComponentId)) {
+    if (!grid?.has(senderComponentId)) {
       // No position recorded — fall back to global broadcast so the caller
       // still sees the event delivered. excludeSelf default matches emit().
       return this.emit(event, data)

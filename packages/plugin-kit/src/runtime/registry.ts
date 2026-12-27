@@ -721,7 +721,7 @@ export class PluginRegistry {
         }
       }
 
-      if (manifest && manifest.dependencies && Object.keys(manifest.dependencies).length > 0) {
+      if (manifest?.dependencies && Object.keys(manifest.dependencies).length > 0) {
         const isProjectPlugin = pluginPath.includes('plugins' + sep)
 
         if (isProjectPlugin) {

@@ -4,7 +4,7 @@
 
 import { EventEmitter } from 'events'
 import type { GenericWebSocket } from '../transport/types'
-import { liveLog, liveWarn } from '../debug/LiveLogger'
+import { liveLog, } from '../debug/LiveLogger'
 
 export interface ConnectionConfig {
   maxConnections: number
@@ -60,7 +60,6 @@ export class WebSocketConnectionManager extends EventEmitter {
   private healthCheckTimer?: ReturnType<typeof setInterval>
   private heartbeatTimer?: ReturnType<typeof setInterval>
   private config: ConnectionConfig
-  private loadBalancerIndex = 0
 
   constructor(config?: Partial<ConnectionConfig>) {
     super()
@@ -185,7 +184,7 @@ export class WebSocketConnectionManager extends EventEmitter {
 
   private setupHeartbeat(): void {
     this.heartbeatTimer = setInterval(() => {
-      for (const [connectionId, ws] of this.connections) {
+      for (const ws of this.connections.values()) {
         if (ws.readyState === 1) {
           try {
             // ping() é opcional: nem todo transporte expõe (ws/uWS sim; SSE não).
@@ -208,7 +207,7 @@ export class WebSocketConnectionManager extends EventEmitter {
 
     for (const [connectionId, metrics] of this.connectionMetrics) {
       const ws = this.connections.get(connectionId)
-      if (!ws || ws.readyState !== 1) {
+      if (ws?.readyState !== 1) {
         unhealthy.push(connectionId)
         continue
       }

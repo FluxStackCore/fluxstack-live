@@ -592,7 +592,7 @@ describe('round-trip: diff → assign → diff === null', () => {
   })
 
   it('multiple sequential diffs converge', () => {
-    let state: Record<string, unknown> = { x: 0, y: 0, z: 0 }
+    const state: Record<string, unknown> = { x: 0, y: 0, z: 0 }
 
     for (let i = 1; i <= 5; i++) {
       const update = { x: i, y: i * 2, z: i * 3 }
@@ -686,7 +686,7 @@ describe('real-world: IoT sensor dashboard', () => {
   })
 
   it('full cycle: add sensor, update values, remove sensor', () => {
-    let state: any = makeIoTState()
+    const state: any = makeIoTState()
 
     // Add sensor
     const add = clone(state)
@@ -735,7 +735,7 @@ describe('real-world: chat application', () => {
   }
 
   it('typing indicator on/off cycle', () => {
-    let state = makeChatState() as any
+    const state = makeChatState() as any
 
     // User starts typing
     const t1 = clone(state)
@@ -851,7 +851,7 @@ describe('real-world: e-commerce cart', () => {
   })
 
   it('full cart lifecycle: add, update qty, apply coupon, remove item', () => {
-    let state: any = { items: {}, totals: { subtotal: 0, tax: 0, shipping: 0 }, coupon: null }
+    const state: any = { items: {}, totals: { subtotal: 0, tax: 0, shipping: 0 }, coupon: null }
 
     // Add item
     const s1 = clone(state)
@@ -919,7 +919,7 @@ describe('concurrent multi-entity updates', () => {
   })
 
   it('entities added and removed across ticks', () => {
-    let state: any = { entities: { e0: { x: 0 }, e1: { x: 1 } } }
+    const state: any = { entities: { e0: { x: 0 }, e1: { x: 1 } } }
 
     // Tick 1: remove e0, add e2
     const t1 = { entities: { e1: { x: 1 }, e2: { x: 2 } } }

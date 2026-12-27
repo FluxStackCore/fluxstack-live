@@ -2,7 +2,7 @@
 //
 // Handles chunked file uploads over WebSocket with security validations.
 
-import { liveLog, liveWarn } from '../debug/LiveLogger'
+import { liveLog, } from '../debug/LiveLogger'
 import { MIN_UPLOAD_CHUNK_SIZE, MAX_UPLOAD_CHUNK_SIZE } from '../protocol/constants'
 import type {
   ActiveUpload,

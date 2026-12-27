@@ -4,7 +4,7 @@
 
 import type { RoomEventBus } from './RoomEventBus'
 import type { GenericWebSocket } from '../transport/types'
-import { queueWsMessage, queuePreSerialized, sendBinaryImmediate } from '../transport/WsSendBatcher'
+import { queuePreSerialized, sendBinaryImmediate } from '../transport/WsSendBatcher'
 import { liveLog, liveWarn } from '../debug/LiveLogger'
 import { MAX_ROOM_STATE_SIZE, ROOM_NAME_REGEX } from '../protocol/constants'
 import type { IRoomPubSubAdapter } from './adapters'
@@ -580,7 +580,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       const tail = buildRoomFrameTail(roomId, event, payload)
       for (const cid of members) {
         const member = room.members.get(cid)
-        if (!member || member.ws.readyState !== 1) continue
+        if (member?.ws.readyState !== 1) continue
         const frame = prependMemberHeader(BINARY_ROOM_EVENT, cid, tail)
         sendBinaryImmediate(member.ws, frame)
         sent++
@@ -594,7 +594,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       const suffix = '",' + jsonBody.slice(1)
       for (const cid of members) {
         const member = room.members.get(cid)
-        if (!member || member.ws.readyState !== 1) continue
+        if (member?.ws.readyState !== 1) continue
         queuePreSerialized(member.ws, prefix + cid + suffix)
         sent++
       }

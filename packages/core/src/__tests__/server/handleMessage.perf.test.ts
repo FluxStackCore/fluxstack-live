@@ -136,7 +136,7 @@ const largePayload = JSON.stringify({
 const WARMUP = 5000
 const N = 50_000
 
-function bench(name: string, fn: () => any, iterations = N) {
+function bench(_name: string, fn: () => any, iterations = N) {
   for (let i = 0; i < WARMUP; i++) fn()
   const start = performance.now()
   for (let i = 0; i < iterations; i++) fn()

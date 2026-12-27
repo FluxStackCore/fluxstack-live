@@ -10,7 +10,7 @@
 // The fix throws a descriptive error pointing to the remediation path
 // (call .join() first, or ensure a client has joined).
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
 import { LiveRoom } from '../../rooms/LiveRoom'
 import { RoomRegistry } from '../../rooms/RoomRegistry'

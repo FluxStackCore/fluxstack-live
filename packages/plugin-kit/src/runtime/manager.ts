@@ -553,7 +553,7 @@ export function createResponseContext(
     response,
     statusCode: response.status,
     duration: Date.now() - requestContext.startTime,
-    size: parseInt(response.headers.get('content-length') || '0'),
+    size: parseInt(response.headers.get('content-length') || '0', 10),
     ...additionalData,
   }
 }

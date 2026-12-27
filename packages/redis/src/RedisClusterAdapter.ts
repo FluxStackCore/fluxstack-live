@@ -228,7 +228,7 @@ export class RedisClusterAdapter implements IClusterAdapter {
     }
   }
 
-  async loadSingletonState(componentName: string): Promise<any | null> {
+  async loadSingletonState(componentName: string): Promise<unknown> {
     const raw = await this.redis.get(this.singletonStateKey(componentName))
     if (!raw) return null
     try {
@@ -283,7 +283,7 @@ export class RedisClusterAdapter implements IClusterAdapter {
     await this.subscriber.subscribe(this.actionsChannel(this.instanceId))
 
     // Handle incoming messages
-    this.subscriber.on('message', (channel: string, raw: string) => {
+    this.subscriber.on('message', (_channel: string, raw: string) => {
       try {
         const msg: ClusterMessage = JSON.parse(raw)
 

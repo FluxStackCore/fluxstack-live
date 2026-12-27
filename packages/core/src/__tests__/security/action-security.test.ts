@@ -3,7 +3,7 @@ import { LiveComponent } from '../../component/LiveComponent'
 import { setLiveComponentContext } from '../../component/context'
 import { RoomEventBus } from '../../rooms/RoomEventBus'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
-import { createMockWS, createAuthenticatedWS, spyOnConsole } from '../helpers'
+import { createMockWS, spyOnConsole } from '../helpers'
 
 // ===== Setup minimal context =====
 

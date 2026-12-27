@@ -10,6 +10,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Changed
 
+- **tooling**: Biome lints and formats the monorepo (`bun run lint`, `bun run format`). `lint` no longer runs `tsc`; use `check:strict`.
 - **react**: `initialState` may change until the component mounts (e.g. a browser-only value available right after hydration): the screen follows it, and it names the saved state. Before, the first render's value was used for both.
 - **vue**: `provideLiveConnection` connects in `onMounted`. During SSR it opened (and leaked) one connection per render.
 

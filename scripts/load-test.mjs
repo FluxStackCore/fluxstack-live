@@ -30,7 +30,6 @@ const expectResponse = Boolean(args.expectResponse ?? false)
 const action = args.action ?? 'sendInput'
 const room = args.room
 const authToken = args.authToken
-const debug = Boolean(args.debug ?? false)
 
 const state = {
   startedAt: Date.now(),

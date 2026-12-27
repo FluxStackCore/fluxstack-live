@@ -79,7 +79,7 @@ export class ActionSecurityManager {
     payload: unknown,
     ctx: ActionSecurityContext
   ): Promise<unknown> {
-    const { componentClass, componentId } = ctx
+    const { componentClass } = ctx
     // Acesso por nome (a action é uma string vinda do cliente, validada abaixo).
     const component = ctx.component as ActionTarget
 
@@ -120,7 +120,7 @@ export class ActionSecurityManager {
       }
 
       // Prototype pollution guard
-      if (Object.prototype.hasOwnProperty.call(Object.prototype, action)) {
+      if (Object.hasOwn(Object.prototype, action)) {
         throw new LiveError('ACTION_NOT_CALLABLE', `Action '${action}' is not callable`)
       }
 
@@ -145,7 +145,7 @@ export class ActionSecurityManager {
 
       // Zod schema validation
       const schemas = componentClass.actionSchemas
-      if (schemas && schemas[action]) {
+      if (schemas?.[action]) {
         const result = schemas[action].safeParse(payload)
         if (!result.success) {
           const errorMsg = result.error?.message || result.error?.issues?.map((i) => i.message).join(', ') || 'Invalid payload'

@@ -32,7 +32,7 @@ describe('BUG: sanitizePayload misses dangerous patterns', () => {
 
     // The function value for toString should be stripped.
     // The result should NOT have its own toString property (it inherits from Object.prototype).
-    expect(Object.prototype.hasOwnProperty.call(result, 'toString')).toBe(false)
+    expect(Object.hasOwn(result, 'toString')).toBe(false)
     expect(result.name).toBe('test')
   })
 

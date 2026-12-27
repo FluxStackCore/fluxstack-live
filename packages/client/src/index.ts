@@ -129,9 +129,7 @@ export type {
 // ===== useLive — simplified API for vanilla JS =====
 
 import { LiveConnection } from './connection'
-import type { LiveConnectionOptions } from './connection'
 import { LiveComponentHandle } from './component'
-import type { LiveComponentOptions } from './component'
 
 /** Shared connection singleton — created once, reused by all useLive() calls */
 let _sharedConnection: LiveConnection | null = null

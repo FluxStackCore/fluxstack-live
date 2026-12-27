@@ -13,7 +13,7 @@
 // emit — `emit(event, data, { includeSelf: true })` — that opts out of the
 // self-exclusion. Default stays exclude-self for backward compatibility.
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
 import { LiveRoom } from '../../rooms/LiveRoom'
 import { RoomRegistry } from '../../rooms/RoomRegistry'

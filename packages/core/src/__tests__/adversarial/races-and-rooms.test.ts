@@ -3,7 +3,7 @@
 // flood ROOM_EMIT with forged events, claim non-membership operations,
 // and run dual-tab interleaving that would catch ordering bugs.
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { LiveServer } from '../../server/LiveServer'
 import { LiveComponent } from '../../component/LiveComponent'
 import { LiveRoom } from '../../rooms/LiveRoom'

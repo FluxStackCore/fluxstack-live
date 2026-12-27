@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
 import { RoomEventBus } from '../../rooms/RoomEventBus'
-import { createMockWS, spyOnConsole } from '../helpers'
+import { spyOnConsole } from '../helpers'
 import type { GenericWebSocket } from '../../transport/types'
 
 // ===== Helpers =====

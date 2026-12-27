@@ -46,16 +46,12 @@ export interface FastifyTransportOptions {
 
 export class FastifyTransport implements LiveTransport {
   private app: FastifyInstance
-  private wsConfig?: WebSocketConfig
-  private options: FastifyTransportOptions
 
-  constructor(app: FastifyInstance, options: FastifyTransportOptions = {}) {
+  constructor(app: FastifyInstance, _options: FastifyTransportOptions = {}) {
     this.app = app
-    this.options = options
   }
 
   registerWebSocket(config: WebSocketConfig): void {
-    this.wsConfig = config
 
     this.app.get(
       config.path,

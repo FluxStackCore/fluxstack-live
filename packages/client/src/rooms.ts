@@ -546,11 +546,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
   /** Create the $room proxy */
   createProxy(): RoomProxy<TState, TEvents> {
-    const self = this
-
-    const proxyFn = function(roomId: string): RoomHandle<TState, TEvents> {
-      return self.createHandle(roomId)
-    } as RoomProxy<TState, TEvents>
+    const proxyFn = ((roomId: string): RoomHandle<TState, TEvents> => this.createHandle(roomId)) as RoomProxy<TState, TEvents>
 
     const defaultHandle = this.defaultRoom ? this.createHandle(this.defaultRoom) : null
 

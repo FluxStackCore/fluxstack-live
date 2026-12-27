@@ -9,7 +9,8 @@
 // importar o Provider (mesmo indiretamente) num server component quebra com
 // "createContext is not a function".
 
-import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
+import type React from 'react'
+import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
 import type { LiveAuthOptions, LiveConnectionOptions, LiveClientAuth, LiveOutgoingMessage } from '@fluxstack/live-client'
 import { LiveError } from '@fluxstack/live-client'
 import type { WebSocketResponse } from '@fluxstack/live'
@@ -172,7 +173,7 @@ export function LiveComponentsProvider({
       if (acquired) poolRelease(key)
       if (connectionRef.current === localConn) connectionRef.current = null
     }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
 
   // Helper to get current connection (may be null during SSR or before useEffect runs)
   const getConn = () => connectionRef.current

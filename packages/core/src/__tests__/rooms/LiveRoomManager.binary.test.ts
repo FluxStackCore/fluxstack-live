@@ -13,7 +13,7 @@ import { RoomEventBus } from '../../rooms/RoomEventBus'
 import { LiveRoom } from '../../rooms/LiveRoom'
 import { RoomRegistry } from '../../rooms/RoomRegistry'
 import { createMockWS } from '../helpers'
-import { msgpackCodec, jsonCodec, parseRoomFrame, BINARY_ROOM_EVENT, BINARY_ROOM_STATE } from '../../rooms/RoomCodec'
+import { msgpackCodec, parseRoomFrame, BINARY_ROOM_EVENT, BINARY_ROOM_STATE } from '../../rooms/RoomCodec'
 
 // Mock the WsSendBatcher
 vi.mock('../../transport/WsSendBatcher', () => ({

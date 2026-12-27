@@ -321,41 +321,6 @@ export class PluginDependencyManager {
     return conflicts
   }
 
-  /**
-   * Resolve version conflicts. Simple strategy: pick the highest version.
-   * Kept for API symmetry with the old code — not currently wired into
-   * installPluginDependencies but may be re-enabled by callers.
-   */
-  // eslint-disable-next-line @typescript-eslint/no-unused-private-class-members
-  private async resolveConflicts(conflicts: DependencyConflict[]): Promise<void> {
-    this.logger?.warn(`Detected ${conflicts.length} dependency conflicts`, {
-      conflicts: conflicts.map(c => ({
-        package: c.package,
-        versions: c.versions.length,
-      })),
-    })
-
-    for (const conflict of conflicts) {
-      const sortedVersions = conflict.versions.sort((a, b) => {
-        return this.compareVersions(b.version, a.version)
-      })
-
-      const first = sortedVersions[0]
-      if (!first) continue
-      const resolution = first.version
-      conflict.resolution = resolution
-
-      this.logger?.debug(
-        `Conflict resolved for '${conflict.package}': using version ${resolution}`,
-        {
-          package: conflict.package,
-          resolution,
-          conflictingVersions: conflict.versions,
-        },
-      )
-    }
-  }
-
   private getInstallCommand(packages: string, dev: boolean): string {
     const devFlag = dev ? '--save-dev' : ''
 

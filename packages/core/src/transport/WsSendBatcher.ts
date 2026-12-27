@@ -133,7 +133,7 @@ function recordBackpressureDrop(ws: GenericWebSocket): void {
  * Messages are batched per-WS and sent as a JSON array.
  */
 export function queueWsMessage(ws: GenericWebSocket, message: PendingMessage): void {
-  if (!ws || ws.readyState !== 1) {
+  if (ws?.readyState !== 1) {
     // Fixes #7 H5/H6: previously this was a silent drop. Count it.
     if (ws) stats.droppedClosed++
     return
@@ -161,7 +161,7 @@ export function queueWsMessage(ws: GenericWebSocket, message: PendingMessage): v
  * message is sent to many connections.
  */
 export function queuePreSerialized(ws: GenericWebSocket, serialized: string): void {
-  if (!ws || ws.readyState !== 1) {
+  if (ws?.readyState !== 1) {
     if (ws) stats.droppedClosed++
     return
   }

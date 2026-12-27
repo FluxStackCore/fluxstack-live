@@ -20,5 +20,5 @@
 import type { FluxStack } from '../types'
 
 // any: apagamento bivariante do TConfig — ver comentário acima
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// biome-ignore lint/suspicious/noExplicitAny: só `any` é bivariante nas duas pontas
 export type ErasedPlugin = FluxStack.Plugin<any>

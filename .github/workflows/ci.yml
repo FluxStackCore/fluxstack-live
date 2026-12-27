@@ -37,6 +37,9 @@ jobs:
       - name: Instalar dependências
         run: bun install --frozen-lockfile
 
+      - name: Biome (lint)
+        run: bun run lint
+
       # Adapters, redis, vue etc. consomem o core pelo dist/ — build antes dos tipos/testes
       - name: Build de todos os pacotes
         run: bun run build

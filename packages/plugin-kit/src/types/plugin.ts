@@ -103,8 +103,7 @@ export interface Plugin<TConfig = unknown> {
  * a nested type. Consumers write `FluxStack.Plugin<Config>` exactly
  * as before.
  */
-// eslint-disable-next-line @typescript-eslint/no-namespace
+// biome-ignore lint/style/noNamespace: forma pública já usada pelos plugins (ver acima)
 export namespace FluxStack {
-  // eslint-disable-next-line @typescript-eslint/no-shadow
   export type Plugin<TConfig = unknown> = import('./plugin').Plugin<TConfig>
 }

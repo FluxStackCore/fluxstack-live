@@ -3,7 +3,7 @@
 // Tracks and reports on component performance metrics.
 
 import { EventEmitter } from 'events'
-import { liveLog, liveWarn } from '../debug/LiveLogger'
+import { liveWarn } from '../debug/LiveLogger'
 
 export interface ComponentPerformanceMetrics {
   componentId: string

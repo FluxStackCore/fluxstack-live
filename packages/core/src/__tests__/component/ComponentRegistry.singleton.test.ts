@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { ComponentRegistry } from '../../component/ComponentRegistry'
 import { StateSignatureManager } from '../../security/StateSignature'
 import { LiveAuthManager } from '../../auth/LiveAuthManager'
-import { ANONYMOUS_CONTEXT, AuthenticatedContext } from '../../auth/LiveAuthContext'
 import { createMockWS, createAuthenticatedWS, spyOnConsole } from '../helpers'
 
 // Minimal mock deps for ComponentRegistry

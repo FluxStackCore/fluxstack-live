@@ -68,7 +68,7 @@ export async function handleSessionSend(
 ): Promise<Response> {
   const token = request.headers.get(LIVE_SESSION_HEADER)
   const socket = token ? sockets.get(token) : undefined
-  if (!socket || socket.readyState !== 1) return new Response('Unknown session', { status: 404 })
+  if (socket?.readyState !== 1) return new Response('Unknown session', { status: 404 })
 
   // Mesmo com token secreto, POST de outra origem é recusado.
   const origin = request.headers.get('origin')

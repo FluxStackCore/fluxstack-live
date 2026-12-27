@@ -93,7 +93,7 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
     this.started = true
 
     // Handle incoming pub/sub messages
-    this.subscriber.on('message', (channel: string, raw: string) => {
+    this.subscriber.on('message', (_channel: string, raw: string) => {
       try {
         const msg: PubSubMessage = JSON.parse(raw)
 
@@ -206,7 +206,7 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
       1,            // numKeys
       key,          // KEYS[1]
       JSON.stringify(updates), // ARGV[1] — fields to merge
-      String(this.stateTtl > 0 ? this.stateTtl : 0), // ARGV[2] — TTL (0 = no expiry)
+      String(Math.max(this.stateTtl , 0)), // ARGV[2] — TTL (0 = no expiry)
     )
 
     // 2. Publish change to other instances

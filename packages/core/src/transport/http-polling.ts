@@ -198,7 +198,7 @@ export class HttpPollingHub {
   async handlePoll(request: Request): Promise<Response> {
     const token = request.headers.get(LIVE_SESSION_HEADER)
     const socket = token ? this.sockets.get(token) : undefined
-    if (!socket || socket.readyState !== 1) return new Response('Unknown session', { status: 404 })
+    if (socket?.readyState !== 1) return new Response('Unknown session', { status: 404 })
     const origin = request.headers.get('origin')
     if (origin && socket.data?.origin && origin !== socket.data.origin) {
       return new Response('Origin mismatch', { status: 403 })

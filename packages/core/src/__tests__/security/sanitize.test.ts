@@ -19,7 +19,7 @@ describe('sanitizePayload', () => {
     const input = JSON.parse('{"name":"test","__proto__":{"isAdmin":true}}')
     const result = sanitizePayload(input)
     expect(result).toEqual({ name: 'test' })
-    expect(Object.prototype.hasOwnProperty.call(result, '__proto__')).toBe(false)
+    expect(Object.hasOwn(result, '__proto__')).toBe(false)
   })
 
   it('should strip constructor from top level', () => {

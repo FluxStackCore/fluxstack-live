@@ -23,7 +23,8 @@
     "load-test": "node scripts/load-test.mjs",
     "test": "vitest",
     "test:run": "vitest run",
-    "lint": "tsc --noEmit",
+    "lint": "biome lint",
+    "format": "biome format --write",
     "clean": "rm -rf packages/*/dist node_modules",
     "publish:dry": "bash scripts/publish.sh",
     "publish:npm": "bash scripts/publish.sh --publish",
@@ -35,6 +36,7 @@
     "test:perf": "cross-env LIVE_PERF=1 vitest run --project core --no-file-parallelism"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

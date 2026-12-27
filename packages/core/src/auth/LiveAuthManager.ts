@@ -20,7 +20,7 @@ import { errorMessage, toError } from '../utils/errors'
  * `$auth.session.roles` and escalate RBAC. Anonymous/null contexts pass through.
  */
 function freezeAuthContext(context: LiveAuthContext | null): LiveAuthContext | null {
-  if (!context || !context.authenticated || !context.session) return context
+  if (!context?.authenticated || !context.session) return context
   // Already frozen by AuthenticatedContext? leave as-is (fast path).
   if (context instanceof AuthenticatedContext) return context
   if (Object.isFrozen(context.session) && Object.isFrozen(context.session.roles)) return context
@@ -151,7 +151,7 @@ export class LiveAuthManager {
     for (const provider of providersToTry) {
       try {
         const context = await provider.authenticate(credentials)
-        if (context && context.authenticated) {
+        if (context?.authenticated) {
           return freezeAuthContext(context)!
         }
       } catch (error) {

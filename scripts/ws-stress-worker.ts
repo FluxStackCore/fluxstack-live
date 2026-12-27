@@ -77,7 +77,6 @@ class StressClient {
             const [firstId, resolver] = this.pendingResolvers.entries().next().value!
             this.pendingResolvers.delete(firstId)
             resolver.resolve({ success: false, error: msg.error, type: 'ERROR' })
-            continue
           }
         }
       }

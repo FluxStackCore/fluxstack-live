@@ -9,7 +9,7 @@ import { STATE_DELTA_HOOK_KEY } from './managers/ComponentMessaging'
 import { SignedStateRenewer } from './SignedStateRenewer'
 import { internals } from './internals'
 import type { GenericWebSocket, LiveWSData } from '../transport/types'
-import { queueWsMessage, queuePreSerialized, sendImmediate } from '../transport/WsSendBatcher'
+import { queuePreSerialized, sendImmediate } from '../transport/WsSendBatcher'
 import type { LiveMessage, LiveMessageType, BroadcastMessage, ComponentDefinition, RegistryClientMessage } from '../protocol/messages'
 import { isRecord } from '../protocol/validation'
 import { ANONYMOUS_CONTEXT } from '../auth/LiveAuthContext'
@@ -148,7 +148,7 @@ export class ComponentRegistry {
     if (!this.cluster) return
 
     // Handle incoming state deltas from other instances (for remote singletons)
-    this.cluster.onDelta((componentId, componentName, delta, sourceInstanceId) => {
+    this.cluster.onDelta((componentId, componentName, delta, _sourceInstanceId) => {
       const remote = this.remoteSingletons.get(componentName)
       if (!remote || remote.componentId !== componentId) return
 
@@ -632,7 +632,7 @@ export class ComponentRegistry {
     return false
   }
 
-  private removeSingletonConnection(componentId: string, connId?: string, context = 'unmount'): boolean {
+  private removeSingletonConnection(componentId: string, connId?: string, _context = 'unmount'): boolean {
     // Check local singletons
     for (const [name, singleton] of this.singletons) {
       if (singleton.instance.id !== componentId) continue
@@ -972,7 +972,7 @@ export class ComponentRegistry {
    * if the socket is gone, never throws.
    */
   resyncConnection(ws: GenericWebSocket): void {
-    if (!ws || ws.readyState !== 1 || !ws.data?.components) return
+    if (ws?.readyState !== 1 || !ws.data?.components) return
 
     for (const componentId of Array.from(ws.data.components.keys()) as string[]) {
       const component = this.components.get(componentId)
@@ -1121,7 +1121,7 @@ export class ComponentRegistry {
     this.updateComponentActivity(componentId)
   }
 
-  recordComponentError(componentId: string, error: Error): void {
+  recordComponentError(componentId: string, _error: Error): void {
     const metadata = this.metadata.get(componentId)
     if (metadata) {
       metadata.metrics.errorCount++

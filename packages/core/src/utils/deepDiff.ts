@@ -120,7 +120,7 @@ export function computeDeepDiff(
  *
  * Safe against circular references (tracked via `seen` Set).
  */
-export function deepAssign(target: object, source: unknown, seen?: Set<object>): void {
+export function deepAssign(target: object, source: unknown, _seen?: Set<object>): void {
   // The public API accepts Set<object> for backward compatibility,
   // but internally we use Map<object, Set<object>> for proper pair tracking.
   deepAssignImpl(target, source, 0)

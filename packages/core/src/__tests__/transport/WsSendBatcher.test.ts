@@ -1,5 +1,5 @@
 // Tests for WsSendBatcher — message batching, deduplication, backpressure
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, } from 'vitest'
 import { queueWsMessage, queuePreSerialized, sendImmediate, setResyncHandler } from '../../transport/WsSendBatcher'
 import type { GenericWebSocket } from '../../transport/types'
 import { MAX_QUEUE_SIZE } from '../../protocol/constants'

@@ -418,12 +418,12 @@ export class LiveServer {
       let depth = 0
       let max = 0
       let inString = false
-      let escape = false
+      let escaped = false
       for (let i = 0; i < str.length; i++) {
         const ch = str.charCodeAt(i)
-        if (escape) { escape = false; continue }
+        if (escaped) { escaped = false; continue }
         if (inString) {
-          if (ch === 0x5c /* \\ */) escape = true
+          if (ch === 0x5c /* \\ */) escaped = true
           else if (ch === 0x22 /* " */) inString = false
           continue
         }
@@ -611,7 +611,7 @@ export class LiveServer {
     }
   }
 
-  private async handleClose(ws: GenericWebSocket, code: number, reason: string): Promise<void> {
+  private async handleClose(ws: GenericWebSocket, _code: number, _reason: string): Promise<void> {
     const connectionId = ws.data?.connectionId
     const componentCount = ws.data?.components?.size || 0
 
@@ -632,7 +632,7 @@ export class LiveServer {
     liveLog('websocket', null, `Connection closed: ${connectionId} (${componentCount} components)`)
   }
 
-  private handleError(ws: GenericWebSocket, error: Error): void {
+  private handleError(_ws: GenericWebSocket, error: Error): void {
     console.error(`[LiveServer] WebSocket error:`, errorMessage(error))
   }
 

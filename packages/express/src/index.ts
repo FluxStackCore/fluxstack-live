@@ -49,7 +49,6 @@ export class ExpressTransport implements LiveTransport {
   private app: Express
   private httpServer: HttpServer
   private wss?: WebSocketServer
-  private wsConfig?: WebSocketConfig
   private options: ExpressTransportOptions
 
   constructor(app: Express, httpServer: HttpServer, options: ExpressTransportOptions = {}) {
@@ -59,7 +58,6 @@ export class ExpressTransport implements LiveTransport {
   }
 
   registerWebSocket(config: WebSocketConfig): void {
-    this.wsConfig = config
 
     this.wss = new WebSocketServer({
       server: this.httpServer,

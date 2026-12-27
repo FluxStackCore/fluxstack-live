@@ -7,7 +7,6 @@ import { InspectorSession, parseArgs, resolveConfig, applyStateDelta, helpText, 
 import { decodeBinaryFrame, BINARY_STATE_DELTA } from '../msgpack'
 import { formatBinaryFrame, formatMessage, type WireMessage } from '../format'
 
-// eslint-disable-next-line no-control-regex
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
 
 function makeSession(overrides: Partial<InspectorConfig> = {}, fetchImpl?: typeof fetch) {

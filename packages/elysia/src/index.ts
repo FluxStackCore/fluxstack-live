@@ -144,6 +144,7 @@ export class ElysiaTransport implements LiveTransport {
         const ws = wrapElysiaWs(elysiaWs)
         config.onClose(ws, code ?? 1000, reason ?? '')
       },
+      // biome-ignore lint/suspicious/noTsIgnore: @ts-expect-error falharia nas versões em que o tipo bate
       // @ts-ignore - Elysia's error handler signature varies between versions
       error(elysiaWs: ElysiaWsLike, error: unknown) {
         if (config.onError) {

@@ -143,7 +143,7 @@ export class StateSignatureManager {
     if (ts === undefined || rand === undefined || mac === undefined) return { valid: false, error: 'Malformed nonce' }
     const timestamp = Number(ts)
 
-    if (isNaN(timestamp)) return { valid: false, error: 'Malformed nonce timestamp' }
+    if (Number.isNaN(timestamp)) return { valid: false, error: 'Malformed nonce timestamp' }
 
     // Check TTL
     const age = Date.now() - timestamp
@@ -427,7 +427,7 @@ export class StateSignatureManager {
       const colonIdx = key.indexOf(':')
       if (colonIdx > 0) {
         const embeddedTs = Number(key.slice(0, colonIdx))
-        if (!isNaN(embeddedTs) && embeddedTs > newestEvictedTs) {
+        if (!Number.isNaN(embeddedTs) && embeddedTs > newestEvictedTs) {
           newestEvictedTs = embeddedTs
         }
       }

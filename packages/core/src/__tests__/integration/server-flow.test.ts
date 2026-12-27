@@ -4,11 +4,9 @@ import { LiveComponent } from '../../component/LiveComponent'
 import { setLiveComponentContext } from '../../component/context'
 import { StateSignatureManager } from '../../security/StateSignature'
 import { LiveAuthManager } from '../../auth/LiveAuthManager'
-import { AuthenticatedContext, ANONYMOUS_CONTEXT } from '../../auth/LiveAuthContext'
 import { RoomEventBus } from '../../rooms/RoomEventBus'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
 import { createMockWS, createAuthenticatedWS, spyOnConsole } from '../helpers'
-import type { GenericWebSocket } from '../../transport/types'
 
 // ===== Test Component (real LiveComponent subclass) =====
 

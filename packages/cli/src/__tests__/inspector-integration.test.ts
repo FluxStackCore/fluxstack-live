@@ -6,7 +6,6 @@ import { LiveServer, LiveComponent } from '@fluxstack/live'
 import type { GenericWebSocket, LiveTransport, LiveWSData, WebSocketConfig } from '@fluxstack/live'
 import { InspectorSession, resolveConfig } from '../session'
 
-// eslint-disable-next-line no-control-regex
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
 
 class InspCounter extends LiveComponent<{ count: number; meta: Record<string, number> }> {

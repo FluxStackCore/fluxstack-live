@@ -10,7 +10,7 @@
 //   4. State delta broadcasting (owner → proxy via Redis pub/sub)
 //   5. Cleanup & singleton release
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
 import Redis from 'ioredis'
 import { ComponentRegistry } from '../../packages/core/src/component/ComponentRegistry'
 import { LiveComponent } from '../../packages/core/src/component/LiveComponent'

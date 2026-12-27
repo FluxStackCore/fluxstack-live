@@ -346,7 +346,6 @@ export function useLiveComponent<
     registerComponent,
     registerBinaryHandler,
     registerRoomBinaryHandler,
-    unregisterComponent,
   } = useLiveComponents()
 
   // Refs
