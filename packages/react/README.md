@@ -203,6 +203,12 @@ const form = Live.use(MyForm)
 await form.$sync()
 ```
 
+Text typed before the component is mounted stays in the field and is sent as soon as it mounts.
+
+### Server rendering
+
+`Live.use()` renders on the server with `defaultState` + `initialState` (no connection, no `localStorage`) and hydrates without mismatches. Until it mounts, `$componentId` is `null` and actions reject with `NOT_CONNECTED` / `NOT_MOUNTED`. Both states end up in public HTML: never put protected data in them.
+
 ### `useChunkedUpload(componentId, options)`
 
 File upload over WebSocket (`useLiveChunkedUpload(live, options?)` wires the same hook to a server upload component):

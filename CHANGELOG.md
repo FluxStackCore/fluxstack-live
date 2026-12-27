@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [Unreleased]
+
+### Changed
+
+- **react**: `initialState` may change until the component mounts (e.g. a browser-only value available right after hydration): the screen follows it, and it names the saved state. Before, the first render's value was used for both.
+- **vue**: `provideLiveConnection` connects in `onMounted`. During SSR it opened (and leaked) one connection per render.
+
+### Fixed
+
+- **react**: values typed through `$field`, `$set` or assignment before the component mounted were lost, and the text disappeared from the field. They are now kept and sent on mount.
+- **react**: a pending field sync was cancelled when the component connected or mounted right after typing.
+
 ## [0.11.0] - 2026-09-26
 
 Security audit fixes, pluggable transports and an SSE transport. All `@fluxstack/live*` packages aligned at 0.11.0 (some were still at 0.9.0 and depended on `^0.9.0`, which does not accept 0.10.x).

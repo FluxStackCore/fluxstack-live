@@ -371,12 +371,17 @@ export function useLiveComponent<
   // Handler refs — keep registration effect stable across state updates
   const handlersRef = useRef({ onStateChange, onRehydrate, onError })
   handlersRef.current = { onStateChange, onRehydrate, onError }
-  // Estado inicial da PRIMEIRA renderização: o que veio depois não muda quem este componente é.
-  const firstPropsRef = useRef(initialState)
+  // Estado inicial com que o componente monta: até lá acompanha as props (um valor que
+  // só existe no navegador chega logo após a hidratação); depois, não muda quem ele é.
+  const mountStartedRef = useRef(false)
+  const mountPropsRef = useRef(initialState)
+  if (!mountStartedRef.current) mountPropsRef.current = initialState
+  const mountProps = mountPropsRef.current
   const persistName = useMemo(
-    () => persistenceKey({ component: componentName, room, userId, props: firstPropsRef.current, persistKey }),
-    [componentName, room, userId, persistKey],
+    () => persistenceKey({ component: componentName, room, userId, props: mountProps, persistKey }),
+    [componentName, room, userId, mountProps, persistKey],
   )
+  const propsDigest = useMemo(() => persistenceKey({ component: componentName, props: mountProps }), [componentName, mountProps])
   // Assinatura mais recente desta instância: numa reconexão vale mais que o
   // localStorage, que componentes idênticos na mesma página compartilham.
   const latestSignedRef = useRef<SignedState | null>(null)
@@ -404,43 +409,68 @@ export function useLiveComponent<
   const [mountFailed, setMountFailed] = useState(false)
   const [authDenied, setAuthDenied] = useState(false)
 
+  // Antes de montar, a tela mostra o estado inicial atual, não o do HTML.
+  const shownDigestRef = useRef(propsDigest)
+  useEffect(() => {
+    if (shownDigestRef.current === propsDigest) return
+    shownDigestRef.current = propsDigest
+    updateState(mountPropsRef.current)
+  }, [propsDigest, updateState])
+
   const log = useCallback((msg: string, data?: unknown) => {
     if (debug) console.log(`[${componentName}] ${msg}`, data || '')
   }, [debug, componentName])
 
   // ===== Set Property =====
+  // Lido por timers: o valor no fechamento seria o de quando a tecla foi digitada.
+  const connectedRef = useRef(connected)
+  connectedRef.current = connected
+  /** Campos alterados sem componente montado: saem assim que ele montar. */
+  const deferredKeys = useRef<Set<keyof TState>>(new Set())
+
+  const sendPending = useCallback(async (key: keyof TState) => {
+    const change = pendingChanges.current.get(key)
+    if (!change || change.synced) return
+    const id = lastComponentIdRef.current
+    if (!id || !mountedRef.current || !connectedRef.current) {
+      deferredKeys.current.add(key)
+      return
+    }
+    try {
+      await sendMessageAndWait(clientMessages.callAction(id, 'setValue', { key, value: change.value }), 5000)
+      change.synced = true
+    } catch (err) {
+      // Só descarta o que falhou, não o que foi digitado enquanto isso.
+      if (pendingChanges.current.get(key) === change) pendingChanges.current.delete(key)
+      setFailure(toFailure(err))
+    }
+  }, [sendMessageAndWait])
+
   const setProperty = useCallback(async <K extends keyof TState>(key: K, value: unknown) => {
     const timer = debounceTimers.current.get(key)
     if (timer) clearTimeout(timer)
 
     pendingChanges.current.set(key, { value, synced: false })
 
-    const doSync = async () => {
-      try {
-        const id = componentId || lastComponentIdRef.current
-        if (!id || !connected) return
-
-        await sendMessageAndWait(clientMessages.callAction(id, 'setValue', { key, value }), 5000)
-
-        const pending = pendingChanges.current.get(key)
-        if (pending) pending.synced = true
-      } catch (err) {
-        pendingChanges.current.delete(key)
-        setFailure(toFailure(err))
-      }
-    }
-
     if (syncMode === 'immediate') {
-      await doSync()
+      await sendPending(key)
     } else if (syncMode === 'debounced') {
-      debounceTimers.current.set(key, setTimeout(doSync, debounce))
+      debounceTimers.current.set(key, setTimeout(() => { void sendPending(key) }, debounce))
     }
-  }, [componentId, connected, sendMessageAndWait, debounce, syncMode])
+  }, [sendPending, debounce, syncMode])
+
+  useEffect(() => {
+    if (!componentId || !connected) return
+    const keys = [...deferredKeys.current]
+    deferredKeys.current.clear()
+    for (const key of keys) void sendPending(key)
+  }, [componentId, connected, sendPending])
 
   // ===== Mount =====
   const mount = useCallback(async () => {
     if (!connected || mountedRef.current || mountingRef.current || rehydratingRef.current || mountFailed) return
 
+    mountStartedRef.current = true
     mountingRef.current = true
     setLoading(true)
     setFailure(null)
@@ -507,6 +537,7 @@ export function useLiveComponent<
   const rehydrate = useCallback(async () => {
     if (!connected || rehydratingRef.current || mountingRef.current || mountedRef.current) return false
 
+    mountStartedRef.current = true
     if (!persistEnabled) return false
     const persisted = latestSignedRef.current
       ? { signedState: latestSignedRef.current, room, userId }
@@ -606,9 +637,12 @@ export function useLiveComponent<
     const { syncOn = 'change', debounce: fieldDebounce = debounce, transform } = opts
     fieldOptionsRef.current.set(key, opts)
 
+    // Digitado e ainda não aceito pelo servidor vale mais que o estado: sem isto o
+    // texto sumia do campo quando o envio não podia sair (componente não montado).
+    const pending = pendingChanges.current.get(key)
     const currentValue = localFieldValues.current.has(key)
       ? localFieldValues.current.get(key)
-      : stateData[key]
+      : pending && !pending.synced ? pending.value : stateData[key]
 
     return {
       name: String(key),
@@ -866,6 +900,13 @@ export function useLiveComponent<
   }, [roomManager])
 
   // ===== Cleanup =====
+  // Efeito próprio: o de baixo roda de novo a cada conexão/montagem, e cancelar os
+  // envios ali perdia o que foi digitado pouco antes.
+  useEffect(() => {
+    const timers = debounceTimers.current
+    return () => { timers.forEach(t => clearTimeout(t)) }
+  }, [])
+
   // Defer unmount via microtask/timeout so React Strict Mode's
   // mount → unmount → remount cycle doesn't tear down the server-side
   // component between the two mounts. If the component remounts before
@@ -878,7 +919,6 @@ export function useLiveComponent<
       pendingUnmountRef.current = null
     }
     return () => {
-      debounceTimers.current.forEach(t => clearTimeout(t))
       if (mountedRef.current) {
         pendingUnmountRef.current = setTimeout(() => {
           pendingUnmountRef.current = null

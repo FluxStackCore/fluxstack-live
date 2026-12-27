@@ -85,11 +85,31 @@ handshakes** WS simultâneos. Key = URL + hash(auth). `acquire()` incrementa ref
 `release()` agenda descarte após **grace window (50ms)**; reaquisição dentro da janela
 reusa o socket. (Issue #34.)
 
-### 1.8 Guarda SSR + Zustand
+### 1.8 SSR, hidratação e "ainda não montou"
 
-`LiveComponentsProvider` é SSR-aware (import dinâmico; placeholder no server) — essencial
-para conviver com RSC (ver `FluxStack/specs`). `useLiveComponent` usa Zustand +
-`subscribeWithSelector` internamente.
+`Live.use()` renderiza no servidor com `defaultState` + `initialState`: não abre conexão,
+não lê `localStorage` e não roda efeito (com ou sem `LiveComponentsProvider`). O primeiro
+render do navegador é idêntico; só depois entram a conexão e o estado salvo. O Zustand
+entrega o estado inicial como `getServerSnapshot`.
+
+- O HTML pode ir para um cache compartilhado: `defaultState`/`initialState` são **públicos**
+  (o `defaultState` já vai no pacote do navegador). Dado protegido se carrega no
+  `onMount()` ou numa action, nunca no `defaultState`.
+- `defaultState` com `Date.now()`/`Math.random()` dá valor diferente no servidor e no
+  navegador; se aparecer na tela, a hidratação acusa diferença.
+- `initialState` pode mudar até o componente montar (ex.: valor do navegador que só existe
+  após a hidratação, via `useSyncExternalStore`): a tela acompanha, é com ele que o mount
+  acontece e é ele que identifica o estado salvo. Depois do mount, mudar a prop não faz nada.
+
+| Antes de montar | Comportamento |
+|---|---|
+| `$status` / `$connected` / `$ready` / `$componentId` | `'connecting'` / `false` / `false` / `null` |
+| `comp.action()`, `$call`, `$callAndWait` | rejeita com `LiveError` `NOT_CONNECTED` ou `NOT_MOUNTED`; nada é enfileirado |
+| `$fire` | ignorado |
+| `$field`, `$set`, `comp.x = v` | o valor aparece já e é enviado assim que montar |
+
+Para habilitar botões use `$componentId !== null`: `$ready` também fica `false` depois de um
+erro de action (`$status === 'error'`), com o componente ainda montado.
 
 ### 1.9 Upload adaptativo — `upload.ts:36-123`
 

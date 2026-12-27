@@ -152,9 +152,10 @@ export function provideLiveConnection(options: LiveConnectionOptions = {}): Live
     transport.value = state.transport
   })
 
-  // Auto-connect
+  // No onMounted, que não roda no servidor: conectar no setup abriria (e vazaria)
+  // uma conexão a cada render de SSR, e a hidratação já começaria "conectando".
   if (options.autoConnect !== false) {
-    connection.connect()
+    onMounted(() => connection.connect())
   }
 
   // Cleanup on unmount

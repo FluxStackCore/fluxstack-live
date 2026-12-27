@@ -59,6 +59,8 @@ e continua do estado atual; `rehydrating: Ref<boolean>` durante o pedido.
   inicial, ou de `persistKey`; a mesma regra do React) e, na primeira conexão, re-hidrata a
   partir dele (reload) se o token tiver < 1 h e forma válida (`REHYDRATE_MAX_AGE`).
   Sem `localStorage` (SSR/Node) a persistência é no-op silencioso e fica só a memória.
+- **SSR**: a conexão abre no `onMounted`, que não roda no servidor. `renderToString` traz o
+  estado inicial, sem conexão.
 - `onRehydrate?: () => void` chamado após re-hidratação aceita. `unmount()` explícito
   esquece o token em memória (o próximo `mount()` começa do zero); o localStorage segue a
   regra do React (não é apagado no unmount).
