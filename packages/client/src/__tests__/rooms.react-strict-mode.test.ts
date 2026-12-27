@@ -30,24 +30,39 @@ function msgpackEncode(value: unknown): Uint8Array {
   for (const p of parts) total += p.length
   const result = new Uint8Array(total)
   let off = 0
-  for (const p of parts) { result.set(p, off); off += p.length }
+  for (const p of parts) {
+    result.set(p, off)
+    off += p.length
+  }
   return result
 }
 
 function _encode(value: unknown, parts: Uint8Array[]): void {
-  if (value === null || value === undefined) { parts.push(new Uint8Array([0xc0])); return }
-  if (typeof value === 'boolean') { parts.push(new Uint8Array([value ? 0xc3 : 0xc2])); return }
+  if (value === null || value === undefined) {
+    parts.push(new Uint8Array([0xc0]))
+    return
+  }
+  if (typeof value === 'boolean') {
+    parts.push(new Uint8Array([value ? 0xc3 : 0xc2]))
+    return
+  }
   if (typeof value === 'number') {
-    if (Number.isInteger(value) && value >= 0 && value < 128) { parts.push(new Uint8Array([value])); return }
-    const buf = new Uint8Array(9); buf[0] = 0xcb
+    if (Number.isInteger(value) && value >= 0 && value < 128) {
+      parts.push(new Uint8Array([value]))
+      return
+    }
+    const buf = new Uint8Array(9)
+    buf[0] = 0xcb
     new DataView(buf.buffer).setFloat64(1, value, false)
-    parts.push(buf); return
+    parts.push(buf)
+    return
   }
   if (typeof value === 'string') {
     const bytes = encoder.encode(value)
     if (bytes.length < 32) parts.push(new Uint8Array([0xa0 | bytes.length]))
     else parts.push(new Uint8Array([0xd9, bytes.length]))
-    parts.push(bytes); return
+    parts.push(bytes)
+    return
   }
   if (Array.isArray(value)) {
     if (value.length < 16) parts.push(new Uint8Array([0x90 | value.length]))
@@ -59,7 +74,10 @@ function _encode(value: unknown, parts: Uint8Array[]): void {
     const keys = Object.keys(value as Record<string, unknown>)
     if (keys.length < 16) parts.push(new Uint8Array([0x80 | keys.length]))
     else parts.push(new Uint8Array([0xde, keys.length >> 8, keys.length & 0xff]))
-    for (const key of keys) { _encode(key, parts); _encode((value as any)[key], parts) }
+    for (const key of keys) {
+      _encode(key, parts)
+      _encode((value as any)[key], parts)
+    }
     return
   }
   parts.push(new Uint8Array([0xc0]))
@@ -75,12 +93,15 @@ function buildFrame(frameType: number, componentId: string, roomId: string, even
   let offset = 0
   frame[offset++] = frameType
   frame[offset++] = compIdBytes.length
-  frame.set(compIdBytes, offset); offset += compIdBytes.length
+  frame.set(compIdBytes, offset)
+  offset += compIdBytes.length
   frame[offset++] = roomIdBytes.length
-  frame.set(roomIdBytes, offset); offset += roomIdBytes.length
+  frame.set(roomIdBytes, offset)
+  offset += roomIdBytes.length
   frame[offset++] = (eventBytes.length >> 8) & 0xff
   frame[offset++] = eventBytes.length & 0xff
-  frame.set(eventBytes, offset); offset += eventBytes.length
+  frame.set(eventBytes, offset)
+  offset += eventBytes.length
   frame.set(payload, offset)
   return frame
 }
@@ -108,14 +129,26 @@ function createTransport(): SimulatedTransport {
       // binary handlers (for..of without try/catch, matching current code).
       for (const h of binaryHandlers) h(frame)
     },
-    emitJson(msg) { for (const h of jsonHandlers) h(msg) },
+    emitJson(msg) {
+      for (const h of jsonHandlers) h(msg)
+    },
     makeRoomManager(componentId) {
       return new RoomManager({
         componentId,
         sendMessage: vi.fn(),
         sendMessageAndWait: vi.fn().mockResolvedValue({ success: true, state: {} }),
-        onMessage: (h) => { jsonHandlers.add(h); return () => { jsonHandlers.delete(h) } },
-        onBinaryMessage: (h) => { binaryHandlers.add(h); return () => { binaryHandlers.delete(h) } },
+        onMessage: (h) => {
+          jsonHandlers.add(h)
+          return () => {
+            jsonHandlers.delete(h)
+          }
+        },
+        onBinaryMessage: (h) => {
+          binaryHandlers.add(h)
+          return () => {
+            binaryHandlers.delete(h)
+          }
+        },
       })
     },
   }
@@ -128,7 +161,9 @@ describe('React Strict Mode + remount lifecycle — room handlers must survive',
   const ROOM_ID = 'game-chat:main'
   let transport: SimulatedTransport
 
-  beforeEach(() => { transport = createTransport() })
+  beforeEach(() => {
+    transport = createTransport()
+  })
 
   it('Strict Mode double-invocation: setup → cleanup → setup, handler registered once still fires', () => {
     // useMemo creates RoomManager; useEffect [roomManager] runs setup.
@@ -261,8 +296,12 @@ describe('React Strict Mode + remount lifecycle — room handlers must survive',
 
     // Simulate ROOM_JOINED
     transport.emitJson({
-      type: 'ROOM_JOINED', componentId: COMP_ID, roomId: ROOM_ID,
-      event: '$room:joined', data: { state: { messages: [] } }, timestamp: Date.now(),
+      type: 'ROOM_JOINED',
+      componentId: COMP_ID,
+      roomId: ROOM_ID,
+      event: '$room:joined',
+      data: { state: { messages: [] } },
+      timestamp: Date.now(),
     })
 
     // Dep changes → effect cleanup → offMessage()
@@ -279,7 +318,7 @@ describe('React Strict Mode + remount lifecycle — room handlers must survive',
     // sendChat action → server emits binary ROOM_EVENT
     transport.emitBinary(buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', { text: 'hello world' }))
 
-    expect(handlerA).not.toHaveBeenCalled()      // was unsubscribed
+    expect(handlerA).not.toHaveBeenCalled() // was unsubscribed
     expect(handlerB).toHaveBeenCalledWith({ text: 'hello world' })
   })
 

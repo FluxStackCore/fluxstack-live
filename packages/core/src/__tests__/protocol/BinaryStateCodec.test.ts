@@ -296,10 +296,7 @@ describe('BinaryStateCodec', () => {
 
   describe('explicit schema (typed wire types)', () => {
     it('should use uint8 for small integers', () => {
-      const codec = new BinaryStateCodec(
-        { hp: 100, level: 1 },
-        { hp: 'uint8', level: 'uint8' }
-      )
+      const codec = new BinaryStateCodec({ hp: 100, level: 1 }, { hp: 'uint8', level: 'uint8' })
       const delta = { hp: 200, level: 50 }
       const { binary } = codec.encodeDelta(delta)
       // 1 byte bitmask + 1 byte hp + 1 byte level = 3 bytes
@@ -309,10 +306,7 @@ describe('BinaryStateCodec', () => {
     })
 
     it('should use float32 for game positions', () => {
-      const codec = new BinaryStateCodec(
-        { x: 0, y: 0 },
-        { x: 'float32', y: 'float32' }
-      )
+      const codec = new BinaryStateCodec({ x: 0, y: 0 }, { x: 'float32', y: 'float32' })
       const delta = { x: 42.5, y: 100.25 }
       const { binary } = codec.encodeDelta(delta)
       // 1 byte bitmask + 4 bytes x + 4 bytes y = 9 bytes
@@ -324,10 +318,7 @@ describe('BinaryStateCodec', () => {
     })
 
     it('should use uint16 for medium integers', () => {
-      const codec = new BinaryStateCodec(
-        { port: 0, itemCount: 0 },
-        { port: 'uint16', itemCount: 'uint16' }
-      )
+      const codec = new BinaryStateCodec({ port: 0, itemCount: 0 }, { port: 'uint16', itemCount: 'uint16' })
       const delta = { port: 8080, itemCount: 65000 }
       const { binary } = codec.encodeDelta(delta)
       // 1 + 2 + 2 = 5 bytes
@@ -336,10 +327,7 @@ describe('BinaryStateCodec', () => {
     })
 
     it('should use uint32 for scores/timestamps', () => {
-      const codec = new BinaryStateCodec(
-        { score: 0 },
-        { score: 'uint32' }
-      )
+      const codec = new BinaryStateCodec({ score: 0 }, { score: 'uint32' })
       const delta = { score: 4000000000 }
       const { binary } = codec.encodeDelta(delta)
       // 1 + 4 = 5 bytes (vs float64: 1 + 8 = 9 bytes)
@@ -348,10 +336,7 @@ describe('BinaryStateCodec', () => {
     })
 
     it('should use int8 for small signed values', () => {
-      const codec = new BinaryStateCodec(
-        { dx: 0, dy: 0 },
-        { dx: 'int8', dy: 'int8' }
-      )
+      const codec = new BinaryStateCodec({ dx: 0, dy: 0 }, { dx: 'int8', dy: 'int8' })
       const delta = { dx: -50, dy: 127 }
       const { binary } = codec.encodeDelta(delta)
       // 1 + 1 + 1 = 3 bytes
@@ -360,10 +345,7 @@ describe('BinaryStateCodec', () => {
     })
 
     it('should use int16 for tile coordinates', () => {
-      const codec = new BinaryStateCodec(
-        { tileX: 0, tileY: 0 },
-        { tileX: 'int16', tileY: 'int16' }
-      )
+      const codec = new BinaryStateCodec({ tileX: 0, tileY: 0 }, { tileX: 'int16', tileY: 'int16' })
       const delta = { tileX: -1000, tileY: 30000 }
       const { binary } = codec.encodeDelta(delta)
       // 1 + 2 + 2 = 5 bytes
@@ -372,10 +354,7 @@ describe('BinaryStateCodec', () => {
     })
 
     it('should use int32 for large signed values', () => {
-      const codec = new BinaryStateCodec(
-        { balance: 0 },
-        { balance: 'int32' }
-      )
+      const codec = new BinaryStateCodec({ balance: 0 }, { balance: 'int32' })
       const delta = { balance: -2000000000 }
       const { binary } = codec.encodeDelta(delta)
       expect(binary!.length).toBe(5)
@@ -385,7 +364,7 @@ describe('BinaryStateCodec', () => {
     it('should mix explicit and auto-inferred types', () => {
       const codec = new BinaryStateCodec(
         { x: 0, y: 0, name: '', active: false },
-        { x: 'float32', y: 'float32' } // only x,y explicit; name,active auto-inferred
+        { x: 'float32', y: 'float32' }, // only x,y explicit; name,active auto-inferred
       )
       const info = codec.info
       expect(info.fieldCount).toBe(4)
@@ -405,7 +384,7 @@ describe('BinaryStateCodec', () => {
       // Explicit: optimized types
       const typedCodec = new BinaryStateCodec(
         { x: 0, y: 0, hp: 100, score: 0, level: 1 },
-        { x: 'float32', y: 'float32', hp: 'uint8', score: 'uint32', level: 'uint8' }
+        { x: 'float32', y: 'float32', hp: 'uint8', score: 'uint32', level: 'uint8' },
       )
 
       const delta = { x: 42.5, y: 100.0, hp: 80, score: 99999, level: 15 }

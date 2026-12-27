@@ -32,8 +32,13 @@ function makeMgr() {
 }
 
 let errSpy: ReturnType<typeof vi.spyOn>
-beforeEach(() => { errSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
-afterEach(() => { errSpy.mockRestore(); vi.clearAllMocks() })
+beforeEach(() => {
+  errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  errSpy.mockRestore()
+  vi.clearAllMocks()
+})
 
 describe('setRoomStateFromClient — room-state injection defense', () => {
   it('allows normal keys through unchanged', async () => {
@@ -54,11 +59,7 @@ describe('setRoomStateFromClient — room-state injection defense', () => {
     await mgr.joinRoom('c-1', 'lobby:r', ws, { count: 0 } as any)
 
     // 🎯 Attack: try to inject `$serverSecret` and `$auth`.
-    mgr.setRoomStateFromClient(
-      'lobby:r',
-      { count: 1, $serverSecret: 'leak', $auth: { roles: ['admin'] } },
-      'c-1',
-    )
+    mgr.setRoomStateFromClient('lobby:r', { count: 1, $serverSecret: 'leak', $auth: { roles: ['admin'] } }, 'c-1')
 
     const state = (mgr as any).rooms.get('lobby:r').state
     expect(state.count).toBe(1)
@@ -88,14 +89,18 @@ describe('setRoomStateFromClient — room-state injection defense', () => {
   it('mixes safe and unsafe keys — safe survive, unsafe are dropped', async () => {
     const mgr = makeMgr()
     const ws = createMockWS()
-    await mgr.joinRoom('c-1', 'lobby:r', ws, { } as any)
+    await mgr.joinRoom('c-1', 'lobby:r', ws, {} as any)
 
-    mgr.setRoomStateFromClient('lobby:r', {
-      players: { p1: 'Alice' },
-      score: 100,
-      $internal: 'hidden',
-      __proto__: { x: 1 } as any,
-    }, 'c-1')
+    mgr.setRoomStateFromClient(
+      'lobby:r',
+      {
+        players: { p1: 'Alice' },
+        score: 100,
+        $internal: 'hidden',
+        __proto__: { x: 1 } as any,
+      },
+      'c-1',
+    )
 
     const state = (mgr as any).rooms.get('lobby:r').state
     expect(state.players).toEqual({ p1: 'Alice' })

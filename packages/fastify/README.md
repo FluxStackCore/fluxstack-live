@@ -99,8 +99,8 @@ Low-level transport class for manual wiring:
 
 ```typescript
 new FastifyTransport(app, {
-  maxPayload: 10 * 1024 * 1024,  // 10MB (default)
-  perMessageDeflate: false,        // Compression (default: off)
+  maxPayload: 10 * 1024 * 1024, // 10MB (default)
+  perMessageDeflate: false, // Compression (default: off)
 })
 ```
 

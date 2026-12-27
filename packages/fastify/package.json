@@ -14,7 +14,9 @@
       "require": "./dist/index.cjs"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
@@ -48,7 +50,14 @@
     "directory": "packages/fastify"
   },
   "license": "MIT",
-  "keywords": ["fastify", "websocket", "transport", "realtime", "live-components", "fluxstack"],
+  "keywords": [
+    "fastify",
+    "websocket",
+    "transport",
+    "realtime",
+    "live-components",
+    "fluxstack"
+  ],
   "engines": {
     "node": ">=18.0.0"
   }

@@ -26,8 +26,7 @@ import {
 // ===== Deep Merge (always-on, retrocompatible) =====
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v)
-    && Object.getPrototypeOf(v) === Object.prototype
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 }
 
 /**
@@ -120,11 +119,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   private unregisterComponent: (() => void) | null = null
   private unsubConnection: (() => void) | null = null
 
-  constructor(
-    connection: LiveConnection,
-    componentName: string,
-    options: LiveComponentOptions<TState> = {},
-  ) {
+  constructor(connection: LiveConnection, componentName: string, options: LiveComponentOptions<TState> = {}) {
     this.connection = connection
     this.componentName = componentName
     this._state = (options.initialState ?? {}) as TState
@@ -153,26 +148,38 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   // ── Getters ──
 
   /** Current component state */
-  get state(): Readonly<TState> { return this._state }
+  get state(): Readonly<TState> {
+    return this._state
+  }
 
   /** Server-assigned component ID (null before mount) */
-  get componentId(): string | null { return this._componentId }
+  get componentId(): string | null {
+    return this._componentId
+  }
 
   /** Whether the component has been mounted */
-  get mounted(): boolean { return this._mounted }
+  get mounted(): boolean {
+    return this._mounted
+  }
 
   /** Whether the component is currently mounting */
-  get mounting(): boolean { return this._mounting }
+  get mounting(): boolean {
+    return this._mounting
+  }
 
   /** Last error message */
-  get error(): string | null { return this._error }
+  get error(): string | null {
+    return this._error
+  }
 
   /**
    * signedState mais recente emitido pelo servidor (mount, STATE_UPDATE ou a
    * renovação throttled `STATE_SIGNATURE`). É o que se deve persistir e reenviar
    * num `clientMessages.rehydrate(...)` para retomar do estado atual.
    */
-  get signedState(): SignedState | null { return this._signedState }
+  get signedState(): SignedState | null {
+    return this._signedState
+  }
 
   // ── Lifecycle ──
 
@@ -213,10 +220,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       if (result.signedState) this._signedState = result.signedState
 
       // Register for component messages (state updates, deltas, errors)
-      this.unregisterComponent = this.connection.registerComponent(
-        componentId,
-        (msg) => this.handleServerMessage(msg),
-      )
+      this.unregisterComponent = this.connection.registerComponent(componentId, (msg) => this.handleServerMessage(msg))
 
       this.log('Mounted', { componentId: this._componentId })
       this.notifyStateChange(this._state, null)
@@ -291,9 +295,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   fire(action: string, payload: unknown = {}): void {
     if (!this._mounted || !this._componentId) return
 
-    this.connection
-      .sendMessage(clientMessages.callAction(this._componentId, action, payload, false))
-      .catch(() => {})
+    this.connection.sendMessage(clientMessages.callAction(this._componentId, action, payload, false)).catch(() => {})
   }
 
   // ── State ──
@@ -305,7 +307,9 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
    */
   onStateChange(callback: StateChangeCallback<TState>): () => void {
     this.stateListeners.add(callback)
-    return () => { this.stateListeners.delete(callback) }
+    return () => {
+      this.stateListeners.delete(callback)
+    }
   }
 
   /**
@@ -336,7 +340,9 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
    */
   onError(callback: ErrorCallback): () => void {
     this.errorListeners.add(callback)
-    return () => { this.errorListeners.delete(callback) }
+    return () => {
+      this.errorListeners.delete(callback)
+    }
   }
 
   // ── Internal ──

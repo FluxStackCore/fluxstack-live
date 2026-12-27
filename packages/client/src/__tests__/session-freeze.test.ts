@@ -128,7 +128,9 @@ describe('client session mirror — deep frozen (#auth)', () => {
     })
 
     const s = auth.last().session
-    expect(() => { s.plan = 'enterprise-HACKED' }).toThrow()
+    expect(() => {
+      s.plan = 'enterprise-HACKED'
+    }).toThrow()
     expect(s.plan).toBe('free')
     conn.destroy()
   })
@@ -149,7 +151,9 @@ describe('client session mirror — deep frozen (#auth)', () => {
     })
 
     const s = auth.last().session
-    expect(() => { s.roles.push('admin') }).toThrow()
+    expect(() => {
+      s.roles.push('admin')
+    }).toThrow()
     expect(s.roles).toEqual(['user'])
     conn.destroy()
   })
@@ -170,7 +174,9 @@ describe('client session mirror — deep frozen (#auth)', () => {
     })
 
     const s = auth.last().session
-    expect(() => { s.injected = 'BAD' }).toThrow()
+    expect(() => {
+      s.injected = 'BAD'
+    }).toThrow()
     expect(s.injected).toBeUndefined()
     conn.destroy()
   })
@@ -253,7 +259,9 @@ describe('client session mirror — deep frozen (#auth)', () => {
 
     const s = auth.last().session
     expect(Object.isFrozen(s)).toBe(true)
-    expect(() => { s.plan = 'enterprise' }).toThrow()
+    expect(() => {
+      s.plan = 'enterprise'
+    }).toThrow()
     conn.destroy()
   })
 })

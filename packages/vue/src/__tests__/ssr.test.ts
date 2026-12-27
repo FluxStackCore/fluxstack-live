@@ -12,12 +12,14 @@ it('mostra o estado inicial, desconectado, e não abre conexão', async () => {
       return () => h('p', `${state.count}|${connected.value}|${mounted.value}`)
     },
   })
-  const html = await renderToString(createSSRApp({
-    setup() {
-      provideLiveConnection({ url: 'ws://app.test/live', transport })
-      return () => h(Child)
-    },
-  }))
+  const html = await renderToString(
+    createSSRApp({
+      setup() {
+        provideLiveConnection({ url: 'ws://app.test/live', transport })
+        return () => h(Child)
+      },
+    }),
+  )
   await new Promise((r) => setTimeout(r, 20))
   expect(html).toBe('<p>7|false|false</p>')
   expect(transport).not.toHaveBeenCalled()

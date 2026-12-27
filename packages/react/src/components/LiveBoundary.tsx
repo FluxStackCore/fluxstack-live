@@ -106,14 +106,17 @@ export interface LiveStatusProps {
 }
 
 /** Pill de status de conexão pronto (Connected/Offline). Substitui o ConnectionPill copiado. */
-export function LiveStatus({ live, connectedLabel = 'Connected', offlineLabel = 'Offline', className = '' }: LiveStatusProps) {
+export function LiveStatus({
+  live,
+  connectedLabel = 'Connected',
+  offlineLabel = 'Offline',
+  className = '',
+}: LiveStatusProps) {
   const ok = live.$connected
   return (
     <span
       className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs ${
-        ok
-          ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200'
-          : 'border-red-400/25 bg-red-400/10 text-red-200'
+        ok ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200' : 'border-red-400/25 bg-red-400/10 text-red-200'
       } ${className}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${ok ? 'bg-emerald-300' : 'bg-red-300'}`} />

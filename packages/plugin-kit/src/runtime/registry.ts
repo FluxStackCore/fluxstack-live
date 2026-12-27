@@ -14,12 +14,7 @@
  * host apps pass their own config slice that matches this shape.
  */
 
-import type {
-  PluginManifest,
-  PluginLoadResult,
-  PluginDiscoveryOptions,
-  PluginPriority,
-} from '../types'
+import type { PluginManifest, PluginLoadResult, PluginDiscoveryOptions, PluginPriority } from '../types'
 import type { Logger } from '../types/logger'
 import type { ErasedPlugin } from './erased-plugin'
 import { PluginError } from './errors'
@@ -122,11 +117,7 @@ export class PluginRegistry {
    */
   async register(plugin: FluxStackPlugin, manifest?: PluginManifest): Promise<void> {
     if (this.plugins.has(plugin.name)) {
-      throw new PluginError(
-        `Plugin '${plugin.name}' is already registered`,
-        'PLUGIN_ALREADY_REGISTERED',
-        400,
-      )
+      throw new PluginError(`Plugin '${plugin.name}' is already registered`, 'PLUGIN_ALREADY_REGISTERED', 400)
     }
 
     // Mesmo contrato do registerSync: npm fora da whitelist não entra
@@ -175,10 +166,7 @@ export class PluginRegistry {
     }
   }
 
-  private async executePluginUnregisterHooks(
-    unregisteredPluginName: string,
-    version?: string,
-  ): Promise<void> {
+  private async executePluginUnregisterHooks(unregisteredPluginName: string, version?: string): Promise<void> {
     for (const plugin of this.plugins.values()) {
       if (plugin.onPluginUnregister && typeof plugin.onPluginUnregister === 'function') {
         try {
@@ -220,7 +208,7 @@ export class PluginRegistry {
     this.plugins.delete(name)
     this.manifests.delete(name)
     this.dependencies.delete(name)
-    this.loadOrder = this.loadOrder.filter(pluginName => pluginName !== name)
+    this.loadOrder = this.loadOrder.filter((pluginName) => pluginName !== name)
 
     this.logger?.debug(`Plugin '${name}' unregistered successfully`)
 
@@ -276,11 +264,7 @@ export class PluginRegistry {
    */
   registerSync(plugin: FluxStackPlugin): void {
     if (this.plugins.has(plugin.name)) {
-      throw new PluginError(
-        `Plugin '${plugin.name}' is already registered`,
-        'PLUGIN_ALREADY_REGISTERED',
-        400,
-      )
+      throw new PluginError(`Plugin '${plugin.name}' is already registered`, 'PLUGIN_ALREADY_REGISTERED', 400)
     }
 
     this.enforceWhitelist(plugin)
@@ -335,7 +319,7 @@ export class PluginRegistry {
         ...mainPackageJson.devDependencies,
       }
 
-      return Object.keys(pluginDeps).filter(dep => !allDeps[dep])
+      return Object.keys(pluginDeps).filter((dep) => !allDeps[dep])
     } catch {
       return Object.keys(pluginDeps)
     }
@@ -401,20 +385,15 @@ export class PluginRegistry {
     }
 
     if (allowedPlugins.length === 0) {
-      this.logger?.warn(
-        `NPM plugin '${pluginName}' blocked: No plugins in whitelist (allowedPlugins is empty)`,
-      )
+      this.logger?.warn(`NPM plugin '${pluginName}' blocked: No plugins in whitelist (allowedPlugins is empty)`)
       return false
     }
 
     if (!allowedPlugins.includes(pluginName)) {
-      this.logger?.warn(
-        `NPM plugin '${pluginName}' blocked: Not in whitelist (allowedPlugins)`,
-        {
-          pluginName,
-          allowedPlugins,
-        },
-      )
+      this.logger?.warn(`NPM plugin '${pluginName}' blocked: Not in whitelist (allowedPlugins)`, {
+        pluginName,
+        allowedPlugins,
+      })
       return false
     }
 
@@ -575,10 +554,7 @@ export class PluginRegistry {
                 }
               }
             }
-          } else if (
-            entry.name.startsWith('fluxstack-plugin-') ||
-            entry.name.startsWith('fplugin-')
-          ) {
+          } else if (entry.name.startsWith('fluxstack-plugin-') || entry.name.startsWith('fplugin-')) {
             const pluginPath = join(nodeModulesDir, entry.name)
 
             if (!this.hasFluxStackManifest(pluginPath)) {
@@ -604,14 +580,12 @@ export class PluginRegistry {
         }
       }
 
-      const successful = results.filter(r => r.success).length
-      const blocked = results.filter(r => !r.success && r.error?.includes('whitelist')).length
-      const failed = results.filter(r => !r.success && !r.error?.includes('whitelist')).length
+      const successful = results.filter((r) => r.success).length
+      const blocked = results.filter((r) => !r.success && r.error?.includes('whitelist')).length
+      const failed = results.filter((r) => !r.success && !r.error?.includes('whitelist')).length
 
       if (blocked > 0) {
-        this.logger?.warn(
-          `🔒 Security: Blocked ${blocked} npm plugin(s) not in whitelist (allowedPlugins)`,
-        )
+        this.logger?.warn(`🔒 Security: Blocked ${blocked} npm plugin(s) not in whitelist (allowedPlugins)`)
       }
 
       this.logger?.info(`Discovered ${successful} allowed npm plugin(s)`, {
@@ -634,10 +608,7 @@ export class PluginRegistry {
    */
   async discoverPlugins(options: PluginDiscoveryOptions = {}): Promise<PluginLoadResult[]> {
     const results: PluginLoadResult[] = []
-    const {
-      directories = ['plugins'],
-      patterns: _patterns = ['**/plugin.{js,ts}', '**/index.{js,ts}'],
-    } = options
+    const { directories = ['plugins'], patterns: _patterns = ['**/plugin.{js,ts}', '**/index.{js,ts}'] } = options
 
     if (!this.settings?.discoverProjectPlugins) {
       this.logger?.debug('Project plugin discovery is disabled')
@@ -725,16 +696,12 @@ export class PluginRegistry {
         const isProjectPlugin = pluginPath.includes('plugins' + sep)
 
         if (isProjectPlugin) {
-          this.logger?.debug(
-            `Installing dependencies for plugin '${manifest.name}' in ${pluginPath}`,
-            { dependencies: Object.keys(manifest.dependencies).length },
-          )
+          this.logger?.debug(`Installing dependencies for plugin '${manifest.name}' in ${pluginPath}`, {
+            dependencies: Object.keys(manifest.dependencies).length,
+          })
 
           try {
-            await this.dependencyManager.installDependenciesInPath(
-              pluginPath,
-              manifest.dependencies,
-            )
+            await this.dependencyManager.installDependenciesInPath(pluginPath, manifest.dependencies)
           } catch {
             this.logger?.warn(
               `Failed to install dependencies for plugin '${manifest.name}'. ` +
@@ -742,9 +709,7 @@ export class PluginRegistry {
             )
           }
         } else {
-          this.logger?.warn(
-            `Plugin '${manifest.name}' declares dependencies. Install them manually.`,
-          )
+          this.logger?.warn(`Plugin '${manifest.name}' declares dependencies. Install them manually.`)
         }
       }
 
@@ -777,11 +742,7 @@ export class PluginRegistry {
 
   private validatePlugin(plugin: FluxStackPlugin): void {
     if (!plugin.name || typeof plugin.name !== 'string') {
-      throw new PluginError(
-        'Plugin must have a valid name property',
-        'INVALID_PLUGIN_STRUCTURE',
-        400,
-      )
+      throw new PluginError('Plugin must have a valid name property', 'INVALID_PLUGIN_STRUCTURE', 400)
     }
 
     if (plugin.version && typeof plugin.version !== 'string') {
@@ -789,11 +750,7 @@ export class PluginRegistry {
     }
 
     if (plugin.dependencies && !Array.isArray(plugin.dependencies)) {
-      throw new PluginError(
-        'Plugin dependencies must be an array',
-        'INVALID_PLUGIN_STRUCTURE',
-        400,
-      )
+      throw new PluginError('Plugin dependencies must be an array', 'INVALID_PLUGIN_STRUCTURE', 400)
     }
 
     if (
@@ -858,7 +815,7 @@ export class PluginRegistry {
       for (const name of remaining) {
         const plugin = this.plugins.get(name)
         const deps = plugin?.dependencies ?? []
-        const allDepsPlaced = deps.every(d => !this.plugins.has(d) || placed.has(d))
+        const allDepsPlaced = deps.every((d) => !this.plugins.has(d) || placed.has(d))
         if (allDepsPlaced) {
           ready.push(name)
         }
@@ -901,10 +858,7 @@ export class PluginRegistry {
             }
           }
         } catch (error) {
-          this.logger?.warn(
-            `Failed to check dependencies for plugin '${result.plugin.name}'`,
-            { error },
-          )
+          this.logger?.warn(`Failed to check dependencies for plugin '${result.plugin.name}'`, { error })
         }
       }
     }
@@ -922,10 +876,7 @@ export class PluginRegistry {
     return null
   }
 
-  private async discoverPluginsInDirectory(
-    directory: string,
-    _patterns: string[],
-  ): Promise<PluginLoadResult[]> {
+  private async discoverPluginsInDirectory(directory: string, _patterns: string[]): Promise<PluginLoadResult[]> {
     const results: PluginLoadResult[] = []
 
     try {

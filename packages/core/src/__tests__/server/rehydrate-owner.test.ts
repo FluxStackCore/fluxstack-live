@@ -22,7 +22,10 @@ beforeEach(() => {
   consoleSpy = spyOnConsole()
   server = new LiveServer({ transport, components: [Notes] })
 })
-afterEach(async () => { await server.shutdown(); consoleSpy.restore() })
+afterEach(async () => {
+  await server.shutdown()
+  consoleSpy.restore()
+})
 
 function socketOf(id: string | null) {
   const ws = createMockWS()
@@ -41,10 +44,15 @@ describe('dono do estado assinado', () => {
   it('a mesma pessoa retoma, sem o dono vazar para o estado', async () => {
     const result = await resume(await signedBy('ana'), 'ana')
     expect(result.success).toBe(true)
-    expect(server.registry.getComponent(result.newComponentId ?? '')?.getSerializableState()).toEqual({ text: 'particular' })
+    expect(server.registry.getComponent(result.newComponentId ?? '')?.getSerializableState()).toEqual({
+      text: 'particular',
+    })
   })
 
-  it.each([['outra pessoa', 'bia'], ['alguém sem login', null]])('%s é recusada', async (_nome, id) => {
+  it.each([
+    ['outra pessoa', 'bia'],
+    ['alguém sem login', null],
+  ])('%s é recusada', async (_nome, id) => {
     const result = await resume(await signedBy('ana'), id)
     expect(result).toMatchObject({ success: false, code: 'INVALID_STATE' })
   })
@@ -52,10 +60,16 @@ describe('dono do estado assinado', () => {
   it('continua do dono depois de retomado', async () => {
     const ws = socketOf('ana')
     const sent: string[] = []
-    ws.send = (d) => { if (typeof d === 'string') sent.push(d) }
+    ws.send = (d) => {
+      if (typeof d === 'string') sent.push(d)
+    }
     await server.registry.rehydrateComponent('antigo', 'Notes', await signedBy('ana'), ws)
     await new Promise((r) => setTimeout(r, 20))
-    const signed = sent.flatMap((d) => { const m: unknown = JSON.parse(d); return Array.isArray(m) ? m : [m] })
+    const signed = sent
+      .flatMap((d) => {
+        const m: unknown = JSON.parse(d)
+        return Array.isArray(m) ? m : [m]
+      })
       .find((m) => m.type === 'STATE_REHYDRATED').payload.signedState
     expect((await resume(signed, 'bia')).success).toBe(false)
   })

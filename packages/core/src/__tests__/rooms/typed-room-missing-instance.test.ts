@@ -61,7 +61,10 @@ function setupManager() {
 describe('Issue #30: typed room proxy with no live instance', () => {
   let cleanup: (() => Promise<void>) | null = null
   afterEach(async () => {
-    if (cleanup) { await cleanup(); cleanup = null }
+    if (cleanup) {
+      await cleanup()
+      cleanup = null
+    }
   })
 
   it('throws a descriptive error when calling a custom method before any join', () => {
@@ -78,9 +81,7 @@ describe('Issue #30: typed room proxy with no live instance', () => {
 
     const room = comp.$room(LeaderboardRoom as any, 'global') as any
 
-    expect(() => room.broadcastUpdate([1, 2, 3])).toThrow(
-      /Room 'issue30-leaderboard:global' has no live instance/,
-    )
+    expect(() => room.broadcastUpdate([1, 2, 3])).toThrow(/Room 'issue30-leaderboard:global' has no live instance/)
     expect(() => room.broadcastUpdate([1, 2, 3])).toThrow(/broadcastUpdate/)
   })
 
@@ -188,6 +189,8 @@ describe('Issue #30: typed room proxy with no live instance', () => {
     expect(() => room.broadcastUpdate([1, 2, 3])).not.toThrow()
     expect(room.nonFunctionProperty).toBe(42)
 
-    cleanup = async () => { await manager.cleanupComponent((comp as any).id) }
+    cleanup = async () => {
+      await manager.cleanupComponent((comp as any).id)
+    }
   })
 })

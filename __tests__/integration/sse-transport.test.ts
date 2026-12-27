@@ -42,7 +42,7 @@ const until = async (cond: () => boolean, ms = 3000) => {
   const start = Date.now()
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout esperando condição')
-    await new Promise(r => setTimeout(r, 5))
+    await new Promise((r) => setTimeout(r, 5))
   }
 }
 
@@ -108,8 +108,10 @@ describe('transporte SSE (integração)', () => {
     expect(res.result).toBe(5)
 
     // o delta chega pelo stream SSE (batched pelo WsSendBatcher)
-    await until(() => received.some(m => m.type === 'STATE_DELTA'))
-    const delta = received.find(m => m.type === 'STATE_DELTA') as { payload: { delta: { count: number } } } | undefined
+    await until(() => received.some((m) => m.type === 'STATE_DELTA'))
+    const delta = received.find((m) => m.type === 'STATE_DELTA') as
+      | { payload: { delta: { count: number } } }
+      | undefined
     expect(delta?.payload.delta.count).toBe(5)
   })
 
@@ -132,7 +134,12 @@ describe('transporte SSE (integração)', () => {
 
   it('origem fora da allowlist recebe 403 e o cliente não fica reconectando', async () => {
     const transport = new MemoryTransport()
-    server = new LiveServer({ transport, httpPrefix: false, sse: { heartbeatMs: 0 }, allowedOrigins: ['https://ok.test'] })
+    server = new LiveServer({
+      transport,
+      httpPrefix: false,
+      sse: { heartbeatMs: 0 },
+      allowedOrigins: ['https://ok.test'],
+    })
     await server.start()
     const res = await transport.fetch('http://app.test/api/live/sse', { headers: { origin: 'https://evil.test' } })
     expect(res.status).toBe(403)

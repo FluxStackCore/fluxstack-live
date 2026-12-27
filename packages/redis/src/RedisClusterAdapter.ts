@@ -255,10 +255,7 @@ export class RedisClusterAdapter implements IClusterAdapter {
         origin: this.instanceId,
         request,
       }
-      this.redis.publish(
-        this.actionsChannel(request.targetInstanceId),
-        JSON.stringify(msg)
-      ).catch((err) => {
+      this.redis.publish(this.actionsChannel(request.targetInstanceId), JSON.stringify(msg)).catch((err) => {
         this.pendingActions.delete(request.requestId)
         clearTimeout(timeout)
         reject(err)
@@ -331,10 +328,7 @@ export class RedisClusterAdapter implements IClusterAdapter {
     this.pendingActions.clear()
 
     // Unsubscribe
-    await this.subscriber.unsubscribe(
-      this.deltaChannel(),
-      this.actionsChannel(this.instanceId)
-    ).catch(() => {})
+    await this.subscriber.unsubscribe(this.deltaChannel(), this.actionsChannel(this.instanceId)).catch(() => {})
 
     this.subscriber.disconnect()
     this.started = false
@@ -369,10 +363,7 @@ export class RedisClusterAdapter implements IClusterAdapter {
         origin: this.instanceId,
         response: { ...response, requestId: msg.request.requestId },
       }
-      await this.redis.publish(
-        this.actionsChannel(msg.request.sourceInstanceId),
-        JSON.stringify(reply)
-      )
+      await this.redis.publish(this.actionsChannel(msg.request.sourceInstanceId), JSON.stringify(reply))
     } catch (error: unknown) {
       // Send error response
       const reply: ClusterMessage = {
@@ -384,10 +375,7 @@ export class RedisClusterAdapter implements IClusterAdapter {
           requestId: msg.request.requestId,
         },
       }
-      await this.redis.publish(
-        this.actionsChannel(msg.request.sourceInstanceId),
-        JSON.stringify(reply)
-      ).catch(() => {})
+      await this.redis.publish(this.actionsChannel(msg.request.sourceInstanceId), JSON.stringify(reply)).catch(() => {})
     }
   }
 
@@ -410,10 +398,7 @@ export class RedisClusterAdapter implements IClusterAdapter {
 
         if (raw === null) {
           // Claim expired or was deleted — try to re-claim
-          const reclaimed = await this.redis.set(
-            this.singletonKey(name), expectedValue,
-            'EX', this.singletonTtl, 'NX'
-          )
+          const reclaimed = await this.redis.set(this.singletonKey(name), expectedValue, 'EX', this.singletonTtl, 'NX')
           if (reclaimed !== 'OK') {
             // Another instance claimed it — we lost ownership
             this.ownedSingletons.delete(name)

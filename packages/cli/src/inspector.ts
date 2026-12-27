@@ -64,11 +64,17 @@ const session = new InspectorSession(config, {
 
 // ─── Banner ────────────────────────────────────────────────────────────────
 function printBanner() {
-  console.log(color(`
+  console.log(
+    color(
+      `
   \u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557
   \u2551  FluxStack WebSocket Inspector            \u2551
   \u2551  @fluxstack/live-cli                      \u2551
-  \u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d`, C.cyan, C.bold))
+  \u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d`,
+      C.cyan,
+      C.bold,
+    ),
+  )
   console.log(color(`  URL:     ${WS_URL}`, C.white))
   if (FILTER) console.log(color(`  Filtro:  ${FILTER}`, C.white))
   if (RAW) console.log(color(`  Modo:    raw`, C.white))
@@ -119,7 +125,12 @@ ws.addEventListener('error', (ev) => {
 })
 
 ws.addEventListener('close', (ev) => {
-  console.log(color(`\n  [inspector] desconectado — code: ${(ev as CloseLike).code}  reason: ${(ev as CloseLike).reason || '\u2014'}`, C.red))
+  console.log(
+    color(
+      `\n  [inspector] desconectado — code: ${(ev as CloseLike).code}  reason: ${(ev as CloseLike).reason || '\u2014'}`,
+      C.red,
+    ),
+  )
   console.log(color(`  total: ${session.msgCount} mensagens, ${(session.byteCount / 1024).toFixed(1)} KB`, C.gray))
   process.exit(0)
 })

@@ -14,7 +14,9 @@ import type { PluginRegistrySettings } from '../runtime/registry'
 import type { PluginContext, PluginMetrics } from '../types'
 import { memoryLogger, plugin } from './helpers'
 
-interface AppConfig { port: number }
+interface AppConfig {
+  port: number
+}
 
 function makeManager(settings: PluginRegistrySettings = {}) {
   const logger = memoryLogger()
@@ -33,13 +35,40 @@ describe('PluginManager — ciclo de vida', () => {
     const { manager, logger, clientHooks, app } = makeManager()
     const calls: string[] = []
     let received: PluginContext<AppConfig> | undefined
-    manager.getRegistry().registerSync(plugin('late', { priority: 'low', setup: () => { calls.push('late') } }))
-    manager.getRegistry().registerSync(plugin('first', {
-      priority: 'highest',
-      setup: (ctx: PluginContext<unknown>) => { calls.push('first'); received = ctx as PluginContext<AppConfig> },
-    }))
-    manager.getRegistry().registerSync(plugin('dep', { priority: 'lowest', setup: () => { calls.push('dep') } }))
-    manager.getRegistry().registerSync(plugin('needs-dep', { priority: 'highest', dependencies: ['dep'], setup: () => { calls.push('needs-dep') } }))
+    manager.getRegistry().registerSync(
+      plugin('late', {
+        priority: 'low',
+        setup: () => {
+          calls.push('late')
+        },
+      }),
+    )
+    manager.getRegistry().registerSync(
+      plugin('first', {
+        priority: 'highest',
+        setup: (ctx: PluginContext<unknown>) => {
+          calls.push('first')
+          received = ctx as PluginContext<AppConfig>
+        },
+      }),
+    )
+    manager.getRegistry().registerSync(
+      plugin('dep', {
+        priority: 'lowest',
+        setup: () => {
+          calls.push('dep')
+        },
+      }),
+    )
+    manager.getRegistry().registerSync(
+      plugin('needs-dep', {
+        priority: 'highest',
+        dependencies: ['dep'],
+        setup: () => {
+          calls.push('needs-dep')
+        },
+      }),
+    )
 
     await manager.initialize()
 
@@ -82,7 +111,9 @@ describe('PluginManager — ciclo de vida', () => {
 
   it('registerPlugin respeita a whitelist npm', async () => {
     const { manager } = makeManager({ allowedPlugins: [] })
-    await expect(manager.registerPlugin(plugin('@evil/fluxstack-plugin-x'))).rejects.toMatchObject({ code: 'PLUGIN_NOT_WHITELISTED' })
+    await expect(manager.registerPlugin(plugin('@evil/fluxstack-plugin-x'))).rejects.toMatchObject({
+      code: 'PLUGIN_NOT_WHITELISTED',
+    })
   })
 
   it('shutdown roda onServerStop só se inicializado', async () => {
@@ -104,7 +135,14 @@ describe('PluginManager — ciclo de vida', () => {
   it('setup que falha não impede os outros nem o initialize', async () => {
     const { manager } = makeManager()
     const ok = vi.fn()
-    manager.getRegistry().registerSync(plugin('boom', { priority: 'highest', setup: () => { throw new Error('setup quebrou') } }))
+    manager.getRegistry().registerSync(
+      plugin('boom', {
+        priority: 'highest',
+        setup: () => {
+          throw new Error('setup quebrou')
+        },
+      }),
+    )
     manager.getRegistry().registerSync(plugin('ok', { setup: ok }))
     await expect(manager.initialize()).resolves.toBeUndefined()
     expect(ok).toHaveBeenCalled()
@@ -137,14 +175,24 @@ describe('PluginManager — executeHook', () => {
   it('erro num plugin não derruba os outros (contrato padrão)', async () => {
     const { manager } = makeManager()
     const after = vi.fn()
-    manager.getRegistry().registerSync(plugin('a', { priority: 'highest', onRequest: () => { throw new Error('a falhou') } }))
+    manager.getRegistry().registerSync(
+      plugin('a', {
+        priority: 'highest',
+        onRequest: () => {
+          throw new Error('a falhou')
+        },
+      }),
+    )
     manager.getRegistry().registerSync(plugin('b', { onRequest: after }))
     await manager.initialize()
     const errors: unknown[] = []
     manager.on('plugin:error', (e) => errors.push(e))
 
     const results = await manager.executeHook('onRequest', { path: '/' })
-    expect(results.map((r) => [r.plugin, r.success])).toEqual([['a', false], ['b', true]])
+    expect(results.map((r) => [r.plugin, r.success])).toEqual([
+      ['a', false],
+      ['b', true],
+    ])
     expect(results[0].error?.message).toBe('a falhou')
     expect(after).toHaveBeenCalledWith({ path: '/' })
     expect(errors).toEqual([expect.objectContaining({ plugin: 'a', hook: 'onRequest' })])
@@ -153,7 +201,14 @@ describe('PluginManager — executeHook', () => {
   it('stopOnError interrompe na primeira falha', async () => {
     const { manager } = makeManager()
     const after = vi.fn()
-    manager.getRegistry().registerSync(plugin('a', { priority: 'highest', onRequest: () => { throw new Error('x') } }))
+    manager.getRegistry().registerSync(
+      plugin('a', {
+        priority: 'highest',
+        onRequest: () => {
+          throw new Error('x')
+        },
+      }),
+    )
     manager.getRegistry().registerSync(plugin('b', { onRequest: after }))
     await manager.initialize()
     const results = await manager.executeHook('onRequest', {}, { stopOnError: true })
@@ -165,12 +220,16 @@ describe('PluginManager — executeHook', () => {
     const { manager } = makeManager()
     manager.getRegistry().registerSync(plugin('vazio'))
     await manager.initialize()
-    expect(await manager.executeHook('onBuild', {})).toEqual([{ success: true, duration: 0, plugin: 'vazio', hook: 'onBuild' }])
+    expect(await manager.executeHook('onBuild', {})).toEqual([
+      { success: true, duration: 0, plugin: 'vazio', hook: 'onBuild' },
+    ])
   })
 
   it('enabled / disabled filtram quem executa', async () => {
     const { manager } = makeManager({ enabled: ['a', 'b'], disabled: ['b'] })
-    const a = vi.fn(), b = vi.fn(), c = vi.fn()
+    const a = vi.fn(),
+      b = vi.fn(),
+      c = vi.fn()
     manager.getRegistry().registerSync(plugin('a', { onResponse: a }))
     manager.getRegistry().registerSync(plugin('b', { onResponse: b }))
     manager.getRegistry().registerSync(plugin('c', { onResponse: c }))
@@ -184,13 +243,25 @@ describe('PluginManager — executeHook', () => {
   it('contexto por hook: lifecycle recebe PluginContext; pipeline recebe o contexto passado; demais usam contexto ?? PluginContext', async () => {
     const { manager } = makeManager()
     const seen: Record<string, unknown> = {}
-    manager.getRegistry().registerSync(plugin('p', {
-      onServerStart: (c: unknown) => { seen.onServerStart = c },
-      onError: (c: unknown) => { seen.onError = c },
-      onBuildComplete: (c: unknown) => { seen.onBuildComplete = c },
-      onBeforeRoute: (c: unknown) => { seen.onBeforeRoute = c },
-      onConfigLoad: (c: unknown) => { seen.onConfigLoad = c },
-    }))
+    manager.getRegistry().registerSync(
+      plugin('p', {
+        onServerStart: (c: unknown) => {
+          seen.onServerStart = c
+        },
+        onError: (c: unknown) => {
+          seen.onError = c
+        },
+        onBuildComplete: (c: unknown) => {
+          seen.onBuildComplete = c
+        },
+        onBeforeRoute: (c: unknown) => {
+          seen.onBeforeRoute = c
+        },
+        onConfigLoad: (c: unknown) => {
+          seen.onConfigLoad = c
+        },
+      }),
+    )
     await manager.initialize()
     await manager.executeHook('onServerStart', { ignorado: true })
     await manager.executeHook('onError', { erro: 1 })
@@ -218,12 +289,14 @@ describe('PluginManager — executeHook', () => {
     vi.useFakeTimers()
     const { manager } = makeManager()
     let attempts = 0
-    manager.getRegistry().registerSync(plugin('instavel', {
-      onRequest: () => {
-        attempts++
-        if (attempts < 3) throw new Error(`tentativa ${attempts}`)
-      },
-    }))
+    manager.getRegistry().registerSync(
+      plugin('instavel', {
+        onRequest: () => {
+          attempts++
+          if (attempts < 3) throw new Error(`tentativa ${attempts}`)
+        },
+      }),
+    )
     await manager.initialize()
     const p = manager.executeHook('onRequest', {}, { retries: 2 })
     await vi.advanceTimersByTimeAsync(999)
@@ -240,7 +313,14 @@ describe('PluginManager — executeHook', () => {
     vi.useFakeTimers()
     const { manager } = makeManager()
     let attempts = 0
-    manager.getRegistry().registerSync(plugin('sempre-falha', { onRequest: () => { attempts++; throw new Error(`erro ${attempts}`) } }))
+    manager.getRegistry().registerSync(
+      plugin('sempre-falha', {
+        onRequest: () => {
+          attempts++
+          throw new Error(`erro ${attempts}`)
+        },
+      }),
+    )
     await manager.initialize()
     const p = manager.executeHook('onRequest', {}, { retries: 1 })
     await vi.advanceTimersByTimeAsync(1000)
@@ -284,7 +364,14 @@ describe('PluginManager — executeHook', () => {
   it('métricas: contagem por hook, setupTime, erros e lastExecution', async () => {
     const { manager } = makeManager()
     let fail = false
-    manager.getRegistry().registerSync(plugin('m', { setup: vi.fn(), onRequest: () => { if (fail) throw new Error('x') } }))
+    manager.getRegistry().registerSync(
+      plugin('m', {
+        setup: vi.fn(),
+        onRequest: () => {
+          if (fail) throw new Error('x')
+        },
+      }),
+    )
     await manager.initialize()
     await manager.executeHook('onRequest', {})
     fail = true
@@ -313,7 +400,13 @@ describe('fábricas de contexto', () => {
   it('createRequestContext extrai path, método, headers e query', () => {
     const req = new Request('http://app.test/api/users?page=2&q=ana', { method: 'POST', headers: { 'x-trace': 't1' } })
     const ctx = createRequestContext(req, { user: 'u1' })
-    expect(ctx).toMatchObject({ path: '/api/users', method: 'POST', query: { page: '2', q: 'ana' }, params: {}, user: 'u1' })
+    expect(ctx).toMatchObject({
+      path: '/api/users',
+      method: 'POST',
+      query: { page: '2', q: 'ana' },
+      params: {},
+      user: 'u1',
+    })
     expect(ctx.headers['x-trace']).toBe('t1')
     expect(typeof ctx.startTime).toBe('number')
   })
@@ -333,6 +426,11 @@ describe('fábricas de contexto', () => {
   })
 
   it('createBuildContext', () => {
-    expect(createBuildContext('bun', 'dist', 'production', { port: 1 })).toEqual({ target: 'bun', outDir: 'dist', mode: 'production', config: { port: 1 } })
+    expect(createBuildContext('bun', 'dist', 'production', { port: 1 })).toEqual({
+      target: 'bun',
+      outDir: 'dist',
+      mode: 'production',
+      config: { port: 1 },
+    })
   })
 })

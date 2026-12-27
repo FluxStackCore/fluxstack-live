@@ -30,8 +30,8 @@ function fakeAuthContext(session: { id: string; roles?: string[] }): LiveAuthCon
     session,
     authenticatedAt: Date.now(),
     hasRole: (r) => session.roles?.includes(r) ?? false,
-    hasAnyRole: (rs) => rs.some(r => session.roles?.includes(r)),
-    hasAllRoles: (rs) => rs.every(r => session.roles?.includes(r)),
+    hasAnyRole: (rs) => rs.some((r) => session.roles?.includes(r)),
+    hasAllRoles: (rs) => rs.every((r) => session.roles?.includes(r)),
     hasPermission: () => false,
     hasAllPermissions: () => false,
     hasAnyPermission: () => false,
@@ -65,8 +65,13 @@ function makeManager() {
 }
 
 let errSpy: ReturnType<typeof vi.spyOn>
-beforeEach(() => { errSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
-afterEach(() => { errSpy.mockRestore(); vi.clearAllMocks() })
+beforeEach(() => {
+  errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  errSpy.mockRestore()
+  vi.clearAllMocks()
+})
 
 describe('membership × auth (#36)', () => {
   it('joinContext.userId is forwarded to onJoin', async () => {
@@ -76,7 +81,9 @@ describe('membership × auth (#36)', () => {
     class R extends LiveRoom<{ ok: boolean }> {
       static roomName = 'auth-r'
       static defaultState = { ok: true }
-      onJoin(ctx: any) { seen = { userId: ctx.userId, payload: ctx.payload } }
+      onJoin(ctx: any) {
+        seen = { userId: ctx.userId, payload: ctx.payload }
+      }
     }
     registry.register(R as any)
 
@@ -131,7 +138,9 @@ describe('membership × auth (#36)', () => {
         // No userId — fall back to a guest token in membership.
         ctx.membership.guestToken = `guest-${Math.random().toString(36).slice(2, 8)}`
       }
-      onLeave(ctx: any) { leftSeen = ctx }
+      onLeave(ctx: any) {
+        leftSeen = ctx
+      }
     }
     registry.register(R as any)
 
@@ -153,18 +162,34 @@ describe('membership × auth (#36)', () => {
         ctx.membership.userId = ctx.userId
         ctx.membership.role = ctx.payload?.role
       }
-      onLeave(ctx: any) { seen.push(ctx.membership) }
+      onLeave(ctx: any) {
+        seen.push(ctx.membership)
+      }
     }
     registry.register(R as any)
 
-    await mgr.joinRoom('a', 'multi-auth:r', makeWS(fakeAuthContext({ id: 'alice', roles: ['admin'] })), undefined, undefined, {
-      userId: 'alice',
-      payload: { role: 'admin' },
-    })
-    await mgr.joinRoom('b', 'multi-auth:r', makeWS(fakeAuthContext({ id: 'bob', roles: ['user'] })), undefined, undefined, {
-      userId: 'bob',
-      payload: { role: 'user' },
-    })
+    await mgr.joinRoom(
+      'a',
+      'multi-auth:r',
+      makeWS(fakeAuthContext({ id: 'alice', roles: ['admin'] })),
+      undefined,
+      undefined,
+      {
+        userId: 'alice',
+        payload: { role: 'admin' },
+      },
+    )
+    await mgr.joinRoom(
+      'b',
+      'multi-auth:r',
+      makeWS(fakeAuthContext({ id: 'bob', roles: ['user'] })),
+      undefined,
+      undefined,
+      {
+        userId: 'bob',
+        payload: { role: 'user' },
+      },
+    )
 
     await mgr.cleanupComponent('a')
     await mgr.cleanupComponent('b')
@@ -204,8 +229,6 @@ describe('membership × auth (#36)', () => {
     })
     await mgr.cleanupComponent('c-1') // simulate tab close
 
-    expect(audits).toEqual([
-      { userId: 'root', wasAdmin: true, reason: 'disconnect' },
-    ])
+    expect(audits).toEqual([{ userId: 'root', wasAdmin: true, reason: 'disconnect' }])
   })
 })

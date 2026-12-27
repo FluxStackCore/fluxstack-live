@@ -78,7 +78,13 @@ export function applyStateDelta(target: ComponentState, delta: unknown, depth = 
     if (v === null) {
       if (depth === 0) target[k] = null
       else delete target[k]
-    } else if (typeof v === 'object' && !Array.isArray(v) && typeof current === 'object' && current !== null && !Array.isArray(current)) {
+    } else if (
+      typeof v === 'object' &&
+      !Array.isArray(v) &&
+      typeof current === 'object' &&
+      current !== null &&
+      !Array.isArray(current)
+    ) {
       applyStateDelta(current as ComponentState, v, depth + 1)
     } else {
       target[k] = v
@@ -111,7 +117,10 @@ export class InspectorSession {
   private requestSeq = 0
   private readonly formatOpts: FormatOptions
 
-  constructor(readonly config: InspectorConfig, private readonly io: InspectorIO) {
+  constructor(
+    readonly config: InspectorConfig,
+    private readonly io: InspectorIO,
+  ) {
     this.formatOpts = { raw: config.raw, quiet: config.quiet, filter: config.filter }
   }
 
@@ -177,7 +186,8 @@ export class InspectorSession {
     // requestId e `result: { componentId, initialState }` (sem originalType).
     const requestId = typeof msg.requestId === 'string' ? msg.requestId : undefined
     const mountName = requestId ? this.pendingMounts.get(requestId) : undefined
-    const isMountResponse = msg.type === 'MESSAGE_RESPONSE' && (mountName !== undefined || msg.originalType === 'COMPONENT_MOUNT')
+    const isMountResponse =
+      msg.type === 'MESSAGE_RESPONSE' && (mountName !== undefined || msg.originalType === 'COMPONENT_MOUNT')
     if (isMountResponse) {
       if (requestId) this.pendingMounts.delete(requestId)
       const cid = msg.result?.componentId ?? msg.componentId
@@ -260,7 +270,10 @@ export class InspectorSession {
 
       case 'mount': {
         const componentName = parts[1]
-        if (!componentName) { this.err('  uso: mount <ComponentName> [propsJSON]'); break }
+        if (!componentName) {
+          this.err('  uso: mount <ComponentName> [propsJSON]')
+          break
+        }
         const props = this.parseJsonArg(parts, 2, 'props')
         if (!props) break
         const requestId = this.nextRequestId()
@@ -277,7 +290,10 @@ export class InspectorSession {
 
       case 'unmount': {
         const cid = parts[1] ?? this.activeComponentId
-        if (!cid) { this.err('  [!] nenhum componente montado'); break }
+        if (!cid) {
+          this.err('  [!] nenhum componente montado')
+          break
+        }
         this.send({ type: 'COMPONENT_UNMOUNT', componentId: cid, timestamp: Date.now() })
         this.mountedComponents.delete(cid)
         if (this.activeComponentId === cid) {
@@ -290,8 +306,14 @@ export class InspectorSession {
       case 'action':
       case 'call': {
         const actionName = parts[1]
-        if (!actionName) { this.err('  uso: action <name> [payloadJSON]'); break }
-        if (!this.activeComponentId) { this.err('  [!] nenhum componente montado. Use: mount <Nome>'); break }
+        if (!actionName) {
+          this.err('  uso: action <name> [payloadJSON]')
+          break
+        }
+        if (!this.activeComponentId) {
+          this.err('  [!] nenhum componente montado. Use: mount <Nome>')
+          break
+        }
         const payload = this.parseJsonArg(parts, 2, 'payload')
         if (!payload) break
         this.send({
@@ -310,7 +332,10 @@ export class InspectorSession {
       case 'state': {
         const cid = parts[1] ?? this.activeComponentId
         const entry = this.mountedComponents.get(cid)
-        if (!entry) { this.err('  [!] nenhum componente montado ou cid invalido'); break }
+        if (!entry) {
+          this.err('  [!] nenhum componente montado ou cid invalido')
+          break
+        }
         this.io.log(color(`\n  [state] ${entry.name} (${cid})`, C.cyan, C.bold))
         this.io.log(JSON.stringify(entry.state, null, 2))
         break
@@ -320,8 +345,14 @@ export class InspectorSession {
         const sub = parts[1]
         const roomId = parts[2]
         if (sub === 'join' || sub === 'leave') {
-          if (!roomId) { this.err(`  uso: room ${sub} <roomId>`); break }
-          if (!this.activeComponentId) { this.err('  [!] nenhum componente montado'); break }
+          if (!roomId) {
+            this.err(`  uso: room ${sub} <roomId>`)
+            break
+          }
+          if (!this.activeComponentId) {
+            this.err('  [!] nenhum componente montado')
+            break
+          }
           this.send({
             type: sub === 'join' ? 'ROOM_JOIN' : 'ROOM_LEAVE',
             componentId: this.activeComponentId,
@@ -331,8 +362,14 @@ export class InspectorSession {
           })
         } else if (sub === 'emit') {
           const event = parts[3]
-          if (!roomId || !event) { this.err('  uso: room emit <roomId> <event> [dataJSON]'); break }
-          if (!this.activeComponentId) { this.err('  [!] nenhum componente montado'); break }
+          if (!roomId || !event) {
+            this.err('  uso: room emit <roomId> <event> [dataJSON]')
+            break
+          }
+          if (!this.activeComponentId) {
+            this.err('  [!] nenhum componente montado')
+            break
+          }
           const data = this.parseJsonArg(parts, 4, 'data')
           if (!data) break
           // o servidor lê event/data de `payload` (no topo eram recusados com ERROR)
@@ -367,7 +404,9 @@ export class InspectorSession {
         try {
           const raw = JSON.parse(parts.slice(1).join(' ')) as WireMessage
           this.send(raw)
-        } catch { this.err('  [!] JSON invalido') }
+        } catch {
+          this.err('  [!] JSON invalido')
+        }
         break
       }
 
@@ -384,7 +423,10 @@ export class InspectorSession {
 
       case 'use': {
         const cid = parts[1]
-        if (!cid) { this.err('  uso: use <componentId>'); break }
+        if (!cid) {
+          this.err('  uso: use <componentId>')
+          break
+        }
         const found = [...this.mountedComponents.entries()].find(([id]) => id === cid || id.startsWith(cid))
         if (found) {
           this.activeComponentId = found[0]
@@ -426,7 +468,8 @@ function errorMessage(e: unknown): string | undefined {
 }
 
 export function helpText(): string {
-  return color(`
+  return color(
+    `
   ${C.bold}Comandos disponíveis:${C.reset}
 
   ${color('help', C.cyan)}                                   Mostrar esta ajuda
@@ -446,5 +489,7 @@ export function helpText(): string {
   ${color('info', C.cyan)}                                   Info da sessão
   ${color('clear', C.cyan)}                                  Limpar tela
   ${color('quit', C.cyan)}                                   Sair
-`, C.reset)
+`,
+    C.reset,
+  )
 }

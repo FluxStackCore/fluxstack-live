@@ -4,7 +4,7 @@
 
 import { EventEmitter } from 'events'
 import type { GenericWebSocket } from '../transport/types'
-import { liveLog, } from '../debug/LiveLogger'
+import { liveLog } from '../debug/LiveLogger'
 
 export interface ConnectionConfig {
   maxConnections: number
@@ -75,7 +75,7 @@ export class WebSocketConnectionManager extends EventEmitter {
       healthCheckInterval: 60000,
       messageQueueSize: 1000,
       offlineQueueEnabled: true,
-      ...config
+      ...config,
     }
 
     this.setupHealthMonitoring()
@@ -97,7 +97,7 @@ export class WebSocketConnectionManager extends EventEmitter {
       latency: 0,
       status: 'connected',
       errorCount: 0,
-      reconnectCount: 0
+      reconnectCount: 0,
     }
 
     this.connections.set(connectionId, ws)
@@ -164,7 +164,7 @@ export class WebSocketConnectionManager extends EventEmitter {
 
   getSystemStats() {
     const totalConnections = this.connections.size
-    const activeConnections = Array.from(this.connections.values()).filter(ws => ws.readyState === 1).length
+    const activeConnections = Array.from(this.connections.values()).filter((ws) => ws.readyState === 1).length
     const totalPools = this.connectionPools.size
     const totalQueuedMessages = Array.from(this.messageQueues.values()).reduce((sum, queue) => sum + queue.length, 0)
 
@@ -174,7 +174,7 @@ export class WebSocketConnectionManager extends EventEmitter {
       totalPools,
       totalQueuedMessages,
       maxConnections: this.config.maxConnections,
-      connectionUtilization: (totalConnections / this.config.maxConnections) * 100
+      connectionUtilization: (totalConnections / this.config.maxConnections) * 100,
     }
   }
 
@@ -224,7 +224,11 @@ export class WebSocketConnectionManager extends EventEmitter {
     for (const connectionId of unhealthy) {
       const ws = this.connections.get(connectionId)
       if (ws) {
-        try { ws.close() } catch { /* ignore */ }
+        try {
+          ws.close()
+        } catch {
+          /* ignore */
+        }
       }
       this.cleanupConnection(connectionId)
     }
@@ -235,7 +239,11 @@ export class WebSocketConnectionManager extends EventEmitter {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
 
     for (const [, ws] of this.connections) {
-      try { ws.close() } catch { /* ignore */ }
+      try {
+        ws.close()
+      } catch {
+        /* ignore */
+      }
     }
 
     this.connections.clear()

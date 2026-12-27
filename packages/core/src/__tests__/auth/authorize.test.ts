@@ -95,7 +95,7 @@ class AsyncAuthComponent extends LiveComponent<{ secret: string }> {
     required: true,
     authorize: async (auth) => {
       // Simulated async DB check
-      await new Promise(resolve => setTimeout(resolve, 10))
+      await new Promise((resolve) => setTimeout(resolve, 10))
       const allowed = (auth.session as any)?.verified === true
       if (!allowed) return { allowed: false, reason: 'Account not verified' }
       return { allowed: true }
@@ -343,7 +343,7 @@ describe('Custom authorize() in auth', () => {
         registry.executeAction(componentId, 'deleteItem', {
           ownerId: 'user-2',
           itemId: 'item-1',
-        })
+        }),
       ).rejects.toThrow('AUTH_DENIED')
     })
 
@@ -367,9 +367,9 @@ describe('Custom authorize() in auth', () => {
       const ws = createAuthenticatedWS({ id: 'admin-1', roles: ['admin'] })
       const { componentId } = await registry.mountComponent(ws, 'OwnerAction')
 
-      await expect(
-        registry.executeAction(componentId, 'adminDelete', { itemId: 'protected' })
-      ).rejects.toThrow('Item is protected')
+      await expect(registry.executeAction(componentId, 'adminDelete', { itemId: 'protected' })).rejects.toThrow(
+        'Item is protected',
+      )
     })
 
     it('should deny non-admin even for normal items in adminDelete', async () => {
@@ -379,9 +379,9 @@ describe('Custom authorize() in auth', () => {
       const ws = createAuthenticatedWS({ id: 'user-1', roles: ['user'] })
       const { componentId } = await registry.mountComponent(ws, 'OwnerAction')
 
-      await expect(
-        registry.executeAction(componentId, 'adminDelete', { itemId: 'item-1' })
-      ).rejects.toThrow('Insufficient roles')
+      await expect(registry.executeAction(componentId, 'adminDelete', { itemId: 'item-1' })).rejects.toThrow(
+        'Insufficient roles',
+      )
     })
   })
 
@@ -395,7 +395,9 @@ describe('Custom authorize() in auth', () => {
         static publicActions = ['noop'] as const
         static auth = adminOnly
 
-        noop() { return {} }
+        noop() {
+          return {}
+        }
       }
 
       const { registry } = createTestRegistry()
@@ -445,7 +447,7 @@ describe('Custom authorize() in auth', () => {
         registry.executeAction(componentId, 'updateName', {
           profileUserId: 'user-2',
           name: 'Hacked',
-        })
+        }),
       ).rejects.toThrow('AUTH_DENIED')
     })
   })

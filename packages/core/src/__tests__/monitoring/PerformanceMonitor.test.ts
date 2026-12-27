@@ -83,7 +83,7 @@ describe('PerformanceMonitor', () => {
       monitor.recordActionTime('c1', 'slowAction', 200)
 
       const alerts = monitor.getAlerts()
-      expect(alerts.some(a => a.type === 'slow_action')).toBe(true)
+      expect(alerts.some((a) => a.type === 'slow_action')).toBe(true)
     })
 
     it('tracks errors and generates alert at threshold', () => {
@@ -91,11 +91,11 @@ describe('PerformanceMonitor', () => {
       monitor.recordActionTime('c1', 'fail', 10, new Error('err1'))
       monitor.recordActionTime('c1', 'fail', 10, new Error('err2'))
 
-      expect(monitor.getAlerts().filter(a => a.type === 'high_error_rate')).toHaveLength(0)
+      expect(monitor.getAlerts().filter((a) => a.type === 'high_error_rate')).toHaveLength(0)
 
       monitor.recordActionTime('c1', 'fail', 10, new Error('err3')) // hits threshold of 3
 
-      expect(monitor.getAlerts().filter(a => a.type === 'high_error_rate')).toHaveLength(1)
+      expect(monitor.getAlerts().filter((a) => a.type === 'high_error_rate')).toHaveLength(1)
     })
   })
 

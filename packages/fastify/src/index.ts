@@ -52,52 +52,47 @@ export class FastifyTransport implements LiveTransport {
   }
 
   registerWebSocket(config: WebSocketConfig): void {
+    this.app.get(config.path, { websocket: true }, (socket: WsWebSocket, req: FastifyRequest) => {
+      const ws = wrapFastifyWs(socket, req)
 
-    this.app.get(
-      config.path,
-      { websocket: true },
-      (socket: WsWebSocket, req: FastifyRequest) => {
-        const ws = wrapFastifyWs(socket, req)
+      // Extract origin from upgrade request for CSRF validation
+      const origin = req?.headers?.origin
+      if (origin) {
+        // Pré-preenchimento parcial: handleOpen() lê `origin` e depois
+        // sobrescreve ws.data com o LiveWSData completo.
+        const partial: Partial<LiveWSData> = { origin }
+        ws.data = partial as LiveWSData
+      }
 
-        // Extract origin from upgrade request for CSRF validation
-        const origin = req?.headers?.origin
-        if (origin) {
-          // Pré-preenchimento parcial: handleOpen() lê `origin` e depois
-          // sobrescreve ws.data com o LiveWSData completo.
-          const partial: Partial<LiveWSData> = { origin }
-          ws.data = partial as LiveWSData
+      config.onOpen(ws)
+
+      socket.on('message', (data: Buffer | ArrayBuffer | Buffer[], isBinary?: boolean) => {
+        let message: unknown
+        const binary = isBinary ?? false
+
+        if (binary) {
+          if (data instanceof Buffer) {
+            message = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+          } else if (data instanceof ArrayBuffer) {
+            message = data
+          } else {
+            message = Buffer.concat(data as Buffer[])
+          }
+        } else {
+          message = typeof data === 'string' ? data : data.toString('utf-8')
         }
 
-        config.onOpen(ws)
+        config.onMessage(ws, message, binary)
+      })
 
-        socket.on('message', (data: Buffer | ArrayBuffer | Buffer[], isBinary?: boolean) => {
-          let message: unknown
-          const binary = isBinary ?? false
+      socket.on('close', (code: number, reason: Buffer) => {
+        config.onClose(ws, code, reason?.toString('utf-8') ?? '')
+      })
 
-          if (binary) {
-            if (data instanceof Buffer) {
-              message = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
-            } else if (data instanceof ArrayBuffer) {
-              message = data
-            } else {
-              message = Buffer.concat(data as Buffer[])
-            }
-          } else {
-            message = typeof data === 'string' ? data : data.toString('utf-8')
-          }
-
-          config.onMessage(ws, message, binary)
-        })
-
-        socket.on('close', (code: number, reason: Buffer) => {
-          config.onClose(ws, code, reason?.toString('utf-8') ?? '')
-        })
-
-        socket.on('error', (error: Error) => {
-          if (config.onError) config.onError(ws, error)
-        })
-      },
-    )
+      socket.on('error', (error: Error) => {
+        if (config.onError) config.onError(ws, error)
+      })
+    })
   }
 
   /**
@@ -108,7 +103,10 @@ export class FastifyTransport implements LiveTransport {
   registerRawRoutes(routes: RawHttpRoute[]): void {
     this.app.register(async (scope: FastifyInstance) => {
       scope.removeAllContentTypeParsers()
-      scope.addContentTypeParser('*', (_req: unknown, _payload: unknown, done: (err: Error | null, body?: unknown) => void) => done(null))
+      scope.addContentTypeParser(
+        '*',
+        (_req: unknown, _payload: unknown, done: (err: Error | null, body?: unknown) => void) => done(null),
+      )
       for (const route of routes) {
         const handler = async (req: FastifyRequest, reply: FastifyReply) => {
           reply.hijack()
@@ -254,10 +252,7 @@ function registerClientBundle(app: FastifyInstance, clientPath: string | false |
   const bundle = readFileSync(bundlePath, 'utf-8')
 
   app.get(route, (_req: FastifyRequest, reply: FastifyReply) => {
-    reply
-      .header('Content-Type', 'application/javascript')
-      .header('Cache-Control', 'public, max-age=86400')
-      .send(bundle)
+    reply.header('Content-Type', 'application/javascript').header('Cache-Control', 'public, max-age=86400').send(bundle)
   })
 }
 
@@ -281,10 +276,7 @@ export interface FastifyLiveResult {
  * await app.listen({ port: 3000 })
  * ```
  */
-export async function fastifyLive(
-  app: FastifyInstance,
-  options: FastifyLiveOptions = {},
-): Promise<FastifyLiveResult> {
+export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOptions = {}): Promise<FastifyLiveResult> {
   const { LiveServer } = await import('@fluxstack/live')
   const fastifyWebsocket = await import('@fastify/websocket')
 

@@ -24,15 +24,15 @@ export function useChunkedUpload(componentId: string, options: ChunkedUploadOpti
     uploaderRef.current = new ChunkedUploader(componentId, {
       ...options,
       onProgress: (progress, bytesUploaded, totalBytes) => {
-        setState(prev => ({ ...prev, progress, bytesUploaded }))
+        setState((prev) => ({ ...prev, progress, bytesUploaded }))
         options.onProgress?.(progress, bytesUploaded, totalBytes)
       },
       onComplete: (response) => {
-        setState(prev => ({ ...prev, uploading: false, progress: 100, bytesUploaded: prev.totalBytes }))
+        setState((prev) => ({ ...prev, uploading: false, progress: 100, bytesUploaded: prev.totalBytes }))
         options.onComplete?.(response)
       },
       onError: (error) => {
-        setState(prev => ({ ...prev, uploading: false, error }))
+        setState((prev) => ({ ...prev, uploading: false, error }))
         options.onError?.(error)
       },
     })
@@ -45,7 +45,7 @@ export function useChunkedUpload(componentId: string, options: ChunkedUploadOpti
 
   const cancelUpload = useCallback(() => {
     uploaderRef.current?.cancelUpload()
-    setState(prev => ({ ...prev, uploading: false, error: 'Upload cancelled' }))
+    setState((prev) => ({ ...prev, uploading: false, error: 'Upload cancelled' }))
   }, [])
 
   const reset = useCallback(() => {

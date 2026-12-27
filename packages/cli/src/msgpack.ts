@@ -11,7 +11,12 @@ export function decodeMsgpack(buf: Uint8Array, maxDepth = MAX_DECODE_DEPTH): unk
   return result.value
 }
 
-function decodeAt(buf: Uint8Array, pos: number, depth = 0, maxDepth = MAX_DECODE_DEPTH): { value: unknown; offset: number } {
+function decodeAt(
+  buf: Uint8Array,
+  pos: number,
+  depth = 0,
+  maxDepth = MAX_DECODE_DEPTH,
+): { value: unknown; offset: number } {
   if (depth > maxDepth) {
     throw new RangeError(`msgpack: max nesting depth ${maxDepth} exceeded (possible cyclic or malicious frame)`)
   }
@@ -36,48 +41,87 @@ function decodeAt(buf: Uint8Array, pos: number, depth = 0, maxDepth = MAX_DECODE
   if (b >= 0xe0) return { value: b - 256, offset: pos + 1 }
 
   switch (b) {
-    case 0xc0: return { value: null, offset: pos + 1 }
-    case 0xc2: return { value: false, offset: pos + 1 }
-    case 0xc3: return { value: true, offset: pos + 1 }
+    case 0xc0:
+      return { value: null, offset: pos + 1 }
+    case 0xc2:
+      return { value: false, offset: pos + 1 }
+    case 0xc3:
+      return { value: true, offset: pos + 1 }
 
     // bin 8/16/32
-    case 0xc4: { const n = view.getUint8(pos + 1); return { value: buf.slice(pos + 2, pos + 2 + n), offset: pos + 2 + n } }
-    case 0xc5: { const n = view.getUint16(pos + 1, false); return { value: buf.slice(pos + 3, pos + 3 + n), offset: pos + 3 + n } }
-    case 0xc6: { const n = view.getUint32(pos + 1, false); return { value: buf.slice(pos + 5, pos + 5 + n), offset: pos + 5 + n } }
+    case 0xc4: {
+      const n = view.getUint8(pos + 1)
+      return { value: buf.slice(pos + 2, pos + 2 + n), offset: pos + 2 + n }
+    }
+    case 0xc5: {
+      const n = view.getUint16(pos + 1, false)
+      return { value: buf.slice(pos + 3, pos + 3 + n), offset: pos + 3 + n }
+    }
+    case 0xc6: {
+      const n = view.getUint32(pos + 1, false)
+      return { value: buf.slice(pos + 5, pos + 5 + n), offset: pos + 5 + n }
+    }
 
     // float32/64
-    case 0xca: return { value: view.getFloat32(pos + 1, false), offset: pos + 5 }
-    case 0xcb: return { value: view.getFloat64(pos + 1, false), offset: pos + 9 }
+    case 0xca:
+      return { value: view.getFloat32(pos + 1, false), offset: pos + 5 }
+    case 0xcb:
+      return { value: view.getFloat64(pos + 1, false), offset: pos + 9 }
 
     // uint 8/16/32
-    case 0xcc: return { value: view.getUint8(pos + 1), offset: pos + 2 }
-    case 0xcd: return { value: view.getUint16(pos + 1, false), offset: pos + 3 }
-    case 0xce: return { value: view.getUint32(pos + 1, false), offset: pos + 5 }
+    case 0xcc:
+      return { value: view.getUint8(pos + 1), offset: pos + 2 }
+    case 0xcd:
+      return { value: view.getUint16(pos + 1, false), offset: pos + 3 }
+    case 0xce:
+      return { value: view.getUint32(pos + 1, false), offset: pos + 5 }
 
     // int 8/16/32
-    case 0xd0: return { value: view.getInt8(pos + 1), offset: pos + 2 }
-    case 0xd1: return { value: view.getInt16(pos + 1, false), offset: pos + 3 }
-    case 0xd2: return { value: view.getInt32(pos + 1, false), offset: pos + 5 }
+    case 0xd0:
+      return { value: view.getInt8(pos + 1), offset: pos + 2 }
+    case 0xd1:
+      return { value: view.getInt16(pos + 1, false), offset: pos + 3 }
+    case 0xd2:
+      return { value: view.getInt32(pos + 1, false), offset: pos + 5 }
 
     // str 8/16/32
-    case 0xd9: { const n = view.getUint8(pos + 1); return { value: decoder.decode(buf.subarray(pos + 2, pos + 2 + n)), offset: pos + 2 + n } }
-    case 0xda: { const n = view.getUint16(pos + 1, false); return { value: decoder.decode(buf.subarray(pos + 3, pos + 3 + n)), offset: pos + 3 + n } }
-    case 0xdb: { const n = view.getUint32(pos + 1, false); return { value: decoder.decode(buf.subarray(pos + 5, pos + 5 + n)), offset: pos + 5 + n } }
+    case 0xd9: {
+      const n = view.getUint8(pos + 1)
+      return { value: decoder.decode(buf.subarray(pos + 2, pos + 2 + n)), offset: pos + 2 + n }
+    }
+    case 0xda: {
+      const n = view.getUint16(pos + 1, false)
+      return { value: decoder.decode(buf.subarray(pos + 3, pos + 3 + n)), offset: pos + 3 + n }
+    }
+    case 0xdb: {
+      const n = view.getUint32(pos + 1, false)
+      return { value: decoder.decode(buf.subarray(pos + 5, pos + 5 + n)), offset: pos + 5 + n }
+    }
 
     // array 16/32
-    case 0xdc: return readArray(buf, pos + 3, view.getUint16(pos + 1, false), depth, maxDepth)
-    case 0xdd: return readArray(buf, pos + 5, view.getUint32(pos + 1, false), depth, maxDepth)
+    case 0xdc:
+      return readArray(buf, pos + 3, view.getUint16(pos + 1, false), depth, maxDepth)
+    case 0xdd:
+      return readArray(buf, pos + 5, view.getUint32(pos + 1, false), depth, maxDepth)
 
     // map 16/32
-    case 0xde: return readMap(buf, pos + 3, view.getUint16(pos + 1, false), depth, maxDepth)
-    case 0xdf: return readMap(buf, pos + 5, view.getUint32(pos + 1, false), depth, maxDepth)
+    case 0xde:
+      return readMap(buf, pos + 3, view.getUint16(pos + 1, false), depth, maxDepth)
+    case 0xdf:
+      return readMap(buf, pos + 5, view.getUint32(pos + 1, false), depth, maxDepth)
 
     default:
       return { value: `<0x${b.toString(16)}>`, offset: pos + 1 }
   }
 }
 
-function readArray(buf: Uint8Array, offset: number, count: number, depth: number, maxDepth: number): { value: unknown[]; offset: number } {
+function readArray(
+  buf: Uint8Array,
+  offset: number,
+  count: number,
+  depth: number,
+  maxDepth: number,
+): { value: unknown[]; offset: number } {
   const arr: unknown[] = []
   for (let i = 0; i < count; i++) {
     const r = decodeAt(buf, offset, depth + 1, maxDepth)
@@ -87,7 +131,13 @@ function readArray(buf: Uint8Array, offset: number, count: number, depth: number
   return { value: arr, offset }
 }
 
-function readMap(buf: Uint8Array, offset: number, count: number, depth: number, maxDepth: number): { value: Record<string, unknown>; offset: number } {
+function readMap(
+  buf: Uint8Array,
+  offset: number,
+  count: number,
+  depth: number,
+  maxDepth: number,
+): { value: Record<string, unknown>; offset: number } {
   const obj: Record<string, unknown> = {}
   for (let i = 0; i < count; i++) {
     const k = decodeAt(buf, offset, depth + 1, maxDepth)

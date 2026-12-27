@@ -43,10 +43,16 @@ class AuthSingleton {
     this.room = options?.room
   }
 
-  getSerializableState() { return { ...this.state } }
-  setState(partial: any) { Object.assign(this.state, partial) }
+  getSerializableState() {
+    return { ...this.state }
+  }
+  setState(partial: any) {
+    Object.assign(this.state, partial)
+  }
   setAuthContext() {}
-  executeAction() { return null }
+  executeAction() {
+    return null
+  }
   destroy() {}
   emit() {}
   onConnect() {}
@@ -75,10 +81,16 @@ class AdminSingleton {
     this.room = options?.room
   }
 
-  getSerializableState() { return { ...this.state } }
-  setState(partial: any) { Object.assign(this.state, partial) }
+  getSerializableState() {
+    return { ...this.state }
+  }
+  setState(partial: any) {
+    Object.assign(this.state, partial)
+  }
   setAuthContext() {}
-  executeAction() { return null }
+  executeAction() {
+    return null
+  }
   destroy() {}
   emit() {}
   onConnect() {}
@@ -106,10 +118,16 @@ class OpenSingleton {
     this.room = options?.room
   }
 
-  getSerializableState() { return { ...this.state } }
-  setState(partial: any) { Object.assign(this.state, partial) }
+  getSerializableState() {
+    return { ...this.state }
+  }
+  setState(partial: any) {
+    Object.assign(this.state, partial)
+  }
   setAuthContext() {}
-  executeAction() { return null }
+  executeAction() {
+    return null
+  }
   destroy() {}
   emit() {}
   onConnect() {}
@@ -137,9 +155,7 @@ describe('ComponentRegistry - Singleton auth enforcement', () => {
 
     const ws = createMockWS() // anonymous
 
-    await expect(
-      registry.mountComponent(ws, 'AuthSingleton'),
-    ).rejects.toThrow('AUTH_DENIED')
+    await expect(registry.mountComponent(ws, 'AuthSingleton')).rejects.toThrow('AUTH_DENIED')
   })
 
   it('should REJECT user without role for singleton with auth.roles', async () => {
@@ -149,9 +165,7 @@ describe('ComponentRegistry - Singleton auth enforcement', () => {
     // Authenticated but NOT admin
     const ws = createAuthenticatedWS({ id: 'user-1', roles: ['viewer'] })
 
-    await expect(
-      registry.mountComponent(ws, 'AdminSingleton'),
-    ).rejects.toThrow('AUTH_DENIED')
+    await expect(registry.mountComponent(ws, 'AdminSingleton')).rejects.toThrow('AUTH_DENIED')
   })
 
   it('should ACCEPT user with correct role for singleton', async () => {
@@ -185,9 +199,7 @@ describe('ComponentRegistry - Singleton auth enforcement', () => {
 
     // Second connection: anonymous -> should be REJECTED even though singleton exists
     const ws2 = createMockWS() // anonymous
-    await expect(
-      registry.mountComponent(ws2, 'AuthSingleton'),
-    ).rejects.toThrow('AUTH_DENIED')
+    await expect(registry.mountComponent(ws2, 'AuthSingleton')).rejects.toThrow('AUTH_DENIED')
 
     // Third connection: authenticated -> should join existing singleton
     const ws3 = createAuthenticatedWS({ id: 'user-2' })

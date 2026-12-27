@@ -49,7 +49,14 @@
     "directory": "packages/react"
   },
   "license": "MIT",
-  "keywords": ["react", "hooks", "realtime", "websocket", "live-components", "fluxstack"],
+  "keywords": [
+    "react",
+    "hooks",
+    "realtime",
+    "websocket",
+    "live-components",
+    "fluxstack"
+  ],
   "engines": {
     "node": ">=18.0.0"
   }

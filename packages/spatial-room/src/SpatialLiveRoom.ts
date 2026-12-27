@@ -18,12 +18,7 @@ export interface SpatialRoomConfig extends SpatialGridOptions {}
  * manager is much bigger; we only need the per-member emit added in core.
  */
 interface ManagerWithMembers {
-  emitToRoomMembers(
-    roomId: string,
-    members: Iterable<string>,
-    event: string,
-    data: unknown,
-  ): number
+  emitToRoomMembers(roomId: string, members: Iterable<string>, event: string, data: unknown): number
 }
 
 // Restrições `object` (e não `Record<string, unknown>`) para aceitar interfaces
@@ -96,8 +91,7 @@ export abstract class SpatialLiveRoom<
       return this.emit(event, data)
     }
     const targets = grid.queryNearMember(senderComponentId, range, !includeSelf)
-    return (this._manager as ManagerWithMembers)
-      .emitToRoomMembers(this.id, targets, event, data)
+    return (this._manager as ManagerWithMembers).emitToRoomMembers(this.id, targets, event, data)
   }
 
   /**
@@ -115,8 +109,7 @@ export abstract class SpatialLiveRoom<
   ): number {
     const range = options?.range ?? this.grid.defaultRange
     const targets = this.grid.queryNear(pos, range)
-    return (this._manager as ManagerWithMembers)
-      .emitToRoomMembers(this.id, targets, event, data)
+    return (this._manager as ManagerWithMembers).emitToRoomMembers(this.id, targets, event, data)
   }
 
   /**
@@ -133,11 +126,7 @@ export abstract class SpatialLiveRoom<
    */
   getVisibleMembers(senderComponentId: string, range?: number): Set<string> {
     if (!this._grid) return new Set()
-    return this._grid.queryNearMember(
-      senderComponentId,
-      range ?? this._grid.defaultRange,
-      true,
-    )
+    return this._grid.queryNearMember(senderComponentId, range ?? this._grid.defaultRange, true)
   }
 
   /**

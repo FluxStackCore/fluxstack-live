@@ -10,7 +10,10 @@ export const REDIS_TEST_PORT = 16379
 function probe(host: string, port: number, timeoutMs = 500): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect({ host, port })
-    const done = (ok: boolean) => { socket.destroy(); resolve(ok) }
+    const done = (ok: boolean) => {
+      socket.destroy()
+      resolve(ok)
+    }
     socket.setTimeout(timeoutMs, () => done(false))
     socket.once('connect', () => done(true))
     socket.once('error', () => done(false))
@@ -22,7 +25,7 @@ export async function redisAvailable(host = REDIS_TEST_HOST, port = REDIS_TEST_P
   if (!up && (process.env.CI || process.env.REQUIRE_REDIS === '1')) {
     throw new Error(
       `Redis de teste indisponível em ${host}:${port} e ele é obrigatório aqui (CI/REQUIRE_REDIS). ` +
-      `Local: docker run -d --name fluxstack-test-redis -p ${port}:6379 redis:7-alpine`
+        `Local: docker run -d --name fluxstack-test-redis -p ${port}:6379 redis:7-alpine`,
     )
   }
   return up

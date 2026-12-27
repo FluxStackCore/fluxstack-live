@@ -19,20 +19,23 @@ export type ActionParameters<T, K extends keyof T> = T[K] extends (...args: infe
 export type ActionReturnType<T, K extends keyof T> = T[K] extends (...args: never[]) => infer R ? R : never
 
 /** Parâmetros que o cliente envia: no máximo UM payload (o servidor preenche o resto). */
-type ClientActionArgs<P extends unknown[]> =
-  P extends [] ? []
-  : number extends P['length'] ? [payload?: P[number]]
-  : P extends [infer A, ...unknown[]] ? [payload: A]
-  : P extends [(infer A)?, ...unknown[]] ? [payload?: A]
-  : []
+type ClientActionArgs<P extends unknown[]> = P extends []
+  ? []
+  : number extends P['length']
+    ? [payload?: P[number]]
+    : P extends [infer A, ...unknown[]]
+      ? [payload: A]
+      : P extends [(infer A)?, ...unknown[]]
+        ? [payload?: A]
+        : []
 
 /**
  * Uma action vista pelo cliente: sempre assíncrona (passa pela rede), com um só
  * payload. O 2º parâmetro do método (`ActionCaller`) não aparece.
  */
 export type ClientAction<F> = F extends (...args: infer P) => infer R
-  // Já tem a forma do cliente: mantém o tipo original (preserva actions genéricas).
-  ? [P['length'], R] extends [0 | 1, Promise<unknown>]
+  ? // Já tem a forma do cliente: mantém o tipo original (preserva actions genéricas).
+    [P['length'], R] extends [0 | 1, Promise<unknown>]
     ? F
     : (...args: ClientActionArgs<P>) => Promise<Awaited<R>>
   : never
@@ -50,28 +53,31 @@ type Ctor<I = object> = new (...args: never[]) => I
  * perdem: valem então os métodos próprios da classe (o servidor continua barrando
  * o que não estiver na lista).
  */
-type PublicActionNames<Names extends string, Instance> =
-  string extends Names ? OwnMethodNames<Instance> : Names
+type PublicActionNames<Names extends string, Instance> = string extends Names ? OwnMethodNames<Instance> : Names
 
 /** Actions públicas de uma CLASSE de componente (`typeof Counter`), como o cliente as chama. */
-export type ClientActions<TClass> = TClass extends Ctor<infer Instance>
-  ? TClass extends { publicActions: readonly (infer Names extends string)[] }
-    ? {
-        [K in keyof Instance as K extends PublicActionNames<Names, Instance>
-          ? Instance[K] extends AnyFunction ? K : never
-          : never
-        ]: ClientAction<Instance[K]>
-      }
+export type ClientActions<TClass> =
+  TClass extends Ctor<infer Instance>
+    ? TClass extends { publicActions: readonly (infer Names extends string)[] }
+      ? {
+          [K in keyof Instance as K extends PublicActionNames<Names, Instance>
+            ? Instance[K] extends AnyFunction
+              ? K
+              : never
+            : never]: ClientAction<Instance[K]>
+        }
+      : {}
     : {}
-  : {}
 
 /** Argumentos de uma action chamada pelo nome (`TActions` vem de `ClientActions`). */
-export type ActionCallArgs<TActions, K extends keyof TActions> =
-  TActions[K] extends (...args: infer P) => unknown ? P : never
+export type ActionCallArgs<TActions, K extends keyof TActions> = TActions[K] extends (...args: infer P) => unknown
+  ? P
+  : never
 
 /** Retorno (já resolvido) de uma action chamada pelo nome. */
-export type ActionCallResult<TActions, K extends keyof TActions> =
-  TActions[K] extends (...args: never[]) => infer R ? Awaited<R> : never
+export type ActionCallResult<TActions, K extends keyof TActions> = TActions[K] extends (...args: never[]) => infer R
+  ? Awaited<R>
+  : never
 
 /**
  * Extract the component's own methods (candidates to `publicActions`).
@@ -87,24 +93,26 @@ export type ExtractActions<T extends AnyLiveComponent> = {
 export type ActionNames<T extends AnyLiveComponent> = keyof ExtractActions<T>
 
 /** Argumentos que o cliente envia para uma action (`[]` ou `[payload]`). */
-type ActionArgs<T extends AnyLiveComponent, K extends ActionNames<T>> =
-  ExtractActions<T>[K] extends (...args: infer P) => unknown ? ClientActionArgs<P> : never
+type ActionArgs<T extends AnyLiveComponent, K extends ActionNames<T>> = ExtractActions<T>[K] extends (
+  ...args: infer P
+) => unknown
+  ? ClientActionArgs<P>
+  : never
 
 /**
  * Get the payload type for a specific action (`undefined` when it takes none)
  */
-export type ActionPayload<
-  T extends AnyLiveComponent,
-  K extends ActionNames<T>
-> = ActionArgs<T, K> extends [] ? undefined : ActionArgs<T, K>[0]
+export type ActionPayload<T extends AnyLiveComponent, K extends ActionNames<T>> =
+  ActionArgs<T, K> extends [] ? undefined : ActionArgs<T, K>[0]
 
 /**
  * Get the return type for a specific action (unwrapped from Promise)
  */
-export type ActionReturn<
-  T extends AnyLiveComponent,
-  K extends ActionNames<T>
-> = ExtractActions<T>[K] extends (...args: never[]) => infer R ? Awaited<R> : never
+export type ActionReturn<T extends AnyLiveComponent, K extends ActionNames<T>> = ExtractActions<T>[K] extends (
+  ...args: never[]
+) => infer R
+  ? Awaited<R>
+  : never
 
 /**
  * Get the state type from a LiveComponent class
@@ -140,7 +148,7 @@ export type TypedCallAndWait<T extends AnyLiveComponent> = <K extends ActionName
  */
 export type TypedSetValue<T extends AnyLiveComponent> = <K extends keyof InferComponentState<T>>(
   key: K,
-  value: InferComponentState<T>[K]
+  value: InferComponentState<T>[K],
 ) => Promise<void>
 
 /**
@@ -158,7 +166,10 @@ export interface UseTypedLiveComponentReturn<T extends AnyLiveComponent> {
   setValue: TypedSetValue<T>
   mount: () => Promise<void>
   unmount: () => Promise<void>
-  useControlledField: <K extends keyof InferComponentState<T>>(field: K, action?: string) => {
+  useControlledField: <K extends keyof InferComponentState<T>>(
+    field: K,
+    action?: string,
+  ) => {
     value: InferComponentState<T>[K]
     setValue: (value: InferComponentState<T>[K]) => void
     commit: (value?: InferComponentState<T>[K]) => Promise<void>

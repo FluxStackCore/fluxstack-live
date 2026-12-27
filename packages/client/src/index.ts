@@ -242,10 +242,18 @@ export function useLive<TState extends object = Record<string, unknown>>(
     call: (action, payload) => handle.call(action, payload ?? {}),
     on: (callback) => handle.onStateChange(callback),
     onError: (callback) => handle.onError(callback),
-    get state() { return handle.state },
-    get mounted() { return handle.mounted },
-    get componentId() { return handle.componentId },
-    get error() { return handle.error },
+    get state() {
+      return handle.state
+    },
+    get mounted() {
+      return handle.mounted
+    },
+    get componentId() {
+      return handle.componentId
+    },
+    get error() {
+      return handle.error
+    },
     destroy: () => handle.destroy(),
     handle,
   }
@@ -268,7 +276,9 @@ export function onConnectionChange(callback: ConnectionStatusCallback): () => vo
   if (_sharedConnection) {
     callback(_sharedConnection.state.connected)
   }
-  return () => { _statusListeners.delete(callback) }
+  return () => {
+    _statusListeners.delete(callback)
+  }
 }
 
 /**

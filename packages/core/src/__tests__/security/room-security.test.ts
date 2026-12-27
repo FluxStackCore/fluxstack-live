@@ -101,7 +101,10 @@ describe('Room Security - LiveServer', () => {
   /** Join a room and return the response */
   async function joinRoom(ws: GenericWebSocket, componentId: string, roomId: string, initialState?: any) {
     vi.clearAllMocks()
-    await sendMessage(ws, roomMsg('ROOM_JOIN', componentId, roomId, initialState ? { initialState } : undefined, 'req-join'))
+    await sendMessage(
+      ws,
+      roomMsg('ROOM_JOIN', componentId, roomId, initialState ? { initialState } : undefined, 'req-join'),
+    )
     return getLastResponse()
   }
 
@@ -153,7 +156,7 @@ describe('Room Security - LiveServer', () => {
 
       // ROOM_EMIT doesn't send a response on success — verify no ERROR
       const responses = getAllResponses()
-      const errors = responses.filter(r => r.type === 'ERROR')
+      const errors = responses.filter((r) => r.type === 'ERROR')
       expect(errors).toHaveLength(0)
     })
 
@@ -168,7 +171,7 @@ describe('Room Security - LiveServer', () => {
 
       // No error — state was set
       const responses = getAllResponses()
-      const errors = responses.filter(r => r.type === 'ERROR')
+      const errors = responses.filter((r) => r.type === 'ERROR')
       expect(errors).toHaveLength(0)
     })
 
@@ -215,7 +218,7 @@ describe('Room Security - LiveServer', () => {
       // comp-1 can emit
       vi.clearAllMocks()
       await sendMessage(ws1, roomMsg('ROOM_EMIT', 'comp-1', 'exclusive-room', { event: 'test', data: {} }))
-      const resp1 = getAllResponses().filter(r => r.type === 'ERROR')
+      const resp1 = getAllResponses().filter((r) => r.type === 'ERROR')
       expect(resp1).toHaveLength(0)
 
       // comp-2 (not a member) cannot emit
@@ -279,7 +282,7 @@ describe('Room Security - LiveServer', () => {
       await sendMessage(ws, roomMsg('ROOM_EMIT', 'comp-1', 'game-state', { event: 'ping', data: {} }))
 
       const responses = getAllResponses()
-      const errors = responses.filter(r => r.type === 'ERROR')
+      const errors = responses.filter((r) => r.type === 'ERROR')
       expect(errors).toHaveLength(0)
     })
 
@@ -293,7 +296,7 @@ describe('Room Security - LiveServer', () => {
       await sendMessage(ws, roomMsg('ROOM_STATE_SET', 'comp-1', 'chat', { state: { messages: ['hello'] } }))
 
       const responses = getAllResponses()
-      const errors = responses.filter(r => r.type === 'ERROR')
+      const errors = responses.filter((r) => r.type === 'ERROR')
       expect(errors).toHaveLength(0)
 
       expect(server.roomManager.getRoomState('chat')).toEqual({ messages: ['hello'] })
@@ -315,8 +318,12 @@ describe('Room Security - LiveServer', () => {
     it('should allow ROOM_JOIN when auth provider allows room access', async () => {
       const provider: LiveAuthProvider = {
         name: 'test-auth',
-        async authenticate() { return ANONYMOUS_CONTEXT },
-        async authorizeRoom(_authContext, _roomId) { return true },
+        async authenticate() {
+          return ANONYMOUS_CONTEXT
+        },
+        async authorizeRoom(_authContext, _roomId) {
+          return true
+        },
       }
       server.useAuth(provider)
 
@@ -332,8 +339,12 @@ describe('Room Security - LiveServer', () => {
     it('should block ROOM_JOIN when auth provider denies room access', async () => {
       const provider: LiveAuthProvider = {
         name: 'test-auth',
-        async authenticate() { return ANONYMOUS_CONTEXT },
-        async authorizeRoom(_authContext, _roomId) { return false },
+        async authenticate() {
+          return ANONYMOUS_CONTEXT
+        },
+        async authorizeRoom(_authContext, _roomId) {
+          return false
+        },
       }
       server.useAuth(provider)
 
@@ -367,12 +378,15 @@ describe('Room Security - LiveServer', () => {
       openConnection(ws)
 
       // Authenticate first
-      await sendMessage(ws, JSON.stringify({
-        type: 'AUTH',
-        componentId: '',
-        payload: { token: 'valid' },
-        timestamp: Date.now(),
-      }))
+      await sendMessage(
+        ws,
+        JSON.stringify({
+          type: 'AUTH',
+          componentId: '',
+          payload: { token: 'valid' },
+          timestamp: Date.now(),
+        }),
+      )
 
       vi.clearAllMocks()
       await sendMessage(ws, roomMsg('ROOM_JOIN', 'comp-1', 'admin-room', undefined, 'req-join'))
@@ -390,7 +404,9 @@ describe('Room Security - LiveServer', () => {
 
       const provider: LiveAuthProvider = {
         name: 'test-auth',
-        async authenticate() { return ANONYMOUS_CONTEXT },
+        async authenticate() {
+          return ANONYMOUS_CONTEXT
+        },
         authorizeRoom: authorizeFn,
       }
       server.useAuth(provider)
@@ -408,7 +424,9 @@ describe('Room Security - LiveServer', () => {
     it('should selectively authorize rooms based on roomId', async () => {
       const provider: LiveAuthProvider = {
         name: 'test-auth',
-        async authenticate() { return ANONYMOUS_CONTEXT },
+        async authenticate() {
+          return ANONYMOUS_CONTEXT
+        },
         async authorizeRoom(_authContext, roomId) {
           // Only allow rooms that don't start with 'admin:'
           return !roomId.startsWith('admin:')
@@ -435,7 +453,9 @@ describe('Room Security - LiveServer', () => {
     it('should handle authorizeRoom throwing an error gracefully', async () => {
       const provider: LiveAuthProvider = {
         name: 'test-auth',
-        async authenticate() { return ANONYMOUS_CONTEXT },
+        async authenticate() {
+          return ANONYMOUS_CONTEXT
+        },
         async authorizeRoom() {
           throw new Error('Database connection failed')
         },
@@ -481,7 +501,9 @@ describe('Room Security - LiveServer', () => {
     it('should enforce auth + membership together', async () => {
       const provider: LiveAuthProvider = {
         name: 'test-auth',
-        async authenticate() { return ANONYMOUS_CONTEXT },
+        async authenticate() {
+          return ANONYMOUS_CONTEXT
+        },
         async authorizeRoom(_ctx, roomId) {
           return roomId === 'public-room'
         },
@@ -512,7 +534,7 @@ describe('Room Security - LiveServer', () => {
       // Step 4: Emit to public room → allowed
       vi.clearAllMocks()
       await sendMessage(ws, roomMsg('ROOM_EMIT', 'comp-1', 'public-room', { event: 'msg', data: 'hi' }))
-      const errors = getAllResponses().filter(r => r.type === 'ERROR')
+      const errors = getAllResponses().filter((r) => r.type === 'ERROR')
       expect(errors).toHaveLength(0)
     })
 
@@ -540,7 +562,11 @@ describe('Room Security - posse do componente (auditoria 2026-09-26)', () => {
     // Nenhum componente montado nesta conexão: 'comp-vitima' é de outra pessoa.
     for (const type of ['ROOM_JOIN', 'ROOM_LEAVE', 'ROOM_EMIT', 'ROOM_STATE_SET', 'ROOM_STATE_GET']) {
       vi.clearAllMocks()
-      await transport.wsConfig!.onMessage(ws, roomMsg(type, 'comp-vitima', 'sala', { event: 'x', state: {} }, 'r'), false)
+      await transport.wsConfig!.onMessage(
+        ws,
+        roomMsg(type, 'comp-vitima', 'sala', { event: 'x', state: {} }, 'r'),
+        false,
+      )
       const resp = getLastResponse()
       expect(resp.type).toBe('ERROR')
       expect(resp.error).toBe('Component not found')

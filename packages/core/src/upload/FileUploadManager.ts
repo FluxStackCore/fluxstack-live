@@ -2,7 +2,7 @@
 //
 // Handles chunked file uploads over WebSocket with security validations.
 
-import { liveLog, } from '../debug/LiveLogger'
+import { liveLog } from '../debug/LiveLogger'
 import { MIN_UPLOAD_CHUNK_SIZE, MAX_UPLOAD_CHUNK_SIZE } from '../protocol/constants'
 import type {
   ActiveUpload,
@@ -17,19 +17,13 @@ import { errorMessage } from '../utils/errors'
 
 // Magic bytes mapping for content validation
 const MAGIC_BYTES: Record<string, { bytes: number[]; offset?: number }[]> = {
-  'image/jpeg': [{ bytes: [0xFF, 0xD8, 0xFF] }],
-  'image/png': [{ bytes: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] }],
-  'image/gif': [
-    { bytes: [0x47, 0x49, 0x46, 0x38, 0x37, 0x61] },
-    { bytes: [0x47, 0x49, 0x46, 0x38, 0x39, 0x61] },
-  ],
+  'image/jpeg': [{ bytes: [0xff, 0xd8, 0xff] }],
+  'image/png': [{ bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] }],
+  'image/gif': [{ bytes: [0x47, 0x49, 0x46, 0x38, 0x37, 0x61] }, { bytes: [0x47, 0x49, 0x46, 0x38, 0x39, 0x61] }],
   'image/webp': [{ bytes: [0x52, 0x49, 0x46, 0x46], offset: 0 }],
   'application/pdf': [{ bytes: [0x25, 0x50, 0x44, 0x46] }],
-  'application/zip': [
-    { bytes: [0x50, 0x4B, 0x03, 0x04] },
-    { bytes: [0x50, 0x4B, 0x05, 0x06] },
-  ],
-  'application/gzip': [{ bytes: [0x1F, 0x8B] }],
+  'application/zip': [{ bytes: [0x50, 0x4b, 0x03, 0x04] }, { bytes: [0x50, 0x4b, 0x05, 0x06] }],
+  'application/gzip': [{ bytes: [0x1f, 0x8b] }],
 }
 
 export interface FileUploadConfig {
@@ -65,19 +59,48 @@ export class FileUploadManager {
     this.maxBytesPerUser = config.maxBytesPerUser ?? 500 * 1024 * 1024
     this.quotaResetInterval = config.quotaResetInterval ?? 24 * 60 * 60 * 1000
     this.allowedTypes = config.allowedTypes ?? [
-      'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml',
+      'image/jpeg',
+      'image/png',
+      'image/gif',
+      'image/webp',
+      'image/svg+xml',
       'application/pdf',
-      'text/plain', 'text/csv', 'text/markdown',
+      'text/plain',
+      'text/csv',
+      'text/markdown',
       'application/json',
-      'application/zip', 'application/gzip',
+      'application/zip',
+      'application/gzip',
     ]
-    this.blockedExtensions = new Set(config.blockedExtensions ?? [
-      '.exe', '.bat', '.cmd', '.com', '.msi', '.scr', '.pif',
-      '.sh', '.bash', '.zsh', '.csh',
-      '.ps1', '.psm1', '.psd1',
-      '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh',
-      '.dll', '.sys', '.drv', '.so', '.dylib',
-    ])
+    this.blockedExtensions = new Set(
+      config.blockedExtensions ?? [
+        '.exe',
+        '.bat',
+        '.cmd',
+        '.com',
+        '.msi',
+        '.scr',
+        '.pif',
+        '.sh',
+        '.bash',
+        '.zsh',
+        '.csh',
+        '.ps1',
+        '.psm1',
+        '.psd1',
+        '.vbs',
+        '.vbe',
+        '.js',
+        '.jse',
+        '.wsf',
+        '.wsh',
+        '.dll',
+        '.sys',
+        '.drv',
+        '.so',
+        '.dylib',
+      ],
+    )
     this.uploadsDir = config.uploadsDir ?? './uploads'
     this.customAssembleFile = config.assembleFile
 
@@ -89,7 +112,11 @@ export class FileUploadManager {
    * @param userId       id AUTENTICADO do usuário (quota). Nunca o enviado pelo cliente.
    * @param connectionId conexão dona do upload; sem userId, a quota é por conexão.
    */
-  async startUpload(message: UntrustedFields<FileUploadStartMessage>, userId?: string, connectionId?: string): Promise<{ success: boolean; error?: string }> {
+  async startUpload(
+    message: UntrustedFields<FileUploadStartMessage>,
+    userId?: string,
+    connectionId?: string,
+  ): Promise<{ success: boolean; error?: string }> {
     try {
       // Campos vêm do cliente: cada um é validado antes do uso.
       const { uploadId, componentId, filename, fileType, fileSize, chunkSize = 64 * 1024 } = message
@@ -106,7 +133,12 @@ export class FileUploadManager {
       if (typeof fileSize !== 'number' || !Number.isSafeInteger(fileSize) || fileSize <= 0) {
         throw new Error(`Invalid fileSize: ${fileSize}`)
       }
-      if (typeof chunkSize !== 'number' || !Number.isSafeInteger(chunkSize) || chunkSize < MIN_UPLOAD_CHUNK_SIZE || chunkSize > MAX_UPLOAD_CHUNK_SIZE) {
+      if (
+        typeof chunkSize !== 'number' ||
+        !Number.isSafeInteger(chunkSize) ||
+        chunkSize < MIN_UPLOAD_CHUNK_SIZE ||
+        chunkSize > MAX_UPLOAD_CHUNK_SIZE
+      ) {
         throw new Error(`Invalid chunkSize: ${chunkSize} (allowed ${MIN_UPLOAD_CHUNK_SIZE}-${MAX_UPLOAD_CHUNK_SIZE})`)
       }
 
@@ -188,14 +220,23 @@ export class FileUploadManager {
     }
   }
 
-  async receiveChunk(message: UntrustedFields<FileUploadChunkMessage>, binaryData: Buffer | null = null, connectionId?: string): Promise<FileUploadProgressResponse | null> {
+  async receiveChunk(
+    message: UntrustedFields<FileUploadChunkMessage>,
+    binaryData: Buffer | null = null,
+    connectionId?: string,
+  ): Promise<FileUploadProgressResponse | null> {
     const { uploadId, chunkIndex, data } = message
 
     const upload = this.getOwnedUpload(uploadId, connectionId)
     // totalChunks SEMPRE o calculado no start — o valor do cliente é ignorado.
     const totalChunks = upload.totalChunks
 
-    if (typeof chunkIndex !== 'number' || !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks) {
+    if (
+      typeof chunkIndex !== 'number' ||
+      !Number.isInteger(chunkIndex) ||
+      chunkIndex < 0 ||
+      chunkIndex >= totalChunks
+    ) {
       throw new Error(`Invalid chunk index: ${chunkIndex}`)
     }
 
@@ -233,11 +274,14 @@ export class FileUploadManager {
       bytesUploaded: Math.min(upload.bytesReceived, upload.fileSize),
       totalBytes: upload.fileSize,
       progress: Math.min(progress, 100),
-      timestamp: Date.now()
+      timestamp: Date.now(),
     }
   }
 
-  async completeUpload(message: UntrustedFields<FileUploadCompleteMessage>, connectionId?: string): Promise<FileUploadCompleteResponse> {
+  async completeUpload(
+    message: UntrustedFields<FileUploadCompleteMessage>,
+    connectionId?: string,
+  ): Promise<FileUploadCompleteResponse> {
     try {
       const { uploadId } = message
 
@@ -262,7 +306,7 @@ export class FileUploadManager {
         success: true,
         filename: upload.filename,
         fileUrl,
-        timestamp: Date.now()
+        timestamp: Date.now(),
       }
     } catch (error) {
       return {
@@ -271,7 +315,7 @@ export class FileUploadManager {
         uploadId: typeof message.uploadId === 'string' ? message.uploadId : '',
         success: false,
         error: errorMessage(error),
-        timestamp: Date.now()
+        timestamp: Date.now(),
       }
     }
   }
@@ -337,9 +381,7 @@ export class FileUploadManager {
     const firstChunk = upload.receivedChunks.get(0)
     if (!firstChunk) throw new Error('Cannot validate file content: first chunk missing')
 
-    const headerBuffer = Buffer.isBuffer(firstChunk)
-      ? firstChunk
-      : Buffer.from(firstChunk, 'base64')
+    const headerBuffer = Buffer.isBuffer(firstChunk) ? firstChunk : Buffer.from(firstChunk, 'base64')
 
     let matched = false
     for (const sig of expectedSignatures) {
@@ -363,7 +405,7 @@ export class FileUploadManager {
     if (!matched) {
       throw new Error(
         `File content does not match claimed type '${upload.fileType}'. ` +
-        `The file may be disguised as a different format.`
+          `The file may be disguised as a different format.`,
       )
     }
   }
@@ -412,7 +454,7 @@ export class FileUploadManager {
     return {
       activeUploads: this.activeUploads.size,
       maxUploadSize: this.maxUploadSize,
-      allowedTypes: this.allowedTypes
+      allowedTypes: this.allowedTypes,
     }
   }
 

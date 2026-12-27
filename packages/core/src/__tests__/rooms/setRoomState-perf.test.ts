@@ -32,7 +32,9 @@ describe('setRoomState — flush cost', () => {
       mgr.setRoomState('perf:r', { count: i })
     }
     const elapsed = performance.now() - t0
-    console.log(`  small delta (1 key)      ${(elapsed / RUNS * 1000).toFixed(2)}µs/op  (${RUNS} runs in ${elapsed.toFixed(0)}ms)`)
+    console.log(
+      `  small delta (1 key)      ${((elapsed / RUNS) * 1000).toFixed(2)}µs/op  (${RUNS} runs in ${elapsed.toFixed(0)}ms)`,
+    )
 
     // Larger delta
     const t1 = performance.now()
@@ -40,7 +42,9 @@ describe('setRoomState — flush cost', () => {
       mgr.setRoomState('perf:r', { players: { [`p${i % 20}`]: { hp: i, x: i * 1.5, y: -i, name: `player${i}` } } })
     }
     const elapsed2 = performance.now() - t1
-    console.log(`  nested delta (player+4)  ${(elapsed2 / RUNS * 1000).toFixed(2)}µs/op  (${RUNS} runs in ${elapsed2.toFixed(0)}ms)`)
+    console.log(
+      `  nested delta (player+4)  ${((elapsed2 / RUNS) * 1000).toFixed(2)}µs/op  (${RUNS} runs in ${elapsed2.toFixed(0)}ms)`,
+    )
 
     console.log('────────────────────────────────────────────────\n')
   }, 30_000)

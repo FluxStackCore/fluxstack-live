@@ -11,11 +11,21 @@ function connect() {
   let open = false
   const transport = {
     kind: 'fake',
-    get isOpen() { return open },
-    get isConnecting() { return false },
-    open(h: ClientTransportHandlers) { handlers = h; open = true; h.onOpen() },
+    get isOpen() {
+      return open
+    },
+    get isConnecting() {
+      return false
+    },
+    open(h: ClientTransportHandlers) {
+      handlers = h
+      open = true
+      h.onOpen()
+    },
     send() {},
-    close() { open = false },
+    close() {
+      open = false
+    },
   } as unknown as ClientTransport
   conn = new LiveConnection({ url: 'ws://t/api/live/ws', transport: () => transport, heartbeatInterval: 60_000 })
 }
@@ -25,7 +35,9 @@ function frame(type: number, id: string, tail: number): ArrayBuffer {
   return new Uint8Array([type, idBytes.length, ...idBytes, tail]).buffer
 }
 
-afterEach(() => { conn.destroy() })
+afterEach(() => {
+  conn.destroy()
+})
 
 describe('frames binários antes do registro', () => {
   it('guarda e entrega na ordem ao registrar, junto com o JSON', () => {
@@ -43,14 +55,18 @@ describe('frames binários antes do registro', () => {
     expect(seen).toEqual([])
 
     mounted = true
-    conn.registerComponent('c1', (m) => { seen.push(m.type) })
+    conn.registerComponent('c1', (m) => {
+      seen.push(m.type)
+    })
     expect(seen).toEqual(['bin1', 'ROOM_JOINED', 'bin2'])
   })
 
   it('quem escuta sem registrar componente recebe na hora', () => {
     connect()
     const seen: number[] = []
-    conn.registerRoomBinaryHandler((f) => { seen.push(f[f.length - 1] ?? -1) })
+    conn.registerRoomBinaryHandler((f) => {
+      seen.push(f[f.length - 1] ?? -1)
+    })
     handlers.onMessage(frame(0x02, 'c1', 3))
     expect(seen).toEqual([3])
   })
@@ -58,7 +74,9 @@ describe('frames binários antes do registro', () => {
   it('componente já registrado recebe na hora, uma vez', () => {
     connect()
     const seen: number[] = []
-    conn.registerRoomBinaryHandler((f) => { seen.push(f[f.length - 1] ?? -1) })
+    conn.registerRoomBinaryHandler((f) => {
+      seen.push(f[f.length - 1] ?? -1)
+    })
     conn.registerComponent('c1', () => {})
     handlers.onMessage(frame(0x03, 'c1', 7))
     expect(seen).toEqual([7])

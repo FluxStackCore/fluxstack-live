@@ -7,7 +7,7 @@ const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 function oldSanitizePayload<T>(value: T, depth = 0): T {
   if (depth > 10) return value
   if (Array.isArray(value)) {
-    return value.map(item => oldSanitizePayload(item, depth + 1)) as T
+    return value.map((item) => oldSanitizePayload(item, depth + 1)) as T
   }
   if (typeof value === 'function') return undefined as T
   if (value !== null && typeof value === 'object') {
@@ -51,7 +51,7 @@ function oldBuildResponse(message: any, result: any) {
     error: result.error,
     requestId: message.requestId,
     responseId: message.responseId,
-    timestamp: Date.now()
+    timestamp: Date.now(),
   })
 }
 
@@ -98,7 +98,7 @@ const simpleAction = JSON.stringify({
   payload: {},
   requestId: 'req123',
   expectResponse: true,
-  timestamp: Date.now()
+  timestamp: Date.now(),
 })
 
 const mediumPayload = JSON.stringify({
@@ -109,11 +109,11 @@ const mediumPayload = JSON.stringify({
     name: 'John Doe',
     email: 'john@example.com',
     settings: { theme: 'dark', lang: 'en', notifications: true },
-    tags: ['admin', 'user', 'premium']
+    tags: ['admin', 'user', 'premium'],
   },
   requestId: 'req456',
   expectResponse: true,
-  timestamp: Date.now()
+  timestamp: Date.now(),
 })
 
 const largePayload = JSON.stringify({
@@ -125,12 +125,12 @@ const largePayload = JSON.stringify({
       id: `item-${i}`,
       name: `Item ${i}`,
       value: Math.random(),
-      meta: { created: Date.now(), updated: Date.now() }
-    }))
+      meta: { created: Date.now(), updated: Date.now() },
+    })),
   },
   requestId: 'req789',
   expectResponse: true,
-  timestamp: Date.now()
+  timestamp: Date.now(),
 })
 
 const WARMUP = 5000
@@ -144,7 +144,6 @@ function bench(_name: string, fn: () => any, iterations = N) {
 }
 
 describe('handleMessage — performance: old vs new', { timeout: 30_000 }, () => {
-
   it('simple action (empty payload)', () => {
     const old = bench('old', () => oldHandleMessage(simpleAction))
     const now = bench('new', () => newHandleMessage(simpleAction))

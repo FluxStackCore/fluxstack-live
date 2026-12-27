@@ -155,9 +155,15 @@ describe('provideLiveConnection', () => {
     })
     const app = createHeadlessApp(Orphan)
     let caught: unknown
-    app.config.errorHandler = (err) => { caught = err }
+    app.config.errorHandler = (err) => {
+      caught = err
+    }
     app.config.warnHandler = () => {}
-    try { app.mount(newHostNode()) } catch (e) { caught ??= e }
+    try {
+      app.mount(newHostNode())
+    } catch (e) {
+      caught ??= e
+    }
     expect(String(caught)).toMatch(/requires provideLiveConnection/)
   })
 })

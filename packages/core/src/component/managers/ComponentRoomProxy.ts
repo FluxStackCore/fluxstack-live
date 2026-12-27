@@ -43,8 +43,15 @@ export type TypedRoomHandle<R extends AnyLiveRoom> = R & {
   join: (payload?: unknown) => Promise<RoomJoinResult>
   leave: () => Promise<void>
   // Issue #15: mantém o par evento/dado tipado + terceiro argumento opcional.
-  emit: <K extends keyof InferRoomEvents<R> & string>(event: K, data: InferRoomEvents<R>[K], options?: RoomEmitOptions) => number
-  on: <K extends keyof InferRoomEvents<R> & string>(event: K, handler: (data: InferRoomEvents<R>[K]) => void) => () => void
+  emit: <K extends keyof InferRoomEvents<R> & string>(
+    event: K,
+    data: InferRoomEvents<R>[K],
+    options?: RoomEmitOptions,
+  ) => number
+  on: <K extends keyof InferRoomEvents<R> & string>(
+    event: K,
+    handler: (data: InferRoomEvents<R>[K]) => void,
+  ) => () => void
   setState: (updates: Partial<R['state']>) => void
   readonly memberCount: number
 }
@@ -56,19 +63,47 @@ export type LiveComponentRoomAccessor = ServerRoomProxy & {
 
 /** Keys that belong to the handle/proxy itself — never fall through to state */
 const RESERVED_KEYS = new Set<string | symbol>([
-  'id', 'state', 'join', 'leave', 'emit', 'on', 'setState',
+  'id',
+  'state',
+  'join',
+  'leave',
+  'emit',
+  'on',
+  'setState',
   // Function internals (proxy wraps a function)
-  'call', 'apply', 'bind', 'prototype', 'length', 'name', 'arguments', 'caller',
+  'call',
+  'apply',
+  'bind',
+  'prototype',
+  'length',
+  'name',
+  'arguments',
+  'caller',
   // Symbol keys
-  Symbol.toPrimitive, Symbol.toStringTag, Symbol.hasInstance,
+  Symbol.toPrimitive,
+  Symbol.toStringTag,
+  Symbol.hasInstance,
 ])
 
 /** Keys reserved on the typed LiveRoom handle — framework API keys */
 const TYPED_RESERVED_KEYS = new Set<string | symbol>([
-  'id', 'state', 'meta', 'join', 'leave', 'emit', 'on', 'setState', 'memberCount',
+  'id',
+  'state',
+  'meta',
+  'join',
+  'leave',
+  'emit',
+  'on',
+  'setState',
+  'memberCount',
   // Proxy internals
-  'then', 'toJSON', 'valueOf', 'toString',
-  Symbol.toPrimitive, Symbol.toStringTag, Symbol.hasInstance,
+  'then',
+  'toJSON',
+  'valueOf',
+  'toString',
+  Symbol.toPrimitive,
+  Symbol.toStringTag,
+  Symbol.hasInstance,
 ])
 
 /** Wrap a handle/proxy so unknown property access falls through to state */
@@ -133,7 +168,13 @@ export class ComponentRoomProxy {
     // Auto-join default room if specified
     if (this.room) {
       this.joinedRooms.add(this.room)
-      this.ctx.roomManager.joinRoom(this.componentId, this.room, this.ws, undefined, { deepDiff: this._deepDiff, deepDiffDepth: this._deepDiffDepth, serverOnlyState: this._serverOnlyState }).catch(() => {})
+      this.ctx.roomManager
+        .joinRoom(this.componentId, this.room, this.ws, undefined, {
+          deepDiff: this._deepDiff,
+          deepDiffDepth: this._deepDiffDepth,
+          serverOnlyState: this._serverOnlyState,
+        })
+        .catch(() => {})
     }
   }
 
@@ -156,14 +197,22 @@ export class ComponentRoomProxy {
       }
 
       const handle: ServerRoomHandle = {
-        get id() { return roomId },
-        get state() { return self.ctx.roomManager.getRoomState(roomId) },
+        get id() {
+          return roomId
+        },
+        get state() {
+          return self.ctx.roomManager.getRoomState(roomId)
+        },
 
         join: async (initialState?: Record<string, unknown>) => {
           if (self.joinedRooms.has(roomId)) return
           self.joinedRooms.add(roomId)
           self._roomsCache = null
-          await self.ctx.roomManager.joinRoom(self.componentId, roomId, self.ws, initialState, { deepDiff: self._deepDiff, deepDiffDepth: self._deepDiffDepth, serverOnlyState: self._serverOnlyState })
+          await self.ctx.roomManager.joinRoom(self.componentId, roomId, self.ws, initialState, {
+            deepDiff: self._deepDiff,
+            deepDiffDepth: self._deepDiffDepth,
+            serverOnlyState: self._serverOnlyState,
+          })
           // onRoomJoin hook is called from LiveComponent
         },
 
@@ -185,20 +234,14 @@ export class ComponentRoomProxy {
         },
 
         on: (event: string, handler: (data: unknown) => void): (() => void) => {
-          const unsubscribe = self.ctx.roomEvents.on(
-            'room',
-            roomId,
-            event,
-            self.componentId,
-            handler
-          )
+          const unsubscribe = self.ctx.roomEvents.on('room', roomId, event, self.componentId, handler)
           self.roomEventUnsubscribers.push(unsubscribe)
           return unsubscribe
         },
 
         setState: (updates: Partial<Record<string, unknown>>) => {
           self.ctx.roomManager.setRoomState(roomId, updates, self.componentId)
-        }
+        },
       }
 
       const proxied = wrapWithStateProxy(
@@ -231,32 +274,32 @@ export class ComponentRoomProxy {
         value: (initialState?: Record<string, unknown>) => {
           if (!defaultHandle) throw new Error('No default room set')
           defaultHandle.join(initialState)
-        }
+        },
       },
       leave: {
         value: () => {
           if (!defaultHandle) throw new Error('No default room set')
           defaultHandle.leave()
-        }
+        },
       },
       emit: {
         value: (event: string, data: unknown, options?: RoomEmitOptions) => {
           if (!defaultHandle) throw new Error('No default room set')
           return defaultHandle.emit(event, data, options)
-        }
+        },
       },
       on: {
         value: (event: string, handler: (data: unknown) => void) => {
           if (!defaultHandle) throw new Error('No default room set')
           return defaultHandle.on(event, handler)
-        }
+        },
       },
       setState: {
         value: (updates: Record<string, unknown>) => {
           if (!defaultHandle) throw new Error('No default room set')
           defaultHandle.setState(updates)
-        }
-      }
+        },
+      },
     })
 
     // Wrap the top-level proxy so $room.players reads from default room state
@@ -285,10 +328,7 @@ export class ComponentRoomProxy {
    *
    * The compound room ID is `${roomClass.roomName}:${instanceId}`.
    */
-  $typedRoom<R extends AnyLiveRoom>(
-    roomClass: LiveRoomClass<R>,
-    instanceId: string,
-  ): TypedRoomHandle<R> {
+  $typedRoom<R extends AnyLiveRoom>(roomClass: LiveRoomClass<R>, instanceId: string): TypedRoomHandle<R> {
     const roomId = `${roomClass.roomName}:${instanceId}`
     const self = this
 
@@ -298,7 +338,9 @@ export class ComponentRoomProxy {
     if (cached) return cached as TypedRoomHandle<R>
 
     const handle = {
-      get id() { return roomId },
+      get id() {
+        return roomId
+      },
 
       get state(): R['state'] {
         const instance = self.ctx.roomManager.getRoomInstance?.(roomId)
@@ -317,24 +359,27 @@ export class ComponentRoomProxy {
 
       join: async (payload?: unknown): Promise<RoomJoinResult> => {
         if (self.joinedRooms.has(roomId)) return {}
-        const result = await self.ctx.roomManager.joinRoom(
-          self.componentId, roomId, self.ws, undefined, undefined,
-          { userId: undefined, payload },
-        )
+        const result = await self.ctx.roomManager.joinRoom(self.componentId, roomId, self.ws, undefined, undefined, {
+          userId: undefined,
+          payload,
+        })
         if ('rejected' in result && result.rejected) {
           return result
         }
         self.joinedRooms.add(roomId)
         self._roomsCache = null
         // Notify client about server-initiated join with initial state
-        sendImmediate(self.ws, JSON.stringify({
-          type: 'ROOM_JOINED',
-          componentId: self.componentId,
-          roomId: roomId,
-          event: '$room:joined',
-          data: { state: result.state },
-          timestamp: Date.now(),
-        }))
+        sendImmediate(
+          self.ws,
+          JSON.stringify({
+            type: 'ROOM_JOINED',
+            componentId: self.componentId,
+            roomId: roomId,
+            event: '$room:joined',
+            data: { state: result.state },
+            timestamp: Date.now(),
+          }),
+        )
         return {}
       },
 
@@ -353,9 +398,7 @@ export class ComponentRoomProxy {
       },
 
       on: (event: string, handler: (data: unknown) => void): (() => void) => {
-        const unsubscribe = self.ctx.roomEvents.on(
-          'room', roomId, event, self.componentId, handler,
-        )
+        const unsubscribe = self.ctx.roomEvents.on('room', roomId, event, self.componentId, handler)
         self.roomEventUnsubscribers.push(unsubscribe)
         return unsubscribe
       },
@@ -388,8 +431,8 @@ export class ComponentRoomProxy {
         // fix path is obvious.
         throw new Error(
           `Room '${roomId}' has no live instance — call .join() (and await it) ` +
-          `before accessing '${String(prop)}' on $room(${roomClass.roomName}, '${instanceId}'), ` +
-          `or ensure at least one client has joined the room.`
+            `before accessing '${String(prop)}' on $room(${roomClass.roomName}, '${instanceId}'), ` +
+            `or ensure at least one client has joined the room.`,
         )
       },
     })
@@ -428,17 +471,15 @@ export class ComponentRoomProxy {
 
   onRoomEvent<T = unknown>(event: string, handler: (data: T) => void): void {
     if (!this.room) {
-      liveWarn('rooms', this.componentId, `[${this.componentId}] Cannot subscribe to room event '${event}' - no room set`)
+      liveWarn(
+        'rooms',
+        this.componentId,
+        `[${this.componentId}] Cannot subscribe to room event '${event}' - no room set`,
+      )
       return
     }
 
-    const unsubscribe = this.ctx.roomEvents.on(
-      this.roomType,
-      this.room,
-      event,
-      this.componentId,
-      handler
-    )
+    const unsubscribe = this.ctx.roomEvents.on(this.roomType, this.room, event, this.componentId, handler)
 
     this.roomEventUnsubscribers.push(unsubscribe)
 

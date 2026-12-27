@@ -9,25 +9,46 @@ type AnyWS = any
 function mockWs(id: string) {
   const sent: any[] = []
   const data = {
-    connectionId: id, components: new Map(), subscriptions: new Set(),
-    connectedAt: new Date(), userId: undefined,
-    authContext: { authenticated: false, session: undefined,
-      hasRole: () => false, hasAnyRole: () => false, hasAllRoles: () => false,
-      hasPermission: () => false, hasAllPermissions: () => false, hasAnyPermission: () => false } as any,
+    connectionId: id,
+    components: new Map(),
+    subscriptions: new Set(),
+    connectedAt: new Date(),
+    userId: undefined,
+    authContext: {
+      authenticated: false,
+      session: undefined,
+      hasRole: () => false,
+      hasAnyRole: () => false,
+      hasAllRoles: () => false,
+      hasPermission: () => false,
+      hasAllPermissions: () => false,
+      hasAnyPermission: () => false,
+    } as any,
   }
   return {
-    send: (m: any) => { sent.push(m) },
+    send: (m: any) => {
+      sent.push(m)
+    },
     close: () => {},
-    data, remoteAddress: '127.0.0.1', readyState: 1 as const, _sent: sent,
+    data,
+    remoteAddress: '127.0.0.1',
+    readyState: 1 as const,
+    _sent: sent,
   } as AnyWS
 }
 
-interface VoxelState { blocks: Record<string, number> }
+interface VoxelState {
+  blocks: Record<string, number>
+}
 
-class MinecraftRoom extends ChunkRoom<VoxelState, any, {
-  blockPlaced: { x: number; y: number; z: number; type: number }
-  chat: { from: string; text: string }
-}> {
+class MinecraftRoom extends ChunkRoom<
+  VoxelState,
+  any,
+  {
+    blockPlaced: { x: number; y: number; z: number; type: number }
+    chat: { from: string; text: string }
+  }
+> {
   static roomName = 'mc'
   static defaultState: VoxelState = { blocks: {} }
   // Override to override chunk size if needed; default is 16 (Minecraft standard).
@@ -47,8 +68,12 @@ function makeManager() {
 }
 
 let errSpy: ReturnType<typeof vi.spyOn>
-beforeEach(() => { errSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
-afterEach(() => { errSpy?.mockRestore() })
+beforeEach(() => {
+  errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  errSpy?.mockRestore()
+})
 
 // ─────────────────────────────────────────────────────────────────────────
 describe('chunkToWorld / worldToChunk helpers', () => {
@@ -109,8 +134,8 @@ describe('ChunkRoom — emitInChunkRange', () => {
 
     const room = (mgr as any).rooms.get('mc:r').instance as MinecraftRoom
     room.setMemberChunk('A', [0, 0, 0])
-    room.setMemberChunk('Neighbor', [1, 0, 0])    // adjacent chunk
-    room.setMemberChunk('Far', [10, 10, 10])      // way out of range
+    room.setMemberChunk('Neighbor', [1, 0, 0]) // adjacent chunk
+    room.setMemberChunk('Far', [10, 10, 10]) // way out of range
 
     wsA._sent.length = 0
     wsNeighbor._sent.length = 0
@@ -130,8 +155,8 @@ describe('ChunkRoom — emitInChunkRange', () => {
 
     const room = (mgr as any).rooms.get('mc:r').instance as MinecraftRoom
     room.setMemberChunk('A', [0, 0, 0])
-    room.setMemberChunk('B', [2, 0, 0])  // 2 chunks away — out of range 1
-    room.setMemberChunk('C', [3, 0, 0])  // 3 chunks away
+    room.setMemberChunk('B', [2, 0, 0]) // 2 chunks away — out of range 1
+    room.setMemberChunk('C', [3, 0, 0]) // 3 chunks away
 
     for (const ws of wsList) ws._sent.length = 0
 
@@ -181,9 +206,9 @@ describe('ChunkRoom — fine-grained cellSize for high-density games', () => {
     await mgr.joinRoom('Far', 'fine:r', wsFar)
 
     const room = (mgr as any).rooms.get('fine:r').instance as FineGrainedRoom
-    room.setMemberWorldPosition('A', 0, 0, 0)        // chunk 0:0:0
-    room.setMemberWorldPosition('Close', 12, 0, 0)   // chunk 1:0:0 (within range=2)
-    room.setMemberWorldPosition('Far', 50, 0, 0)     // chunk 6:0:0 (out of range)
+    room.setMemberWorldPosition('A', 0, 0, 0) // chunk 0:0:0
+    room.setMemberWorldPosition('Close', 12, 0, 0) // chunk 1:0:0 (within range=2)
+    room.setMemberWorldPosition('Far', 50, 0, 0) // chunk 6:0:0 (out of range)
 
     wsA._sent.length = 0
     wsClose._sent.length = 0
@@ -241,6 +266,8 @@ describe('ChunkRoom — scale', () => {
 
     const sent = room.emitInChunkRange('p0', 'chat', { from: 'p0', text: 'hi' })
     expect(sent).toBeLessThan(100) // far below 999
-    console.log(`    [chunk-scale] 1000 players over 30³ chunks, broadcast reached ${sent} peers (${(sent / 1000 * 100).toFixed(1)}% of room)`)
+    console.log(
+      `    [chunk-scale] 1000 players over 30³ chunks, broadcast reached ${sent} peers (${((sent / 1000) * 100).toFixed(1)}% of room)`,
+    )
   })
 })

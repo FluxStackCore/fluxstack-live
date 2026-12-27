@@ -87,9 +87,15 @@ export function spyOnConsole() {
     error: [] as any[][],
   }
 
-  console.log = (...args: any[]) => { calls.log.push(args) }
-  console.warn = (...args: any[]) => { calls.warn.push(args) }
-  console.error = (...args: any[]) => { calls.error.push(args) }
+  console.log = (...args: any[]) => {
+    calls.log.push(args)
+  }
+  console.warn = (...args: any[]) => {
+    calls.warn.push(args)
+  }
+  console.error = (...args: any[]) => {
+    calls.error.push(args)
+  }
 
   return {
     calls,

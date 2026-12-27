@@ -8,8 +8,11 @@ import { RoomEventBus } from '../../rooms/RoomEventBus'
 import type { GenericWebSocket } from '../../transport/types'
 
 vi.mock('../../transport/WsSendBatcher', () => ({
-  queueWsMessage: vi.fn(), queuePreSerialized: vi.fn(), sendImmediate: vi.fn(),
-  setResyncHandler: vi.fn(), sendBinaryImmediate: vi.fn(),
+  queueWsMessage: vi.fn(),
+  queuePreSerialized: vi.fn(),
+  sendImmediate: vi.fn(),
+  setResyncHandler: vi.fn(),
+  sendBinaryImmediate: vi.fn(),
 }))
 
 const ws = { send: () => {}, close: () => {}, readyState: 1, remoteAddress: 'x' } as unknown as GenericWebSocket
@@ -19,7 +22,9 @@ class PresenceRoom extends LiveRoom<{ online: number }> {
   static roomName = 'presence'
   static defaultState = { online: 0 }
   countSeenOnLeave: number[] = []
-  onJoin() { this.setState({ online: this.state.online + 1 }) }
+  onJoin() {
+    this.setState({ online: this.state.online + 1 })
+  }
   async onLeave() {
     this.countSeenOnLeave.push(this.memberCount)
     this.setState({ online: this.state.online - 1 })
@@ -35,7 +40,9 @@ function setup() {
   return { mgr, room }
 }
 
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('saída de sala', () => {
   it('fechar a aba (cleanup + leave do destroy) desconta uma pessoa só', async () => {

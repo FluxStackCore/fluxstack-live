@@ -9,7 +9,9 @@ let config: WebSocketConfig
 
 async function start(options: Partial<ConstructorParameters<typeof LiveServer>[0]> = {}) {
   const transport: LiveTransport = {
-    registerWebSocket(c) { config = c },
+    registerWebSocket(c) {
+      config = c
+    },
     registerHttpRoutes() {},
   }
   server = new LiveServer({ transport, ...options })
@@ -23,13 +25,19 @@ function socket() {
     readyState: 1,
     remoteAddress: '127.0.0.1',
     data: undefined,
-    send: (d: string) => { sent.push(d) },
-    close: (code: number) => { closed.push(code) },
+    send: (d: string) => {
+      sent.push(d)
+    },
+    close: (code: number) => {
+      closed.push(code)
+    },
   } as unknown as GenericWebSocket
   return { ws, sent, closed }
 }
 
-afterEach(async () => { await server.shutdown() })
+afterEach(async () => {
+  await server.shutdown()
+})
 
 describe('conexões hostis', () => {
   it.each([1, true, null, undefined, { a: 1 }, Symbol('x')])('frame %s vira erro, não exceção', async (frame) => {
@@ -53,7 +61,9 @@ describe('conexões hostis', () => {
     await start()
     const { ws } = socket()
     await config.onOpen(ws)
-    ws.send = () => { throw new Error('socket morto') }
+    ws.send = () => {
+      throw new Error('socket morto')
+    }
     await expect(Promise.resolve(config.onMessage(ws, 'não é json', false))).resolves.toBeUndefined()
   })
 })

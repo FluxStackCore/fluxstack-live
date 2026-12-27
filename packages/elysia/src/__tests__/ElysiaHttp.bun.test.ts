@@ -30,7 +30,7 @@ const until = async (cond: () => boolean, ms = 5000) => {
   const start = Date.now()
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout esperando condição')
-    await new Promise(r => setTimeout(r, 10))
+    await new Promise((r) => setTimeout(r, 10))
   }
 }
 
@@ -74,17 +74,24 @@ describe('ElysiaTransport — HTTP long-polling real', () => {
     expect(server.httpPollingHub?.size).toBe(1)
 
     const mount = await conn.sendMessageAndWait({
-      type: 'COMPONENT_MOUNT', componentId: '', payload: { component: 'HttpEcho', props: {} },
+      type: 'COMPONENT_MOUNT',
+      componentId: '',
+      payload: { component: 'HttpEcho', props: {} },
     } as never)
     const componentId = (mount.result as { componentId: string }).componentId
 
     const deltas: unknown[] = []
-    conn.registerComponent(componentId, (m) => { if (m.type === 'STATE_DELTA') deltas.push(m) })
+    conn.registerComponent(componentId, (m) => {
+      if (m.type === 'STATE_DELTA') deltas.push(m)
+    })
 
     // texto com quebras de linha e unicode atravessa o stream intacto
     const text = 'linha 1\nlinha 2\r\nação ✓'
     const res = await conn.sendMessageAndWait({
-      type: 'CALL_ACTION', componentId, action: 'echo', payload: { text },
+      type: 'CALL_ACTION',
+      componentId,
+      action: 'echo',
+      payload: { text },
     } as never)
     expect(res.result).toBe(text)
 

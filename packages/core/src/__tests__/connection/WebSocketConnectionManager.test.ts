@@ -64,8 +64,7 @@ describe('WebSocketConnectionManager', () => {
       smallManager.registerConnection(createMockWs(), 'c1')
       smallManager.registerConnection(createMockWs(), 'c2')
 
-      expect(() => smallManager.registerConnection(createMockWs(), 'c3'))
-        .toThrow('Maximum connections exceeded')
+      expect(() => smallManager.registerConnection(createMockWs(), 'c3')).toThrow('Maximum connections exceeded')
 
       smallManager.shutdown()
     })

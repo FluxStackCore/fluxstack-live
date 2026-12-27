@@ -18,7 +18,7 @@ const sampleHeader: BinaryChunkHeader = {
 
 describe('encodeBinaryChunk + decodeBinaryChunk — round-trip', () => {
   it('round-trips a typical chunk losslessly', () => {
-    const data = Buffer.from([0x01, 0x02, 0x03, 0xFE, 0xFF])
+    const data = Buffer.from([0x01, 0x02, 0x03, 0xfe, 0xff])
     const encoded = encodeBinaryChunk(sampleHeader, data)
     const { header, data: out } = decodeBinaryChunk(encoded)
     expect(header).toEqual(sampleHeader)
@@ -83,7 +83,7 @@ describe('decodeBinaryChunk — adversarial / malformed input', () => {
     // length 0xFFFFFFFF returns whatever bytes follow without error from
     // slice itself. JSON.parse on the (likely garbage) result then throws.
     const buf = Buffer.alloc(10)
-    buf.writeUInt32LE(0xFFFFFFFF, 0)
+    buf.writeUInt32LE(0xffffffff, 0)
     buf.write('{"a":1}', 4, 'utf-8')
     expect(() => decodeBinaryChunk(buf)).toThrow()
   })
@@ -94,7 +94,7 @@ describe('decodeBinaryChunk — adversarial / malformed input', () => {
     // refactor switches to Buffer.copy/Buffer.from, this regression test
     // would catch the memory blow-up.
     const buf = Buffer.alloc(10)
-    buf.writeUInt32LE(0xFFFFFFFF, 0)
+    buf.writeUInt32LE(0xffffffff, 0)
     const start = Date.now()
     expect(() => decodeBinaryChunk(buf)).toThrow()
     expect(Date.now() - start).toBeLessThan(50)

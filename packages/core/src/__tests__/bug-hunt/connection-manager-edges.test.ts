@@ -21,7 +21,9 @@ beforeEach(() => {
     heartbeatInterval: 999_999,
   })
 })
-afterEach(() => { mgr?.shutdown() })
+afterEach(() => {
+  mgr?.shutdown()
+})
 
 describe('registerConnection', () => {
   it('rejects when maxConnections is exceeded', () => {
@@ -64,7 +66,7 @@ describe('registerConnection', () => {
 
   it('emits connectionRegistered event with id and pool', () => {
     const events: any[] = []
-    mgr.on('connectionRegistered', e => events.push(e))
+    mgr.on('connectionRegistered', (e) => events.push(e))
     mgr.registerConnection(mockWS(), 'c-1', 'pool-A')
     expect(events).toEqual([{ connectionId: 'c-1', poolId: 'pool-A' }])
   })
@@ -177,7 +179,7 @@ describe('getAllConnectionMetrics', () => {
     mgr.registerConnection(mockWS(), 'a')
     mgr.registerConnection(mockWS(), 'b')
     const all = mgr.getAllConnectionMetrics()
-    expect(all.map(m => m.id).sort()).toEqual(['a', 'b'])
+    expect(all.map((m) => m.id).sort()).toEqual(['a', 'b'])
   })
 
   it('returns an empty array when nothing is registered', () => {

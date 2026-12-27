@@ -72,10 +72,12 @@ All security logic is handled by `@fluxstack/live` core.
 Express middleware that hooks `app.listen()` to capture the HTTP server and wires everything up:
 
 ```typescript
-app.use(live(app, {
-  componentsPath: './components',
-  debug: false,
-}))
+app.use(
+  live(app, {
+    componentsPath: './components',
+    debug: false,
+  }),
+)
 ```
 
 ### `expressLive(app, options)`
@@ -94,8 +96,8 @@ Low-level transport class for manual wiring:
 
 ```typescript
 new ExpressTransport(app, httpServer, {
-  maxPayload: 10 * 1024 * 1024,  // 10MB (default)
-  perMessageDeflate: false,        // Compression (default: off)
+  maxPayload: 10 * 1024 * 1024, // 10MB (default)
+  perMessageDeflate: false, // Compression (default: off)
 })
 ```
 

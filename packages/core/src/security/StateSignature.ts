@@ -4,7 +4,14 @@
 // Supports: key rotation, compression (gzip), encryption (AES-256-GCM, AEAD),
 // hybrid anti-replay nonces (stateless HMAC + replay detection), state backups, and state migrations.
 
-import { createHmac, createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual as cryptoTimingSafeEqual } from 'crypto'
+import {
+  createHmac,
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual as cryptoTimingSafeEqual,
+} from 'crypto'
 import { gzipSync, gunzipSync } from 'zlib'
 import { liveLog, liveWarn } from '../debug/LiveLogger'
 import { errorMessage } from '../utils/errors'
@@ -83,9 +90,7 @@ export class StateSignatureManager {
   private evictionHighWaterMark = 0
 
   constructor(config: StateSignatureConfig = {}) {
-    const defaultSecret = typeof process !== 'undefined'
-      ? process.env?.LIVE_STATE_SECRET
-      : undefined
+    const defaultSecret = typeof process !== 'undefined' ? process.env?.LIVE_STATE_SECRET : undefined
 
     this.config = {
       secret: config.secret ?? defaultSecret ?? '',
@@ -104,7 +109,11 @@ export class StateSignatureManager {
     // Generate random secret if none provided
     if (!this.config.secret) {
       this.config.secret = randomBytes(32).toString('hex')
-      liveWarn('state', null, 'No LIVE_STATE_SECRET provided. Using random key (state will not persist across restarts).')
+      liveWarn(
+        'state',
+        null,
+        'No LIVE_STATE_SECRET provided. Using random key (state will not persist across restarts).',
+      )
     }
 
     this.secret = Buffer.from(this.config.secret, 'utf-8')
@@ -189,7 +198,7 @@ export class StateSignatureManager {
     componentId: string,
     state: Record<string, unknown>,
     version: number,
-    options?: { compress?: boolean; backup?: boolean }
+    options?: { compress?: boolean; backup?: boolean },
   ): SignedState {
     let dataStr = JSON.stringify(state)
     let compressed = false
@@ -230,7 +239,7 @@ export class StateSignatureManager {
       componentId,
       nonce,
       compressed,
-      encrypted
+      encrypted,
     }
 
     signedState.signature = this.computeSignature(signedState)
@@ -243,7 +252,10 @@ export class StateSignatureManager {
     return signedState
   }
 
-  validateState(signedState: SignedState, options?: { skipNonce?: boolean }): { valid: boolean; error?: string | undefined } {
+  validateState(
+    signedState: SignedState,
+    options?: { skipNonce?: boolean },
+  ): { valid: boolean; error?: string | undefined } {
     try {
       // Check max age
       const age = Date.now() - signedState.timestamp
@@ -321,7 +333,7 @@ export class StateSignatureManager {
   }
 
   getBackups(componentId: string): SignedState[] {
-    return (this.stateBackups.get(componentId) || []).map(b => b.signedState)
+    return (this.stateBackups.get(componentId) || []).map((b) => b.signedState)
   }
 
   getLatestBackup(componentId: string): SignedState | null {
@@ -437,7 +449,11 @@ export class StateSignatureManager {
     // Fail-closed: advance the mark BEFORE removing the entries.
     if (newestEvictedTs > this.evictionHighWaterMark) {
       this.evictionHighWaterMark = newestEvictedTs
-      liveWarn('state', null, `Nonce map capped at ${StateSignatureManager.MAX_NONCES}; evicting ${keysToEvict.length} entries. Replay-protection window advanced to ts=${newestEvictedTs}. Clients with in-flight state older than this will be rejected.`)
+      liveWarn(
+        'state',
+        null,
+        `Nonce map capped at ${StateSignatureManager.MAX_NONCES}; evicting ${keysToEvict.length} entries. Replay-protection window advanced to ts=${newestEvictedTs}. Clients with in-flight state older than this will be rejected.`,
+      )
     }
 
     // Pass 2: now it is safe to delete — the mark already rejects this window.

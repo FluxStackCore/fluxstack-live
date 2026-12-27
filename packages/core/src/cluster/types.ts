@@ -138,5 +138,5 @@ export type ClusterDeltaHandler = (
   componentId: string,
   componentName: string,
   delta: unknown,
-  sourceInstanceId: string
+  sourceInstanceId: string,
 ) => void

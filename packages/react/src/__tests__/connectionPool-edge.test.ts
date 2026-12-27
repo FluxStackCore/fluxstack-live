@@ -1,20 +1,15 @@
 // Edge-case coverage for the connection pool (issue #34).
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import {
-  acquire,
-  release,
-  poolKey,
-  _resetPool,
-  _poolSize,
-  _refcount,
-} from '../connectionPool'
+import { acquire, release, poolKey, _resetPool, _poolSize, _refcount } from '../connectionPool'
 
 class FakeConn {
   static instances = 0
   id = ++FakeConn.instances
   disconnected = false
-  disconnect() { this.disconnected = true }
+  disconnect() {
+    this.disconnected = true
+  }
 }
 
 beforeEach(() => {
@@ -89,7 +84,11 @@ describe('connection pool — concurrency (#34)', () => {
 
   it('disconnect throw is swallowed (does not crash the pool)', () => {
     const key = poolKey({ url: 'ws://x/ws' })
-    class BadConn { disconnect() { throw new Error('boom') } }
+    class BadConn {
+      disconnect() {
+        throw new Error('boom')
+      }
+    }
     acquire(key, () => new BadConn() as any)
     release(key)
     expect(() => vi.advanceTimersByTime(100)).not.toThrow()

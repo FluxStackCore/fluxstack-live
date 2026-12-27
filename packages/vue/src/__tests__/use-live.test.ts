@@ -22,9 +22,8 @@ afterEach(() => {
 
 function setup(opts: UseLiveComponentOptions = {}) {
   const t = fakeTransportFactory()
-  mounted = mountWithLive(
-    { transport: t.factory, reconnectInterval: 5, heartbeatInterval: 60_000 },
-    () => useLive<TodoState>('Todo', { ...initial, items: {} }, opts),
+  mounted = mountWithLive({ transport: t.factory, reconnectInterval: 5, heartbeatInterval: 60_000 }, () =>
+    useLive<TodoState>('Todo', { ...initial, items: {} }, opts),
   )
   return { t, m: mounted, live: mounted.child }
 }
@@ -65,11 +64,19 @@ describe('useLive', () => {
     t.current().accept()
     await answerMount(t.current(), 'cmp-1')
 
-    t.current().serverSend({ type: 'STATE_UPDATE', componentId: 'cmp-1', payload: { state: { count: 3, items: { a: { done: false }, b: { done: true } } } } })
+    t.current().serverSend({
+      type: 'STATE_UPDATE',
+      componentId: 'cmp-1',
+      payload: { state: { count: 3, items: { a: { done: false }, b: { done: true } } } },
+    })
     expect(live.state.count).toBe(3)
     expect(Object.keys(live.state.items)).toEqual(['a', 'b'])
 
-    t.current().serverSend({ type: 'STATE_DELTA', componentId: 'cmp-1', payload: { delta: { label: null, items: { a: { done: true }, b: null } } } })
+    t.current().serverSend({
+      type: 'STATE_DELTA',
+      componentId: 'cmp-1',
+      payload: { delta: { label: null, items: { a: { done: true }, b: null } } },
+    })
     expect(live.state.label).toBeNull()
     expect('label' in live.state).toBe(true)
     expect(live.state.items).toEqual({ a: { done: true } })
@@ -87,7 +94,12 @@ describe('useLive', () => {
     const req = t.current().lastSent('COMPONENT_MOUNT')!
     // servidor dá flush no delta do onMount ANTES da resposta
     t.current().serverSend({ type: 'STATE_DELTA', componentId: 'cmp-1', payload: { delta: { count: 42 } } })
-    t.current().serverSend({ type: 'MESSAGE_RESPONSE', requestId: req.requestId, success: true, result: { componentId: 'cmp-1', initialState: initial } })
+    t.current().serverSend({
+      type: 'MESSAGE_RESPONSE',
+      requestId: req.requestId,
+      success: true,
+      result: { componentId: 'cmp-1', initialState: initial },
+    })
     await flush()
     expect(live.state.count).toBe(42)
   })
@@ -108,7 +120,13 @@ describe('useLive', () => {
     const p = live.call<number>('increment', { by: 2 })
     const msg = t.current().lastSent('CALL_ACTION')!
     expect(msg).toMatchObject({ componentId: 'cmp-1', action: 'increment', payload: { by: 2 }, expectResponse: true })
-    t.current().serverSend({ type: 'ACTION_RESPONSE', requestId: msg.requestId, componentId: 'cmp-1', success: true, result: 2 })
+    t.current().serverSend({
+      type: 'ACTION_RESPONSE',
+      requestId: msg.requestId,
+      componentId: 'cmp-1',
+      success: true,
+      result: 2,
+    })
     await expect(p).resolves.toBe(2)
   })
 
@@ -119,7 +137,12 @@ describe('useLive', () => {
 
     const p = live.call('explode')
     const msg = t.current().lastSent('CALL_ACTION')!
-    t.current().serverSend({ type: 'ACTION_RESPONSE', requestId: msg.requestId, success: false, error: 'Action explode failed' })
+    t.current().serverSend({
+      type: 'ACTION_RESPONSE',
+      requestId: msg.requestId,
+      success: false,
+      error: 'Action explode failed',
+    })
     await expect(p).rejects.toThrow('Action explode failed')
     expect(live.error.value).toBe('Action explode failed')
   })
@@ -132,18 +155,31 @@ describe('useLive', () => {
 
     const p = live.call('buy')
     const msg = t.current().lastSent('CALL_ACTION')!
-    t.current().serverSend({ type: 'ACTION_RESPONSE', requestId: msg.requestId, success: false, error: 'Acabou', code: 'OUT_OF_STOCK' })
+    t.current().serverSend({
+      type: 'ACTION_RESPONSE',
+      requestId: msg.requestId,
+      success: false,
+      error: 'Acabou',
+      code: 'OUT_OF_STOCK',
+    })
     await expect(p).rejects.toMatchObject({ name: 'LiveError', code: 'OUT_OF_STOCK' })
     expect(live.errorCode.value).toBe('OUT_OF_STOCK')
 
-    t.current().serverSend({ type: 'ERROR', componentId: 'cmp-1', payload: { action: 'x', error: 'calma', code: 'RATE_LIMITED' } })
+    t.current().serverSend({
+      type: 'ERROR',
+      componentId: 'cmp-1',
+      payload: { action: 'x', error: 'calma', code: 'RATE_LIMITED' },
+    })
     expect(live.error.value).toBe('calma')
     expect(live.errorCode.value).toBe('RATE_LIMITED')
   })
 
   it('call() antes de montar lança', async () => {
     const { live } = setup()
-    await expect(live.call('increment')).rejects.toMatchObject({ code: 'NOT_MOUNTED', message: expect.stringMatching(/not mounted/) })
+    await expect(live.call('increment')).rejects.toMatchObject({
+      code: 'NOT_MOUNTED',
+      message: expect.stringMatching(/not mounted/),
+    })
   })
 
   it('ERROR direcionado ao componente vai para error', async () => {
@@ -159,7 +195,12 @@ describe('useLive', () => {
     t.current().accept()
     await vi.waitFor(() => expect(t.current().lastSent('COMPONENT_MOUNT')).toBeDefined())
     const req = t.current().lastSent('COMPONENT_MOUNT')!
-    t.current().serverSend({ type: 'MESSAGE_RESPONSE', requestId: req.requestId, success: false, error: 'Component not found: Todo' })
+    t.current().serverSend({
+      type: 'MESSAGE_RESPONSE',
+      requestId: req.requestId,
+      success: false,
+      error: 'Component not found: Todo',
+    })
     await vi.waitFor(() => expect(live.error.value).toBe('Component not found: Todo'))
     expect(live.mounted.value).toBe(false)
     expect(live.mounting.value).toBe(false)
@@ -235,7 +276,12 @@ describe('useLive', () => {
     const req = t.current().lastSent('COMPONENT_MOUNT')!
 
     await m.hideChild() // sai de cena antes da resposta
-    t.current().serverSend({ type: 'MESSAGE_RESPONSE', requestId: req.requestId, success: true, result: { componentId: 'cmp-late', initialState: initial } })
+    t.current().serverSend({
+      type: 'MESSAGE_RESPONSE',
+      requestId: req.requestId,
+      success: true,
+      result: { componentId: 'cmp-late', initialState: initial },
+    })
     await flush()
 
     // o composable deve desfazer o mount tardio no servidor
@@ -263,7 +309,9 @@ async function answerSignedMount(t: FakeTransport, componentId: string, version 
   await vi.waitFor(() => expect(t.lastSent('COMPONENT_MOUNT')).toBeDefined())
   const req = t.lastSent('COMPONENT_MOUNT')!
   t.serverSend({
-    type: 'MESSAGE_RESPONSE', requestId: req.requestId, success: true,
+    type: 'MESSAGE_RESPONSE',
+    requestId: req.requestId,
+    success: true,
     result: { componentId, initialState: initial, signedState: signed(version, 0) },
   })
   await flush()
@@ -293,15 +341,30 @@ describe('useLive — re-hidratação', () => {
     await vi.waitFor(() => expect(t.current().lastSent('COMPONENT_REHYDRATE')).toBeDefined())
     const req = t.current().lastSent('COMPONENT_REHYDRATE')!
     expect(live.rehydrating.value).toBe(true)
-    expect(req).toMatchObject({ componentId: 'cmp-1', payload: { component: 'Todo', signedState: { version: 2, signature: 'sig-2' } } })
+    expect(req).toMatchObject({
+      componentId: 'cmp-1',
+      payload: { component: 'Todo', signedState: { version: 2, signature: 'sig-2' } },
+    })
     expect(t.current().lastSent('COMPONENT_MOUNT')).toBeUndefined()
 
     // Servidor: STATE_REHYDRATED sai antes da resposta (fica no buffer até o registro).
     t.current().serverSend({
-      type: 'STATE_REHYDRATED', componentId: 'cmp-2',
-      payload: { state: { ...initial, count: 5 }, newComponentId: 'cmp-2', oldComponentId: 'cmp-1', signedState: signed(3, 5) },
+      type: 'STATE_REHYDRATED',
+      componentId: 'cmp-2',
+      payload: {
+        state: { ...initial, count: 5 },
+        newComponentId: 'cmp-2',
+        oldComponentId: 'cmp-1',
+        signedState: signed(3, 5),
+      },
     })
-    t.current().serverSend({ type: 'COMPONENT_REHYDRATED', componentId: 'cmp-1', requestId: req.requestId, success: true, result: { newComponentId: 'cmp-2' } })
+    t.current().serverSend({
+      type: 'COMPONENT_REHYDRATED',
+      componentId: 'cmp-1',
+      requestId: req.requestId,
+      success: true,
+      result: { newComponentId: 'cmp-2' },
+    })
     await flush()
 
     expect(live.mounted.value).toBe(true)
@@ -320,7 +383,13 @@ describe('useLive — re-hidratação', () => {
     await dropAndReconnect(t)
     await vi.waitFor(() => expect(t.current().lastSent('COMPONENT_REHYDRATE')).toBeDefined())
     const req = t.current().lastSent('COMPONENT_REHYDRATE')!
-    t.current().serverSend({ type: 'COMPONENT_REHYDRATED', componentId: 'cmp-1', requestId: req.requestId, success: false, error: 'Invalid signature' })
+    t.current().serverSend({
+      type: 'COMPONENT_REHYDRATED',
+      componentId: 'cmp-1',
+      requestId: req.requestId,
+      success: false,
+      error: 'Invalid signature',
+    })
 
     await answerMount(t.current(), 'cmp-2', { count: 0 })
     expect(live.mounted.value).toBe(true)
@@ -383,9 +452,15 @@ describe('useLive — re-hidratação', () => {
 
 class MemoryStorage {
   store = new Map<string, string>()
-  getItem(k: string) { return this.store.get(k) ?? null }
-  setItem(k: string, v: string) { this.store.set(k, v) }
-  removeItem(k: string) { this.store.delete(k) }
+  getItem(k: string) {
+    return this.store.get(k) ?? null
+  }
+  setItem(k: string, v: string) {
+    this.store.set(k, v)
+  }
+  removeItem(k: string) {
+    this.store.delete(k)
+  }
 }
 
 describe('useLive — persistência em localStorage', () => {
@@ -400,7 +475,8 @@ describe('useLive — persistência em localStorage', () => {
 
   const keyFor = (room?: string) => `fluxstack_component_${persistenceKey({ component: 'Todo', room, props: initial })}`
   const KEY = keyFor()
-  const stored = (key = KEY) => JSON.parse(storage.getItem(key) ?? 'null') as { signedState: { version: number } } | null
+  const stored = (key = KEY) =>
+    JSON.parse(storage.getItem(key) ?? 'null') as { signedState: { version: number } } | null
 
   it('persiste o signedState do mount e cada renovação (mesma chave do React)', async () => {
     const { t } = setup({ room: 'sala-1' })
@@ -413,38 +489,67 @@ describe('useLive — persistência em localStorage', () => {
   })
 
   it('após um "reload" re-hidrata a partir do localStorage na primeira conexão', async () => {
-    storage.setItem(KEY, JSON.stringify({
-      componentName: 'Todo', signedState: signed(7, 9), lastUpdate: Date.now(),
-    }))
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        componentName: 'Todo',
+        signedState: signed(7, 9),
+        lastUpdate: Date.now(),
+      }),
+    )
     const { t, live } = setup()
     t.current().accept()
     await vi.waitFor(() => expect(t.current().lastSent('COMPONENT_REHYDRATE')).toBeDefined())
     const req = t.current().lastSent('COMPONENT_REHYDRATE')!
     expect(req.payload).toMatchObject({ component: 'Todo', signedState: { version: 7 } })
-    t.current().serverSend({ type: 'STATE_REHYDRATED', componentId: 'cmp-9', payload: { state: { ...initial, count: 9 }, newComponentId: 'cmp-9', signedState: signed(8, 9) } })
-    t.current().serverSend({ type: 'COMPONENT_REHYDRATED', requestId: req.requestId, success: true, result: { newComponentId: 'cmp-9' } })
+    t.current().serverSend({
+      type: 'STATE_REHYDRATED',
+      componentId: 'cmp-9',
+      payload: { state: { ...initial, count: 9 }, newComponentId: 'cmp-9', signedState: signed(8, 9) },
+    })
+    t.current().serverSend({
+      type: 'COMPONENT_REHYDRATED',
+      requestId: req.requestId,
+      success: true,
+      result: { newComponentId: 'cmp-9' },
+    })
     await vi.waitFor(() => expect(live.state.count).toBe(9))
     expect(stored()?.signedState.version).toBe(8)
   })
 
   it('token persistido recusado é apagado e o componente monta', async () => {
-    storage.setItem(KEY, JSON.stringify({
-      componentName: 'Todo', signedState: signed(7, 9), lastUpdate: Date.now(),
-    }))
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        componentName: 'Todo',
+        signedState: signed(7, 9),
+        lastUpdate: Date.now(),
+      }),
+    )
     const { t, live } = setup()
     t.current().accept()
     await vi.waitFor(() => expect(t.current().lastSent('COMPONENT_REHYDRATE')).toBeDefined())
     const req = t.current().lastSent('COMPONENT_REHYDRATE')!
-    t.current().serverSend({ type: 'COMPONENT_REHYDRATED', requestId: req.requestId, success: false, error: 'State expired' })
+    t.current().serverSend({
+      type: 'COMPONENT_REHYDRATED',
+      requestId: req.requestId,
+      success: false,
+      error: 'State expired',
+    })
     await answerMount(t.current(), 'cmp-1')
     expect(live.mounted.value).toBe(true)
     expect(storage.getItem(KEY)).toBeNull()
   })
 
   it('token persistido com mais de 1 h é ignorado (monta direto)', async () => {
-    storage.setItem(KEY, JSON.stringify({
-      componentName: 'Todo', signedState: signed(7, 9), lastUpdate: Date.now() - 2 * 60 * 60 * 1000,
-    }))
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        componentName: 'Todo',
+        signedState: signed(7, 9),
+        lastUpdate: Date.now() - 2 * 60 * 60 * 1000,
+      }),
+    )
     const { t } = setup()
     t.current().accept()
     await answerMount(t.current(), 'cmp-1')
@@ -452,9 +557,14 @@ describe('useLive — persistência em localStorage', () => {
   })
 
   it('persistState: false não grava nem lê localStorage', async () => {
-    storage.setItem(KEY, JSON.stringify({
-      componentName: 'Todo', signedState: signed(7, 9), lastUpdate: Date.now(),
-    }))
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        componentName: 'Todo',
+        signedState: signed(7, 9),
+        lastUpdate: Date.now(),
+      }),
+    )
     const { t } = setup({ persistState: false })
     t.current().accept()
     await answerSignedMount(t.current(), 'cmp-1')

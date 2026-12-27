@@ -18,7 +18,9 @@ describe('#33 stub generator: strings with . and !', () => {
     try {
       const file = join(dir, 'LiveTrophyHunt.ts')
       // EXACT class body from issue #33:
-      writeFileSync(file, `
+      writeFileSync(
+        file,
+        `
         import { LiveComponent } from '@fluxstack/live'
         export class LiveTrophyHunt extends LiveComponent<typeof LiveTrophyHunt.defaultState> {
           static componentName = 'LiveTrophyHunt'
@@ -27,7 +29,9 @@ describe('#33 stub generator: strings with . and !', () => {
           }
           static publicActions = ['move'] as const
         }
-      `, 'utf-8')
+      `,
+        'utf-8',
+      )
 
       const metas = _internals.extractMeta(file)
       expect(metas).toHaveLength(1)
@@ -41,10 +45,7 @@ describe('#33 stub generator: strings with . and !', () => {
 
       // The stub must be valid JavaScript that Vite can parse — `new Function`
       // is the same parser path.
-      const exec = new Function(
-        stub.replace(/^export /gm, '') +
-        '; return LiveTrophyHunt.defaultState',
-      )
+      const exec = new Function(stub.replace(/^export /gm, '') + '; return LiveTrophyHunt.defaultState')
       expect(exec()).toEqual({
         status: 'Procure o trofeu pelo mundo. Use as dicas!',
       })
@@ -65,14 +66,16 @@ describe('#34 StrictMode double-mount does not open a second socket', () => {
 
     let openCount = 0
     class FakeConn {
-      constructor() { openCount++ /* this is the "WS handshake" */ }
+      constructor() {
+        openCount++ /* this is the "WS handshake" */
+      }
       disconnect() {}
     }
 
     // Exact StrictMode sequence: effect runs, cleanup runs, effect runs.
     const key = poolKey({ url: 'ws://localhost:3000/api/live/ws' })
     const c1 = acquire(key, () => new FakeConn() as any)
-    release(key)                                        // cleanup
+    release(key) // cleanup
     const c2 = acquire(key, () => new FakeConn() as any) // remount
 
     // The issue says: "Server log: GET /api/live/ws -> 200 (twice)".
@@ -122,7 +125,9 @@ describe('#35 the "$connected=true but mounting" window now has a proper signal'
 // #36 — RoomLeaveContext lacks identity to clean up players keyed by app id
 // ─────────────────────────────────────────────────────────────────────────
 describe('#36 onLeave can clean state keyed by an app-specific player id', () => {
-  beforeEach(() => { vi.resetModules() })
+  beforeEach(() => {
+    vi.resetModules()
+  })
 
   it('reproduces TrophyRoom scenario and removes the player entry on abrupt disconnect', async () => {
     // Mock the batcher + logger BEFORE importing the manager (mirrors the

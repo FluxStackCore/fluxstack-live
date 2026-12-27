@@ -43,7 +43,7 @@ interface GameState {
 
 interface GameEvents {
   moved: { id: string; x: number; y: number }
-  shot:  { from: string; angle: number }
+  shot: { from: string; angle: number }
 }
 
 class GameRoom extends SpatialLiveRoom<GameState, Record<string, unknown>, GameEvents> {
@@ -51,8 +51,8 @@ class GameRoom extends SpatialLiveRoom<GameState, Record<string, unknown>, GameE
   static defaultState: GameState = { players: {} }
   static spatial = {
     dimensions: 2 as const,
-    cellSize: 100,      // world units per cell
-    defaultRange: 1,    // 3×3 visible neighbourhood
+    cellSize: 100, // world units per cell
+    defaultRange: 1, // 3×3 visible neighbourhood
   }
 
   movePlayer(componentId: string, x: number, y: number) {
@@ -69,9 +69,13 @@ class GameRoom extends SpatialLiveRoom<GameState, Record<string, unknown>, GameE
 ```ts
 import { ChunkRoom } from '@fluxstack/spatial-room'
 
-class WorldRoom extends ChunkRoom<{}, Record<string, unknown>, {
-  blockPlaced: { x: number; y: number; z: number; type: number }
-}> {
+class WorldRoom extends ChunkRoom<
+  {},
+  Record<string, unknown>,
+  {
+    blockPlaced: { x: number; y: number; z: number; type: number }
+  }
+> {
   static roomName = 'world'
   static defaultState = {}
   // Defaults: 3D, cellSize=16, range=1 → 27 chunks visible. Override
@@ -89,14 +93,14 @@ class WorldRoom extends ChunkRoom<{}, Record<string, unknown>, {
 
 ### `SpatialLiveRoom` (extends `LiveRoom`)
 
-| method | description |
-|---|---|
-| `setMemberPosition(id, [x, y]` or `[x, y, z])` | place / move a member in the grid. Idempotent; returns `true` if the member crossed a cell boundary. |
-| `getMemberCell(id)` | current cell key (string), or `undefined` |
-| `emitNearby(senderId, event, data, opts?)` | broadcast only to members within `opts.range` cells of the sender (default `defaultRange`). Sender excluded unless `includeSelf`. Falls back to global `emit()` if sender has no recorded position. |
-| `emitAtPosition([x, y], event, data, opts?)` | broadcast to members near an arbitrary world point (no sender — useful for "explosion at X") |
-| `getVisibleMembers(id, range?)` | diagnostic: who can see this member |
-| `getOccupiedCellCount()` | diagnostic: populated cells — useful to tune `cellSize` |
+| method                                         | description                                                                                                                                                                                         |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `setMemberPosition(id, [x, y]` or `[x, y, z])` | place / move a member in the grid. Idempotent; returns `true` if the member crossed a cell boundary.                                                                                                |
+| `getMemberCell(id)`                            | current cell key (string), or `undefined`                                                                                                                                                           |
+| `emitNearby(senderId, event, data, opts?)`     | broadcast only to members within `opts.range` cells of the sender (default `defaultRange`). Sender excluded unless `includeSelf`. Falls back to global `emit()` if sender has no recorded position. |
+| `emitAtPosition([x, y], event, data, opts?)`   | broadcast to members near an arbitrary world point (no sender — useful for "explosion at X")                                                                                                        |
+| `getVisibleMembers(id, range?)`                | diagnostic: who can see this member                                                                                                                                                                 |
+| `getOccupiedCellCount()`                       | diagnostic: populated cells — useful to tune `cellSize`                                                                                                                                             |
 
 The `grid` property exposes the underlying `SpatialGrid` for advanced
 use (custom queries, manual indexing).
@@ -105,13 +109,13 @@ use (custom queries, manual indexing).
 
 Adds:
 
-| method | description |
-|---|---|
-| `setMemberWorldPosition(id, x, y, z)` | same as `setMemberPosition` but with explicit args |
-| `setMemberChunk(id, [cx, cy, cz])` | place a member by chunk coord (places at chunk origin) |
-| `getMemberChunk(id)` | current chunk coord `[cx, cy, cz]` or `undefined` |
-| `emitInChunkRange(senderId, event, data, opts?)` | alias of `emitNearby` with game-y naming |
-| `emitAtChunk([cx, cy, cz], event, data, opts?)` | broadcast to members near a chunk (server-originated events) |
+| method                                           | description                                                  |
+| ------------------------------------------------ | ------------------------------------------------------------ |
+| `setMemberWorldPosition(id, x, y, z)`            | same as `setMemberPosition` but with explicit args           |
+| `setMemberChunk(id, [cx, cy, cz])`               | place a member by chunk coord (places at chunk origin)       |
+| `getMemberChunk(id)`                             | current chunk coord `[cx, cy, cz]` or `undefined`            |
+| `emitInChunkRange(senderId, event, data, opts?)` | alias of `emitNearby` with game-y naming                     |
+| `emitAtChunk([cx, cy, cz], event, data, opts?)`  | broadcast to members near a chunk (server-originated events) |
 
 Plus the helper functions:
 
@@ -129,8 +133,8 @@ import { SpatialGrid } from '@fluxstack/spatial-room'
 const grid = new SpatialGrid<string>({ dimensions: 2, cellSize: 50 })
 grid.setPosition('npc-1', [120, 80])
 grid.setPosition('npc-2', [125, 85])
-grid.queryNear([100, 100], 1)  // → Set { 'npc-1', 'npc-2' }
-grid.queryNearMember('npc-1')  // → Set { 'npc-2' } (excludes self)
+grid.queryNear([100, 100], 1) // → Set { 'npc-1', 'npc-2' }
+grid.queryNearMember('npc-1') // → Set { 'npc-2' } (excludes self)
 ```
 
 ## Tuning `cellSize`

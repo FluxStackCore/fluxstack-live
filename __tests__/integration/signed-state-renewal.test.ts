@@ -74,10 +74,10 @@ const until = async (cond: () => boolean, ms = 3000) => {
   const start = Date.now()
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout esperando condição')
-    await new Promise(r => setTimeout(r, 5))
+    await new Promise((r) => setTimeout(r, 5))
   }
 }
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const SECRET = 'segredo-de-teste-renovacao-signed-state'
 const servers: LiveServer[] = []
@@ -141,10 +141,11 @@ describe('signedState renovado após deltas (STATE_SIGNATURE)', () => {
     const conn = await connect(transport)
     const { mounted, signatures } = await mountTally(conn)
 
-    for (let i = 0; i < 5; i++) await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
+    for (let i = 0; i < 5; i++)
+      await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
 
     // A renovação (trailing) chega com o estado final da rajada.
-    await until(() => signatures().some(s => stateOf(s).count === 5))
+    await until(() => signatures().some((s) => stateOf(s).count === 5))
     const latest = signatures()[signatures().length - 1]
     expect(stateOf(latest).count).toBe(5)
     expect(stateOf(latest).__componentName).toBe('Tally')
@@ -165,8 +166,9 @@ describe('signedState renovado após deltas (STATE_SIGNATURE)', () => {
     const first = await startServer(100)
     const conn = await connect(first.transport)
     const { mounted, signatures } = await mountTally(conn)
-    for (let i = 0; i < 5; i++) await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
-    await until(() => signatures().some(s => stateOf(s).count === 5))
+    for (let i = 0; i < 5; i++)
+      await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
+    await until(() => signatures().some((s) => stateOf(s).count === 5))
     const latest = signatures()[signatures().length - 1]
 
     conn.destroy()
@@ -191,11 +193,13 @@ describe('signedState renovado após deltas (STATE_SIGNATURE)', () => {
     for (let i = 0; i < 30; i++) {
       void conn.sendMessage(clientMessages.callAction(mounted.componentId, 'increment', {}, false))
     }
-    await until(() => received.some(m => m.type === 'STATE_DELTA' && (m.payload as { delta: { count?: number } }).delta.count === 30))
-    await until(() => signatures().some(s => stateOf(s).count === 30), 2000)
+    await until(() =>
+      received.some((m) => m.type === 'STATE_DELTA' && (m.payload as { delta: { count?: number } }).delta.count === 30),
+    )
+    await until(() => signatures().some((s) => stateOf(s).count === 30), 2000)
     await sleep(350) // janela seguinte: nada de novo a assinar
 
-    const deltas = received.filter(m => m.type === 'STATE_DELTA').length
+    const deltas = received.filter((m) => m.type === 'STATE_DELTA').length
     expect(deltas).toBe(30)
     expect(signSpy.mock.calls.length).toBeGreaterThanOrEqual(1)
     expect(signSpy.mock.calls.length).toBeLessThanOrEqual(3)
@@ -215,7 +219,8 @@ describe('signedState renovado após deltas (STATE_SIGNATURE)', () => {
     const { transport } = await startServer(0)
     const conn = await connect(transport)
     const { mounted, signatures } = await mountTally(conn)
-    for (let i = 0; i < 3; i++) await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
+    for (let i = 0; i < 3; i++)
+      await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
     await sleep(150)
     expect(signatures()).toHaveLength(0)
   })
@@ -224,22 +229,35 @@ describe('signedState renovado após deltas (STATE_SIGNATURE)', () => {
     const { transport } = await startServer(50)
     const conn = await connect(transport)
     const { mounted, signatures } = await mountTally(conn)
-    for (let i = 0; i < 5; i++) await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
-    await until(() => signatures().some(s => stateOf(s).count === 5))
+    for (let i = 0; i < 5; i++)
+      await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
+    await until(() => signatures().some((s) => stateOf(s).count === 5))
     const latest = signatures()[signatures().length - 1]
 
     // Troca count 5 → 500 mantendo a assinatura.
     const forgedData = JSON.stringify({ ...stateOf(latest), count: 500 })
     await expect(
-      conn.sendMessageAndWait(clientMessages.rehydrate(mounted.componentId, { component: 'Tally', signedState: { ...latest, data: forgedData } })),
+      conn.sendMessageAndWait(
+        clientMessages.rehydrate(mounted.componentId, {
+          component: 'Tally',
+          signedState: { ...latest, data: forgedData },
+        }),
+      ),
     ).rejects.toThrow(/Invalid signature/)
     // Versão/timestamp alterados também quebram o HMAC.
     await expect(
-      conn.sendMessageAndWait(clientMessages.rehydrate(mounted.componentId, { component: 'Tally', signedState: { ...latest, version: latest.version + 10 } })),
+      conn.sendMessageAndWait(
+        clientMessages.rehydrate(mounted.componentId, {
+          component: 'Tally',
+          signedState: { ...latest, version: latest.version + 10 },
+        }),
+      ),
     ).rejects.toThrow(/Invalid signature/)
     // Assinatura válida de Tally apresentada como outra classe → __componentName barra.
     await expect(
-      conn.sendMessageAndWait(clientMessages.rehydrate(mounted.componentId, { component: 'Other', signedState: latest })),
+      conn.sendMessageAndWait(
+        clientMessages.rehydrate(mounted.componentId, { component: 'Other', signedState: latest }),
+      ),
     ).rejects.toThrow(/mismatch/)
   })
 
@@ -252,8 +270,11 @@ describe('signedState renovado após deltas (STATE_SIGNATURE)', () => {
     expect(mb.mounted.componentId).toBe(ma.mounted.componentId)
     const signSpy = vi.spyOn(server.stateSignature, 'signState')
 
-    for (let i = 0; i < 4; i++) await a.sendMessageAndWait(clientMessages.callAction(ma.mounted.componentId, 'increment'))
-    await until(() => ma.signatures().some(s => stateOf(s).count === 4) && mb.signatures().some(s => stateOf(s).count === 4))
+    for (let i = 0; i < 4; i++)
+      await a.sendMessageAndWait(clientMessages.callAction(ma.mounted.componentId, 'increment'))
+    await until(
+      () => ma.signatures().some((s) => stateOf(s).count === 4) && mb.signatures().some((s) => stateOf(s).count === 4),
+    )
     await sleep(150)
     // Assinado uma vez por janela, não uma vez por conexão.
     expect(signSpy.mock.calls.length).toBe(ma.signatures().length)
@@ -265,7 +286,10 @@ describe('signedState renovado após deltas (STATE_SIGNATURE)', () => {
       static componentName = 'Big'
       static defaultState = { count: 0, blob: 'x'.repeat(4000) } // > 1KB → gzip
       static publicActions = ['increment'] as const
-      increment() { this.state.count += 1; return this.state.count }
+      increment() {
+        this.state.count += 1
+        return this.state.count
+      }
     }
     const transport = new MemoryTransport()
     const server = new LiveServer({
@@ -273,14 +297,24 @@ describe('signedState renovado após deltas (STATE_SIGNATURE)', () => {
       components: [Big as never],
       httpPrefix: false,
       sse: { heartbeatMs: 0 },
-      stateSignature: { secret: SECRET, renewInterval: 50, nonceEnabled: true, encryptionEnabled: true, compressionEnabled: true },
+      stateSignature: {
+        secret: SECRET,
+        renewInterval: 50,
+        nonceEnabled: true,
+        encryptionEnabled: true,
+        compressionEnabled: true,
+      },
     })
     servers.push(server)
     await server.start()
     const conn = await connect(transport)
     const { mounted, signatures } = await mountTally(conn, 'Big')
-    for (let i = 0; i < 5; i++) await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
-    await until(() => signatures().length > 0 && server.stateSignature.extractData(signatures()[signatures().length - 1]).count === 5)
+    for (let i = 0; i < 5; i++)
+      await conn.sendMessageAndWait(clientMessages.callAction(mounted.componentId, 'increment'))
+    await until(
+      () =>
+        signatures().length > 0 && server.stateSignature.extractData(signatures()[signatures().length - 1]).count === 5,
+    )
     const latest = signatures()[signatures().length - 1]
     expect(latest.encrypted).toBe(true)
     expect(latest.compressed).toBe(true)
@@ -297,7 +331,9 @@ describe('signedState renovado após deltas (STATE_SIGNATURE)', () => {
     const flipped = latest.data.slice(0, i) + (latest.data[i] === 'A' ? 'B' : 'A') + latest.data.slice(i + 1)
     expect(flipped).not.toBe(latest.data)
     await expect(
-      conn.sendMessageAndWait(clientMessages.rehydrate(mounted.componentId, { component: 'Big', signedState: { ...latest, data: flipped } })),
+      conn.sendMessageAndWait(
+        clientMessages.rehydrate(mounted.componentId, { component: 'Big', signedState: { ...latest, data: flipped } }),
+      ),
     ).rejects.toThrow(/Invalid signature/)
   })
 

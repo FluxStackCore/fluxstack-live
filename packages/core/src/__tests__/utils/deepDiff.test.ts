@@ -161,8 +161,8 @@ describe('deepAssign', () => {
         players: { A: { score: 1 }, B: { score: 2 } },
       }
       deepAssign(target, {
-        selected: null,            // top-level → set to null
-        players: { B: null },      // nested → delete B
+        selected: null, // top-level → set to null
+        players: { B: null }, // nested → delete B
       } as any)
       expect(target).toEqual({
         selected: null,

@@ -60,9 +60,9 @@ await server.start()
 
 This package is framework-agnostic. Use it with any transport adapter:
 
-| Adapter | Package |
-|---------|---------|
-| Elysia | `@fluxstack/live-elysia` |
+| Adapter | Package                   |
+| ------- | ------------------------- |
+| Elysia  | `@fluxstack/live-elysia`  |
 | Express | `@fluxstack/live-express` |
 | Fastify | `@fluxstack/live-fastify` |
 
@@ -76,19 +76,17 @@ export class TodoList extends LiveComponent<typeof TodoList.defaultState> {
   static singleton = true
   static publicActions = ['addTodo', 'toggleTodo'] as const
   static defaultState = {
-    todos: [] as { id: string; text: string; done: boolean }[]
+    todos: [] as { id: string; text: string; done: boolean }[],
   }
 
-  declare todos: typeof TodoList.defaultState['todos']
+  declare todos: (typeof TodoList.defaultState)['todos']
 
   addTodo(payload: { text: string }) {
     this.todos = [...this.todos, { id: crypto.randomUUID(), text: payload.text, done: false }]
   }
 
   toggleTodo(payload: { id: string }) {
-    this.todos = this.todos.map(t =>
-      t.id === payload.id ? { ...t, done: !t.done } : t
-    )
+    this.todos = this.todos.map((t) => (t.id === payload.id ? { ...t, done: !t.done } : t))
   }
 }
 ```
@@ -97,15 +95,15 @@ export class TodoList extends LiveComponent<typeof TodoList.defaultState> {
 
 ```typescript
 class MyComponent extends LiveComponent<State> {
-  protected onConnect() { }                                // WebSocket connected
-  protected async onMount() { }                            // Component fully mounted (async)
-  protected onRehydrate(prev: State) { }                   // State restored from client
-  protected onStateChange(changes: Partial<State>) { }     // After state mutation
-  protected onRoomJoin(roomId: string) { }                 // Joined a room
-  protected onRoomLeave(roomId: string) { }                // Left a room
-  protected onAction(action: string, payload: unknown) { } // Before action (return false to cancel)
-  protected onDisconnect() { }                             // Connection lost
-  protected onDestroy() { }                                // Before cleanup (sync)
+  protected onConnect() {} // WebSocket connected
+  protected async onMount() {} // Component fully mounted (async)
+  protected onRehydrate(prev: State) {} // State restored from client
+  protected onStateChange(changes: Partial<State>) {} // After state mutation
+  protected onRoomJoin(roomId: string) {} // Joined a room
+  protected onRoomLeave(roomId: string) {} // Left a room
+  protected onAction(action: string, payload: unknown) {} // Before action (return false to cancel)
+  protected onDisconnect() {} // Connection lost
+  protected onDestroy() {} // Before cleanup (sync)
 }
 ```
 
@@ -157,18 +155,18 @@ class Chat extends LiveComponent<{ count: number }, {}, ChatEvents> {
 
 ```typescript
 new LiveServer({
-  transport,                         // Required: transport adapter
-  componentsPath: './src/live',      // Auto-discover components from directory
-  components: liveComponentClasses,  // Static component classes (for production bundles)
-  wsPath: '/api/live/ws',            // WebSocket endpoint (default)
-  debug: false,                      // Debug mode
-  rooms: [ChatRoom, CounterRoom],    // LiveRoom classes to register
-  cluster: clusterAdapter,           // IClusterAdapter for horizontal scaling
-  roomPubSub: roomAdapter,           // IRoomPubSubAdapter for cross-instance rooms
-  allowedOrigins: ['https://...'],   // CSRF protection
-  rateLimitMaxTokens: 100,           // Rate limiter max tokens
-  rateLimitRefillRate: 10,           // Tokens refilled per second
-  httpPrefix: '/api/live',           // HTTP monitoring routes
+  transport, // Required: transport adapter
+  componentsPath: './src/live', // Auto-discover components from directory
+  components: liveComponentClasses, // Static component classes (for production bundles)
+  wsPath: '/api/live/ws', // WebSocket endpoint (default)
+  debug: false, // Debug mode
+  rooms: [ChatRoom, CounterRoom], // LiveRoom classes to register
+  cluster: clusterAdapter, // IClusterAdapter for horizontal scaling
+  roomPubSub: roomAdapter, // IRoomPubSubAdapter for cross-instance rooms
+  allowedOrigins: ['https://...'], // CSRF protection
+  rateLimitMaxTokens: 100, // Rate limiter max tokens
+  rateLimitRefillRate: 10, // Tokens refilled per second
+  httpPrefix: '/api/live', // HTTP monitoring routes
 })
 ```
 
@@ -179,6 +177,7 @@ There are two ways to register components, designed to work together:
 ### Auto-discovery (dev)
 
 Pass `componentsPath` and `LiveServer.start()` will:
+
 1. Scan the directory for `extends LiveComponent` classes
 2. Generate an `auto-generated-components.ts` file with all imports
 3. Register all components at runtime via dynamic imports
@@ -205,8 +204,8 @@ import { liveComponentClasses } from './live/auto-generated-components'
 
 const server = new LiveServer({
   transport,
-  componentsPath: join(import.meta.dir, 'live'),  // dev: runtime discovery
-  components: liveComponentClasses,                // prod: static in bundle
+  componentsPath: join(import.meta.dir, 'live'), // dev: runtime discovery
+  components: liveComponentClasses, // prod: static in bundle
 })
 ```
 

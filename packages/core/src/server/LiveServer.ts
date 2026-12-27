@@ -223,7 +223,11 @@ export class LiveServer {
       // Generate auto-generated-components.ts in the components dir (creates if missing)
       const count = generateLiveComponentsFile({ componentsDir: this.options.componentsPath })
       if (count >= 0) {
-        liveLog('lifecycle', null, `Generated auto-components file (${count} components) in ${this.options.componentsPath}`)
+        liveLog(
+          'lifecycle',
+          null,
+          `Generated auto-components file (${count} components) in ${this.options.componentsPath}`,
+        )
       }
 
       // Runtime discovery — dynamically import and register all components
@@ -236,10 +240,14 @@ export class LiveServer {
       onOpen: (ws) => this.handleOpen(ws),
       // Nunca rejeitam: os adapters não esperam a Promise, e no Node/Bun uma
       // rejeição sem tratamento encerra o processo.
-      onMessage: (ws, message, isBinary) => this.handleMessage(ws, message, isBinary).catch(
-        (error: unknown) => console.error('[LiveServer] message handler failed:', errorMessage(error))),
-      onClose: (ws, code, reason) => this.handleClose(ws, code, reason).catch(
-        (error: unknown) => console.error('[LiveServer] close handler failed:', errorMessage(error))),
+      onMessage: (ws, message, isBinary) =>
+        this.handleMessage(ws, message, isBinary).catch((error: unknown) =>
+          console.error('[LiveServer] message handler failed:', errorMessage(error)),
+        ),
+      onClose: (ws, code, reason) =>
+        this.handleClose(ws, code, reason).catch((error: unknown) =>
+          console.error('[LiveServer] close handler failed:', errorMessage(error)),
+        ),
       onError: (ws, error) => this.handleError(ws, error),
     }
     await this.transport.registerWebSocket(wsConfig)
@@ -249,7 +257,7 @@ export class LiveServer {
       if (!this.transport.registerRawRoutes) {
         throw new Error(
           `[LiveServer] sse habilitado, mas o transporte ${this.transport.constructor?.name ?? ''} ` +
-          `não implementa registerRawRoutes(). Atualize o adapter ou desligue { sse }.`
+            `não implementa registerRawRoutes(). Atualize o adapter ou desligue { sse }.`,
         )
       }
       const sseOptions = this.options.sse === true ? {} : this.options.sse
@@ -267,7 +275,7 @@ export class LiveServer {
       if (!this.transport.registerRawRoutes) {
         throw new Error(
           `[LiveServer] http habilitado, mas o transporte ${this.transport.constructor?.name ?? ''} ` +
-          `não implementa registerRawRoutes(). Atualize o adapter ou desligue { http }.`
+            `não implementa registerRawRoutes(). Atualize o adapter ou desligue { http }.`,
         )
       }
       const httpOptions = this.options.http === true ? {} : this.options.http
@@ -296,7 +304,11 @@ export class LiveServer {
       await this.transport.start()
     }
 
-    liveLog('lifecycle', null, `LiveServer started (ws: ${wsConfig.path}${this.options.cluster ? ', cluster: enabled' : ''})`)
+    liveLog(
+      'lifecycle',
+      null,
+      `LiveServer started (ws: ${wsConfig.path}${this.options.cluster ? ', cluster: enabled' : ''})`,
+    )
   }
 
   /**
@@ -330,9 +342,7 @@ export class LiveServer {
       }
     }
 
-    const connectionId = this.options.generateId
-      ? this.options.generateId()
-      : defaultGenerateId()
+    const connectionId = this.options.generateId ? this.options.generateId() : defaultGenerateId()
 
     ws.data = {
       connectionId,
@@ -351,10 +361,13 @@ export class LiveServer {
       return
     }
 
-    sendImmediate(ws, JSON.stringify({
-      type: 'CONNECTION_ESTABLISHED',
-      connectionId,
-    }))
+    sendImmediate(
+      ws,
+      JSON.stringify({
+        type: 'CONNECTION_ESTABLISHED',
+        connectionId,
+      }),
+    )
 
     liveLog('websocket', null, `Connection opened: ${connectionId}`)
   }
@@ -374,9 +387,13 @@ export class LiveServer {
 
     // Binary protocol (file upload chunks)
     if (isBinary && (rawMessage instanceof ArrayBuffer || rawMessage instanceof Uint8Array)) {
-      const buf = rawMessage instanceof Uint8Array
-        ? rawMessage.buffer.slice(rawMessage.byteOffset, rawMessage.byteOffset + rawMessage.byteLength) as ArrayBuffer
-        : rawMessage
+      const buf =
+        rawMessage instanceof Uint8Array
+          ? (rawMessage.buffer.slice(
+              rawMessage.byteOffset,
+              rawMessage.byteOffset + rawMessage.byteLength,
+            ) as ArrayBuffer)
+          : rawMessage
       if (buf.byteLength > maxSize) {
         sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Message too large', code: 'INVALID_MESSAGE' }))
         return
@@ -391,8 +408,15 @@ export class LiveServer {
         }
       } catch (error) {
         let requestId: string | undefined
-        try { requestId = decodeBinaryChunk(buf).header.requestId } catch { /* header ilegível */ }
-        sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: errorMessage(error), code: errorCode(error, 'INTERNAL'), requestId }))
+        try {
+          requestId = decodeBinaryChunk(buf).header.requestId
+        } catch {
+          /* header ilegível */
+        }
+        sendImmediate(
+          ws,
+          JSON.stringify({ type: 'ERROR', error: errorMessage(error), code: errorCode(error, 'INTERNAL'), requestId }),
+        )
       }
       return
     }
@@ -400,7 +424,14 @@ export class LiveServer {
     // JSON protocol — check size before parsing
     // Alguns adapters entregam frames já convertidos (`1`, `null`): só texto e bytes seguem.
     if (typeof rawMessage !== 'string' && !(rawMessage instanceof ArrayBuffer) && !ArrayBuffer.isView(rawMessage)) {
-      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Invalid message: expected text or binary frame', code: 'INVALID_MESSAGE' }))
+      sendImmediate(
+        ws,
+        JSON.stringify({
+          type: 'ERROR',
+          error: 'Invalid message: expected text or binary frame',
+          code: 'INVALID_MESSAGE',
+        }),
+      )
       return
     }
     const str = typeof rawMessage === 'string' ? rawMessage : new TextDecoder().decode(rawMessage as ArrayBuffer)
@@ -421,22 +452,32 @@ export class LiveServer {
       let escaped = false
       for (let i = 0; i < str.length; i++) {
         const ch = str.charCodeAt(i)
-        if (escaped) { escaped = false; continue }
+        if (escaped) {
+          escaped = false
+          continue
+        }
         if (inString) {
           if (ch === 0x5c /* \\ */) escaped = true
           else if (ch === 0x22 /* " */) inString = false
           continue
         }
-        if (ch === 0x22 /* " */) { inString = true }
-        else if (ch === 0x7b /* { */ || ch === 0x5b /* [ */) {
+        if (ch === 0x22 /* " */) {
+          inString = true
+        } else if (ch === 0x7b /* { */ || ch === 0x5b /* [ */) {
           depth++
           if (depth > max) max = depth
           if (max > depthLimit) {
-            sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: `JSON nesting too deep (max ${depthLimit})`, code: 'INVALID_MESSAGE' }))
+            sendImmediate(
+              ws,
+              JSON.stringify({
+                type: 'ERROR',
+                error: `JSON nesting too deep (max ${depthLimit})`,
+                code: 'INVALID_MESSAGE',
+              }),
+            )
             return
           }
-        }
-        else if (ch === 0x7d /* } */ || ch === 0x5d /* ] */) {
+        } else if (ch === 0x7d /* } */ || ch === 0x5d /* ] */) {
           depth--
         }
       }
@@ -454,7 +495,10 @@ export class LiveServer {
     // Valid LiveMessages are always objects — a bare value cannot be dispatched
     // and reading `.payload` on it would throw.
     if (!isRecord(parsed)) {
-      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Invalid message: expected object', code: 'INVALID_MESSAGE' }))
+      sendImmediate(
+        ws,
+        JSON.stringify({ type: 'ERROR', error: 'Invalid message: expected object', code: 'INVALID_MESSAGE' }),
+      )
       return
     }
 
@@ -484,14 +528,17 @@ export class LiveServer {
         sendImmediate(ws, JSON.stringify(response))
         return
       }
-      sendImmediate(ws, JSON.stringify({
-        type: 'ERROR',
-        componentId: validation.envelope.componentId,
-        success: false,
-        error: `Invalid message: ${validation.error}`,
-        code: 'INVALID_MESSAGE',
-        requestId: validation.envelope.requestId,
-      }))
+      sendImmediate(
+        ws,
+        JSON.stringify({
+          type: 'ERROR',
+          componentId: validation.envelope.componentId,
+          success: false,
+          error: `Invalid message: ${validation.error}`,
+          code: 'INVALID_MESSAGE',
+          requestId: validation.envelope.requestId,
+        }),
+      )
       return
     }
     const message = validation.message
@@ -506,14 +553,17 @@ export class LiveServer {
             // userId da conexão vem EXCLUSIVAMENTE da autenticação (quota de upload etc.)
             ws.data.userId = authContext.authenticated ? authContext.session?.id : undefined
           }
-          sendImmediate(ws, JSON.stringify({
-            type: 'AUTH_RESPONSE',
-            success: authContext.authenticated,
-            payload: authContext.authenticated
-              ? { authenticated: true, session: authContext.session }
-              : { authenticated: false, error: 'Authentication failed' },
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'AUTH_RESPONSE',
+              success: authContext.authenticated,
+              payload: authContext.authenticated
+                ? { authenticated: true, session: authContext.session }
+                : { authenticated: false, error: 'Authentication failed' },
+              requestId: message.requestId,
+            }),
+          )
           return
         }
 
@@ -533,15 +583,18 @@ export class LiveServer {
           const result: { success: boolean; error?: string; code?: AnyLiveErrorCode } = ownsTarget
             ? await this.fileUploadManager.startUpload(message, ws.data?.userId, ws.data?.connectionId)
             : { success: false, error: 'Component not found for upload', code: 'COMPONENT_NOT_FOUND' }
-          sendImmediate(ws, JSON.stringify({
-            type: 'FILE_UPLOAD_START_RESPONSE',
-            componentId: message.componentId,
-            uploadId: isRecord(message.payload) ? message.payload.uploadId : undefined,
-            success: result.success,
-            error: result.error,
-            code: result.code,
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'FILE_UPLOAD_START_RESPONSE',
+              componentId: message.componentId,
+              uploadId: isRecord(message.payload) ? message.payload.uploadId : undefined,
+              success: result.success,
+              error: result.error,
+              code: result.code,
+              requestId: message.requestId,
+            }),
+          )
           return
         }
 
@@ -568,17 +621,20 @@ export class LiveServer {
               room: message.payload.room,
               // userId do cliente é ignorado — só o da autenticação da conexão.
               userId: ws.data?.authContext?.authenticated ? ws.data.authContext.session?.id : undefined,
-            }
+            },
           )
-          sendImmediate(ws, JSON.stringify({
-            type: 'COMPONENT_REHYDRATED',
-            componentId: message.componentId,
-            success: result.success,
-            result: result.success ? { newComponentId: result.newComponentId } : undefined,
-            error: result.error,
-            code: result.code,
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'COMPONENT_REHYDRATED',
+              componentId: message.componentId,
+              success: result.success,
+              result: result.success ? { newComponentId: result.newComponentId } : undefined,
+              error: result.error,
+              code: result.code,
+              requestId: message.requestId,
+            }),
+          )
           return
         }
 
@@ -601,13 +657,16 @@ export class LiveServer {
         }
       }
     } catch (error) {
-      sendImmediate(ws, JSON.stringify({
-        type: 'ERROR',
-        componentId: message.componentId,
-        error: errorMessage(error),
-        code: errorCode(error, 'INTERNAL'),
-        requestId: message.requestId,
-      }))
+      sendImmediate(
+        ws,
+        JSON.stringify({
+          type: 'ERROR',
+          componentId: message.componentId,
+          error: errorMessage(error),
+          code: errorCode(error, 'INTERNAL'),
+          requestId: message.requestId,
+        }),
+      )
     }
   }
 
@@ -645,13 +704,16 @@ export class LiveServer {
     // ser desta conexão. Sem isso, um cliente emitia/saía da sala como outro
     // (componentIds vazam em broadcasts).
     if (!componentId || !ws.data?.components?.has(componentId)) {
-      sendImmediate(ws, JSON.stringify({
-        type: 'ERROR',
-        componentId,
-        error: 'Component not found',
-        code: 'COMPONENT_NOT_FOUND',
-        requestId: message.requestId,
-      }))
+      sendImmediate(
+        ws,
+        JSON.stringify({
+          type: 'ERROR',
+          componentId,
+          error: 'Component not found',
+          code: 'COMPONENT_NOT_FOUND',
+          requestId: message.requestId,
+        }),
+      )
       return
     }
 
@@ -659,44 +721,50 @@ export class LiveServer {
       case 'ROOM_JOIN': {
         // Block client join for LiveRoom-backed rooms (must use server-side $room().join())
         if (this.roomRegistry.resolveFromId(roomId)) {
-          sendImmediate(ws, JSON.stringify({
-            type: 'ERROR',
-            componentId,
-            error: 'Room requires server-side join via component action',
-            code: 'ROOM_DENIED',
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ERROR',
+              componentId,
+              error: 'Room requires server-side join via component action',
+              code: 'ROOM_DENIED',
+              requestId: message.requestId,
+            }),
+          )
           break
         }
 
         // Per-connection room limit
         const connRooms = ws.data?.rooms
         if (connRooms && connRooms.size >= MAX_ROOMS_PER_CONNECTION) {
-          sendImmediate(ws, JSON.stringify({
-            type: 'ERROR',
-            componentId,
-            error: 'Room limit exceeded',
-            code: 'ROOM_DENIED',
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ERROR',
+              componentId,
+              error: 'Room limit exceeded',
+              code: 'ROOM_DENIED',
+              requestId: message.requestId,
+            }),
+          )
           break
         }
 
         // Auth: check if auth provider allows joining this room
         if (this.authManager.hasProviders()) {
           const authContext = ws.data?.authContext
-          const authResult = await this.authManager.authorizeRoom(
-            authContext || ANONYMOUS_CONTEXT,
-            roomId,
-          )
+          const authResult = await this.authManager.authorizeRoom(authContext || ANONYMOUS_CONTEXT, roomId)
           if (!authResult.allowed) {
-            sendImmediate(ws, JSON.stringify({
-              type: 'ERROR',
-              componentId,
-              error: authResult.reason || 'Room access denied',
-              code: 'ROOM_DENIED',
-              requestId: message.requestId,
-            }))
+            sendImmediate(
+              ws,
+              JSON.stringify({
+                type: 'ERROR',
+                componentId,
+                error: authResult.reason || 'Room access denied',
+                code: 'ROOM_DENIED',
+                requestId: message.requestId,
+              }),
+            )
             break
           }
         }
@@ -704,13 +772,16 @@ export class LiveServer {
         const result = await this.roomManager.joinRoom(componentId, roomId, ws, message.payload?.initialState)
 
         if ('rejected' in result && result.rejected) {
-          sendImmediate(ws, JSON.stringify({
-            type: 'ERROR',
-            componentId,
-            error: result.reason,
-            code: 'ROOM_DENIED',
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ERROR',
+              componentId,
+              error: result.reason,
+              code: 'ROOM_DENIED',
+              requestId: message.requestId,
+            }),
+          )
           break
         }
 
@@ -720,34 +791,43 @@ export class LiveServer {
           ws.data.rooms.add(roomId)
         }
 
-        sendImmediate(ws, JSON.stringify({
-          type: 'ROOM_JOINED',
-          componentId,
-          payload: { roomId, state: result.state },
-          requestId: message.requestId,
-        }))
+        sendImmediate(
+          ws,
+          JSON.stringify({
+            type: 'ROOM_JOINED',
+            componentId,
+            payload: { roomId, state: result.state },
+            requestId: message.requestId,
+          }),
+        )
         break
       }
       case 'ROOM_LEAVE':
         await this.roomManager.leaveRoom(componentId, roomId)
         ws.data?.rooms?.delete(roomId)
-        sendImmediate(ws, JSON.stringify({
-          type: 'ROOM_LEFT',
-          componentId,
-          payload: { roomId },
-          requestId: message.requestId,
-        }))
+        sendImmediate(
+          ws,
+          JSON.stringify({
+            type: 'ROOM_LEFT',
+            componentId,
+            payload: { roomId },
+            requestId: message.requestId,
+          }),
+        )
         break
       case 'ROOM_EMIT': {
         // Security: must be a member of the room to emit
         if (!this.roomManager.isInRoom(componentId, roomId)) {
-          sendImmediate(ws, JSON.stringify({
-            type: 'ERROR',
-            componentId,
-            error: 'Not a member of this room',
-            code: 'ROOM_DENIED',
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ERROR',
+              componentId,
+              error: 'Not a member of this room',
+              code: 'ROOM_DENIED',
+              requestId: message.requestId,
+            }),
+          )
           break
         }
         this.roomManager.emitToRoom(roomId, message.payload.event, message.payload.data, componentId)
@@ -756,24 +836,30 @@ export class LiveServer {
       case 'ROOM_STATE_SET': {
         // Security: must be a member of the room
         if (!this.roomManager.isInRoom(componentId, roomId)) {
-          sendImmediate(ws, JSON.stringify({
-            type: 'ERROR',
-            componentId,
-            error: 'Not a member of this room',
-            code: 'ROOM_DENIED',
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ERROR',
+              componentId,
+              error: 'Not a member of this room',
+              code: 'ROOM_DENIED',
+              requestId: message.requestId,
+            }),
+          )
           break
         }
         // Security: block client writes when serverOnlyState is enabled
         if (this.roomManager.isServerOnlyState(roomId)) {
-          sendImmediate(ws, JSON.stringify({
-            type: 'ERROR',
-            componentId,
-            error: 'Room state is server-only',
-            code: 'ROOM_DENIED',
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ERROR',
+              componentId,
+              error: 'Room state is server-only',
+              code: 'ROOM_DENIED',
+              requestId: message.requestId,
+            }),
+          )
           break
         }
         // Use the client-facing variant: filters $-prefix + prototype-pollution
@@ -784,22 +870,28 @@ export class LiveServer {
       case 'ROOM_STATE_GET': {
         // Security: must be a member of the room to read state
         if (!this.roomManager.isInRoom(componentId, roomId)) {
-          sendImmediate(ws, JSON.stringify({
-            type: 'ERROR',
-            componentId,
-            error: 'Not a member of this room',
-            code: 'ROOM_DENIED',
-            requestId: message.requestId,
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ERROR',
+              componentId,
+              error: 'Not a member of this room',
+              code: 'ROOM_DENIED',
+              requestId: message.requestId,
+            }),
+          )
           break
         }
         const state = this.roomManager.getRoomState(roomId)
-        sendImmediate(ws, JSON.stringify({
-          type: 'ROOM_STATE',
-          componentId,
-          payload: { roomId, state },
-          requestId: message.requestId,
-        }))
+        sendImmediate(
+          ws,
+          JSON.stringify({
+            type: 'ROOM_STATE',
+            componentId,
+            payload: { roomId, state },
+            requestId: message.requestId,
+          }),
+        )
         break
       }
     }
@@ -819,17 +911,17 @@ export class LiveServer {
             connections: this.connectionManager.getSystemStats(),
             uploads: this.fileUploadManager.getStats(),
             performance: this.performanceMonitor.getStats(),
-          }
+          },
         }),
-        metadata: { summary: 'Live Components system statistics', tags: ['live'] }
+        metadata: { summary: 'Live Components system statistics', tags: ['live'] },
       },
       {
         method: 'GET',
         path: `${prefix}/components`,
         handler: () => ({
-          body: { names: this.registry.getRegisteredComponentNames() }
+          body: { names: this.registry.getRegisteredComponentNames() },
         }),
-        metadata: { summary: 'List registered component names', tags: ['live'] }
+        metadata: { summary: 'List registered component names', tags: ['live'] },
       },
       {
         method: 'POST',
@@ -839,7 +931,7 @@ export class LiveServer {
           this.roomManager.emitToRoom(roomId, 'message:new', req.body)
           return { body: { success: true, roomId } }
         },
-        metadata: { summary: 'Send message to room via HTTP', tags: ['live', 'rooms'] }
+        metadata: { summary: 'Send message to room via HTTP', tags: ['live', 'rooms'] },
       },
       {
         method: 'POST',
@@ -854,7 +946,7 @@ export class LiveServer {
           this.roomManager.emitToRoom(roomId, event, body.data)
           return { body: { success: true, roomId, event } }
         },
-        metadata: { summary: 'Emit custom event to room via HTTP', tags: ['live', 'rooms'] }
+        metadata: { summary: 'Emit custom event to room via HTTP', tags: ['live', 'rooms'] },
       },
     ]
   }

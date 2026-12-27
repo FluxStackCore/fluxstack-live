@@ -28,7 +28,10 @@ function msgpackEncode(value: unknown): Uint8Array {
   for (const p of parts) totalLen += p.length
   const result = new Uint8Array(totalLen)
   let offset = 0
-  for (const p of parts) { result.set(p, offset); offset += p.length }
+  for (const p of parts) {
+    result.set(p, offset)
+    offset += p.length
+  }
   return result
 }
 
@@ -52,13 +55,17 @@ function msgpackEncodeValue(value: unknown, parts: Uint8Array[], seen: Set<objec
       } else if (value >= 0 && value <= 0xffff) {
         parts.push(new Uint8Array([0xcd, (value >> 8) & 0xff, value & 0xff]))
       } else if (value >= 0 && value <= 0xffffffff) {
-        parts.push(new Uint8Array([0xce, (value >> 24) & 0xff, (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]))
+        parts.push(
+          new Uint8Array([0xce, (value >> 24) & 0xff, (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]),
+        )
       } else if (value >= -128 && value <= 127) {
         parts.push(new Uint8Array([0xd0, value & 0xff]))
       } else if (value >= -32768 && value <= 32767) {
         parts.push(new Uint8Array([0xd1, (value >> 8) & 0xff, value & 0xff]))
       } else if (value >= -2147483648 && value <= 2147483647) {
-        parts.push(new Uint8Array([0xd2, (value >> 24) & 0xff, (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]))
+        parts.push(
+          new Uint8Array([0xd2, (value >> 24) & 0xff, (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]),
+        )
       } else {
         const buf = new Uint8Array(9)
         buf[0] = 0xcb
@@ -128,16 +135,26 @@ function msgpackDecodeAt(buf: Uint8Array, offset: number): { value: unknown; off
 
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
   switch (byte) {
-    case 0xc0: return { value: null, offset: offset + 1 }
-    case 0xc2: return { value: false, offset: offset + 1 }
-    case 0xc3: return { value: true, offset: offset + 1 }
-    case 0xcc: return { value: buf[offset + 1], offset: offset + 2 }
-    case 0xcd: return { value: view.getUint16(offset + 1, false), offset: offset + 3 }
-    case 0xce: return { value: view.getUint32(offset + 1, false), offset: offset + 5 }
-    case 0xd0: return { value: view.getInt8(offset + 1), offset: offset + 2 }
-    case 0xd1: return { value: view.getInt16(offset + 1, false), offset: offset + 3 }
-    case 0xd2: return { value: view.getInt32(offset + 1, false), offset: offset + 5 }
-    case 0xcb: return { value: view.getFloat64(offset + 1, false), offset: offset + 9 }
+    case 0xc0:
+      return { value: null, offset: offset + 1 }
+    case 0xc2:
+      return { value: false, offset: offset + 1 }
+    case 0xc3:
+      return { value: true, offset: offset + 1 }
+    case 0xcc:
+      return { value: buf[offset + 1], offset: offset + 2 }
+    case 0xcd:
+      return { value: view.getUint16(offset + 1, false), offset: offset + 3 }
+    case 0xce:
+      return { value: view.getUint32(offset + 1, false), offset: offset + 5 }
+    case 0xd0:
+      return { value: view.getInt8(offset + 1), offset: offset + 2 }
+    case 0xd1:
+      return { value: view.getInt16(offset + 1, false), offset: offset + 3 }
+    case 0xd2:
+      return { value: view.getInt32(offset + 1, false), offset: offset + 5 }
+    case 0xcb:
+      return { value: view.getFloat64(offset + 1, false), offset: offset + 9 }
     case 0xd9: {
       const len = buf[offset + 1]
       return { value: textDecoder.decode(buf.subarray(offset + 2, offset + 2 + len)), offset: offset + 2 + len }
@@ -146,10 +163,14 @@ function msgpackDecodeAt(buf: Uint8Array, offset: number): { value: unknown; off
       const len = view.getUint16(offset + 1, false)
       return { value: textDecoder.decode(buf.subarray(offset + 3, offset + 3 + len)), offset: offset + 3 + len }
     }
-    case 0xdc: return msgpackDecodeArray(buf, offset + 3, view.getUint16(offset + 1, false))
-    case 0xdd: return msgpackDecodeArray(buf, offset + 5, view.getUint32(offset + 1, false))
-    case 0xde: return msgpackDecodeMap(buf, offset + 3, view.getUint16(offset + 1, false))
-    case 0xdf: return msgpackDecodeMap(buf, offset + 5, view.getUint32(offset + 1, false))
+    case 0xdc:
+      return msgpackDecodeArray(buf, offset + 3, view.getUint16(offset + 1, false))
+    case 0xdd:
+      return msgpackDecodeArray(buf, offset + 5, view.getUint32(offset + 1, false))
+    case 0xde:
+      return msgpackDecodeMap(buf, offset + 3, view.getUint16(offset + 1, false))
+    case 0xdf:
+      return msgpackDecodeMap(buf, offset + 5, view.getUint32(offset + 1, false))
   }
   throw new Error(`Unknown msgpack byte: 0x${byte.toString(16)}`)
 }
@@ -164,7 +185,11 @@ function msgpackDecodeArray(buf: Uint8Array, offset: number, count: number): { v
   return { value: arr, offset }
 }
 
-function msgpackDecodeMap(buf: Uint8Array, offset: number, count: number): { value: Record<string, unknown>; offset: number } {
+function msgpackDecodeMap(
+  buf: Uint8Array,
+  offset: number,
+  count: number,
+): { value: Record<string, unknown>; offset: number } {
   const obj: Record<string, unknown> = {}
   for (let i = 0; i < count; i++) {
     const k = msgpackDecodeAt(buf, offset)
@@ -190,9 +215,9 @@ interface FieldSchema {
 }
 
 function createTypedEncoder(schema: FieldSchema[]) {
-  const fieldNames = schema.map(f => f.name)
-  const fieldTypes = schema.map(f => f.type)
-  const encodedFieldNames = fieldNames.map(n => textEncoder.encode(n))
+  const fieldNames = schema.map((f) => f.name)
+  const fieldTypes = schema.map((f) => f.type)
+  const encodedFieldNames = fieldNames.map((n) => textEncoder.encode(n))
 
   function encode(obj: Record<string, any>): Uint8Array {
     // Pre-calculate size
@@ -204,8 +229,12 @@ function createTypedEncoder(schema: FieldSchema[]) {
       if (val !== undefined) {
         presentFields.push(i)
         switch (fieldTypes[i]) {
-          case 'number': size += 8; break
-          case 'boolean': size += 1; break
+          case 'number':
+            size += 8
+            break
+          case 'boolean':
+            size += 1
+            break
           case 'string': {
             const bytes = textEncoder.encode(val)
             size += 2 + bytes.length
@@ -220,7 +249,7 @@ function createTypedEncoder(schema: FieldSchema[]) {
     const buf = new Uint8Array(size)
     const view = new DataView(buf.buffer)
     let bitmask = 0
-    for (const i of presentFields) bitmask |= (1 << i)
+    for (const i of presentFields) bitmask |= 1 << i
     buf[0] = bitmask
 
     let offset = 1
@@ -348,7 +377,7 @@ function createTemplateEncoder(componentId: string) {
     return JSON.stringify({
       type: 'STATE_DELTA',
       componentId,
-      payload: { delta }
+      payload: { delta },
     })
   }
 
@@ -379,13 +408,27 @@ function createDataViewEncoder(schema: DataViewField[]) {
     fieldTypes.push(field.type)
     fieldNames.push(field.name)
     switch (field.type) {
-      case 'float32': fixedSize += 4; break
-      case 'float64': fixedSize += 8; break
-      case 'uint8': fixedSize += 1; break
-      case 'uint16': fixedSize += 2; break
-      case 'uint32': fixedSize += 4; break
-      case 'int32': fixedSize += 4; break
-      case 'string': fixedSize += 2 + (field.maxStringLen || 64); break
+      case 'float32':
+        fixedSize += 4
+        break
+      case 'float64':
+        fixedSize += 8
+        break
+      case 'uint8':
+        fixedSize += 1
+        break
+      case 'uint16':
+        fixedSize += 2
+        break
+      case 'uint32':
+        fixedSize += 4
+        break
+      case 'int32':
+        fixedSize += 4
+        break
+      case 'string':
+        fixedSize += 2 + (field.maxStringLen || 64)
+        break
     }
   }
 
@@ -613,9 +656,7 @@ const mediumTyped = createTypedEncoder(MEDIUM_SCHEMA)
 const templateEncoder = createTemplateEncoder('12UK4TFv')
 
 // DataView encoders
-const smallDataView = createDataViewEncoder([
-  { name: 'count', type: 'uint32' },
-])
+const smallDataView = createDataViewEncoder([{ name: 'count', type: 'uint32' }])
 
 const mediumDataView = createDataViewEncoder([
   { name: 'name', type: 'string', maxStringLen: 64 },
@@ -1085,7 +1126,7 @@ const codecGameAuto = new BinaryStateCodec({ x: 0, y: 0, hp: 100, score: 0, leve
 // Typed mode (game-optimized)
 const codecGameTyped = new BinaryStateCodec(
   { x: 0, y: 0, hp: 100, score: 0, level: 1 },
-  { x: 'float32', y: 'float32', hp: 'uint8', score: 'uint32', level: 'uint8' }
+  { x: 'float32', y: 'float32', hp: 'uint8', score: 'uint32', level: 'uint8' },
 )
 
 const GAME_DELTA = { x: 42.5, y: 100.0, hp: 80, score: 99999, level: 15 }
@@ -1181,7 +1222,7 @@ describe('BinaryStateCodec: Full envelope vs binary frame', () => {
     JSON.stringify({
       type: 'STATE_DELTA',
       componentId,
-      payload: { delta: GAME_DELTA }
+      payload: { delta: GAME_DELTA },
     })
   })
 
@@ -1228,13 +1269,13 @@ test('Wire size comparison', () => {
     const fullEnvelope = JSON.stringify({
       type: 'STATE_DELTA',
       componentId: '12UK4TFv',
-      payload: { delta: data }
+      payload: { delta: data },
     }).length
 
     results[label] = {
       'JSON (delta only)': jsonSize,
       'JSON (full envelope)': fullEnvelope,
-      'msgpack': msgpackSize,
+      msgpack: msgpackSize,
       'envelope overhead': fullEnvelope - jsonSize,
     }
   }
@@ -1253,8 +1294,12 @@ test('Wire size comparison', () => {
   console.log('\n--- Typed Encoder ---')
   const smallTypedSize = smallTyped.encode({ ...SMALL_DELTA }).length
   const mediumTypedSize = mediumTyped.encode({ ...MEDIUM_DELTA }).length
-  console.log(`  Small: ${smallTypedSize} bytes (JSON: ${JSON.stringify(SMALL_DELTA).length}, msgpack: ${msgpackEncode(SMALL_DELTA).length})`)
-  console.log(`  Medium: ${mediumTypedSize} bytes (JSON: ${JSON.stringify(MEDIUM_DELTA).length}, msgpack: ${msgpackEncode(MEDIUM_DELTA).length})`)
+  console.log(
+    `  Small: ${smallTypedSize} bytes (JSON: ${JSON.stringify(SMALL_DELTA).length}, msgpack: ${msgpackEncode(SMALL_DELTA).length})`,
+  )
+  console.log(
+    `  Medium: ${mediumTypedSize} bytes (JSON: ${JSON.stringify(MEDIUM_DELTA).length}, msgpack: ${msgpackEncode(MEDIUM_DELTA).length})`,
+  )
 
   // DataView sizes
   console.log('\n--- DataView (zero-copy) ---')
@@ -1264,8 +1309,12 @@ test('Wire size comparison', () => {
   const game100DvSize = gameEncoder100.encode(12345, GAME_PLAYERS_100).length
   console.log(`  Small: ${smallDvSize} bytes (JSON: ${JSON.stringify(SMALL_DELTA).length})`)
   console.log(`  Medium: ${mediumDvSize} bytes (JSON: ${JSON.stringify(MEDIUM_DELTA).length})`)
-  console.log(`  Game 10p: ${game10DvSize} bytes (JSON: ${JSON.stringify(GAME_10).length}, msgpack: ${msgpackEncode(GAME_10).length})`)
-  console.log(`  Game 100p: ${game100DvSize} bytes (JSON: ${JSON.stringify(GAME_100).length}, msgpack: ${msgpackEncode(GAME_100).length})`)
+  console.log(
+    `  Game 10p: ${game10DvSize} bytes (JSON: ${JSON.stringify(GAME_10).length}, msgpack: ${msgpackEncode(GAME_10).length})`,
+  )
+  console.log(
+    `  Game 100p: ${game100DvSize} bytes (JSON: ${JSON.stringify(GAME_100).length}, msgpack: ${msgpackEncode(GAME_100).length})`,
+  )
 
   // Compression sizes
   console.log('\n--- JSON + Deflate Compression ---')
@@ -1283,13 +1332,21 @@ test('Wire size comparison', () => {
   const codecGameAutoSize = codecGameAuto.encodeDelta(GAME_DELTA).binary!.length
   const codecGameTypedSize = codecGameTyped.encodeDelta(GAME_DELTA).binary!.length
   const jsonGameSize = JSON.stringify(GAME_DELTA).length
-  const jsonGameEnvelope = JSON.stringify({ type: 'STATE_DELTA', componentId: '12UK4TFv', payload: { delta: GAME_DELTA } }).length
+  const jsonGameEnvelope = JSON.stringify({
+    type: 'STATE_DELTA',
+    componentId: '12UK4TFv',
+    payload: { delta: GAME_DELTA },
+  }).length
   console.log(`  Small auto: ${codecSmallSize} bytes (JSON: ${JSON.stringify(SMALL_DELTA).length})`)
   console.log(`  Medium auto: ${codecMediumSize} bytes (JSON: ${JSON.stringify(MEDIUM_DELTA).length})`)
-  console.log(`  Game auto:  ${codecGameAutoSize} bytes (JSON delta: ${jsonGameSize}, JSON envelope: ${jsonGameEnvelope})`)
-  console.log(`  Game typed: ${codecGameTypedSize} bytes (${Math.round((1 - codecGameTypedSize / jsonGameEnvelope) * 100)}% smaller than JSON envelope)`)
+  console.log(
+    `  Game auto:  ${codecGameAutoSize} bytes (JSON delta: ${jsonGameSize}, JSON envelope: ${jsonGameEnvelope})`,
+  )
+  console.log(
+    `  Game typed: ${codecGameTypedSize} bytes (${Math.round((1 - codecGameTypedSize / jsonGameEnvelope) * 100)}% smaller than JSON envelope)`,
+  )
   // Binary frame size (header + id + payload)
-  const frameAuto = 1 + 1 + 8 + codecGameAutoSize  // 0x01 + idLen + 8 bytes id + payload
+  const frameAuto = 1 + 1 + 8 + codecGameAutoSize // 0x01 + idLen + 8 bytes id + payload
   const frameTyped = 1 + 1 + 8 + codecGameTypedSize
   console.log(`  Frame auto:  ${frameAuto} bytes total on wire`)
   console.log(`  Frame typed: ${frameTyped} bytes total on wire (vs ${jsonGameEnvelope} JSON envelope)`)

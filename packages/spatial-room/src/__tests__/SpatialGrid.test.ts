@@ -49,7 +49,9 @@ describe('SpatialGrid — position math', () => {
 
 describe('SpatialGrid — setPosition / getCell / remove', () => {
   let g: SpatialGrid<string>
-  beforeEach(() => { g = new SpatialGrid({ cellSize: 100 }) })
+  beforeEach(() => {
+    g = new SpatialGrid({ cellSize: 100 })
+  })
 
   it('adds a new member and reports its cell', () => {
     g.setPosition('alice', [50, 50])
@@ -114,11 +116,7 @@ describe('SpatialGrid.neighborCells — iteration', () => {
     const cells = [...g.neighborCells([150, 150], 1)]
     expect(cells.length).toBe(9)
     // Center is 1:1; range 0:0..2:2
-    expect(cells.sort()).toEqual([
-      '0:0', '0:1', '0:2',
-      '1:0', '1:1', '1:2',
-      '2:0', '2:1', '2:2',
-    ])
+    expect(cells.sort()).toEqual(['0:0', '0:1', '0:2', '1:0', '1:1', '1:2', '2:0', '2:1', '2:2'])
   })
 
   it('range=2 yields 5×5 = 25 cells in 2D', () => {
@@ -136,9 +134,9 @@ describe('SpatialGrid.queryNear — proximity query by position', () => {
   let g: SpatialGrid<string>
   beforeEach(() => {
     g = new SpatialGrid({ cellSize: 100 })
-    g.setPosition('alice', [50, 50])    // cell 0:0
-    g.setPosition('bob', [150, 50])     // cell 1:0
-    g.setPosition('carol', [350, 350])  // cell 3:3 (far away)
+    g.setPosition('alice', [50, 50]) // cell 0:0
+    g.setPosition('bob', [150, 50]) // cell 1:0
+    g.setPosition('carol', [350, 350]) // cell 3:3 (far away)
   })
 
   it('returns near members with range=1 (3×3)', () => {
@@ -191,8 +189,8 @@ describe('SpatialGrid.queryNearMember — "broadcast to peers near me"', () => {
   it('works in 3D', () => {
     const g = new SpatialGrid({ dimensions: 3, cellSize: 10 })
     g.setPosition('a', [0, 0, 0])
-    g.setPosition('b', [5, 5, 5])    // same cell 0:0:0
-    g.setPosition('c', [15, 0, 0])   // adjacent cell 1:0:0
+    g.setPosition('b', [5, 5, 5]) // same cell 0:0:0
+    g.setPosition('c', [15, 0, 0]) // adjacent cell 1:0:0
     g.setPosition('far', [100, 100, 100])
 
     const near = g.queryNearMember('a', 1)

@@ -44,14 +44,19 @@ async function readBodyCapped(request: Request, max: number): Promise<ArrayBuffe
     if (done) break
     total += value.byteLength
     if (total > max) {
-      reader.cancel().catch(() => { /* já encerrado */ })
+      reader.cancel().catch(() => {
+        /* já encerrado */
+      })
       return null
     }
     parts.push(value)
   }
   const out = new Uint8Array(total)
   let offset = 0
-  for (const p of parts) { out.set(p, offset); offset += p.byteLength }
+  for (const p of parts) {
+    out.set(p, offset)
+    offset += p.byteLength
+  }
   return out.buffer
 }
 

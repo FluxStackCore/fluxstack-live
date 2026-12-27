@@ -214,7 +214,7 @@ function createTestRegistry() {
 
 function createWsWithAuth(authManager: LiveAuthManager, token: string) {
   // Simulate the auth flow: authenticate then create ws with context
-  return authManager.authenticate({ token }).then(authContext => {
+  return authManager.authenticate({ token }).then((authContext) => {
     const ws = createMockWS({ authContext })
     return ws
   })
@@ -225,8 +225,12 @@ function createWsWithAuth(authManager: LiveAuthManager, token: string) {
 describe('Custom session typing', () => {
   let consoleSpy: ReturnType<typeof spyOnConsole>
 
-  beforeEach(() => { consoleSpy = spyOnConsole() })
-  afterEach(() => { consoleSpy.restore() })
+  beforeEach(() => {
+    consoleSpy = spyOnConsole()
+  })
+  afterEach(() => {
+    consoleSpy.restore()
+  })
 
   describe('User session (traditional)', () => {
     it('should authenticate with custom user fields', async () => {
@@ -319,15 +323,17 @@ describe('Custom session typing', () => {
 
       // Allowed channel
       const ok = await registry.executeAction(componentId, 'sendNotification', {
-        channel: 'general', message: 'Hello',
+        channel: 'general',
+        message: 'Hello',
       })
       expect(ok).toEqual({ sent: true, botName: 'NotifyBot', channel: 'general' })
 
       // Blocked channel
       await expect(
         registry.executeAction(componentId, 'sendNotification', {
-          channel: 'secret', message: 'Hack',
-        })
+          channel: 'secret',
+          message: 'Hack',
+        }),
       ).rejects.toThrow('Bot not allowed in channel: secret')
     })
   })

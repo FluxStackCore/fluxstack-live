@@ -4,9 +4,9 @@ Redis adapters for `@fluxstack/live` horizontal scaling.
 
 Provides two adapters:
 
-| Adapter | Purpose |
-|---|---|
-| `RedisRoomAdapter` | Cross-instance room event pub/sub |
+| Adapter               | Purpose                                                    |
+| --------------------- | ---------------------------------------------------------- |
+| `RedisRoomAdapter`    | Cross-instance room event pub/sub                          |
 | `RedisClusterAdapter` | Singleton coordination, state mirroring, action forwarding |
 
 ## Installation
@@ -54,25 +54,25 @@ const server = new LiveServer({
 
 ```typescript
 interface RedisClusterAdapterOptions {
-  redis: Redis                // ioredis client for commands
-  subscriber?: Redis          // separate client for subscriptions (auto-created if omitted)
-  prefix?: string             // key prefix (default: 'fluxstack:cluster:')
-  stateTtl?: number           // state mirror TTL in seconds (default: 3600)
-  singletonTtl?: number       // singleton claim TTL in seconds (default: 30)
-  heartbeatInterval?: number  // heartbeat interval in ms (default: 10000)
-  actionTimeout?: number      // action forwarding timeout in ms (default: 5000)
+  redis: Redis // ioredis client for commands
+  subscriber?: Redis // separate client for subscriptions (auto-created if omitted)
+  prefix?: string // key prefix (default: 'fluxstack:cluster:')
+  stateTtl?: number // state mirror TTL in seconds (default: 3600)
+  singletonTtl?: number // singleton claim TTL in seconds (default: 30)
+  heartbeatInterval?: number // heartbeat interval in ms (default: 10000)
+  actionTimeout?: number // action forwarding timeout in ms (default: 5000)
 }
 ```
 
 ### Redis Keys
 
-| Key | TTL | Description |
-|---|---|---|
-| `{prefix}singleton:{componentName}` | `singletonTtl` | Ownership claim. Value: `instanceId:componentId` |
-| `{prefix}singleton-state:{componentName}` | `stateTtl` | Last known state. Survives owner crash |
-| `{prefix}state:{componentId}` | `stateTtl` | Per-component state snapshot |
-| `{prefix}delta` (pub/sub) | - | State delta broadcast channel |
-| `{prefix}actions:{instanceId}` (pub/sub) | - | Action forwarding channel (per instance) |
+| Key                                       | TTL            | Description                                      |
+| ----------------------------------------- | -------------- | ------------------------------------------------ |
+| `{prefix}singleton:{componentName}`       | `singletonTtl` | Ownership claim. Value: `instanceId:componentId` |
+| `{prefix}singleton-state:{componentName}` | `stateTtl`     | Last known state. Survives owner crash           |
+| `{prefix}state:{componentId}`             | `stateTtl`     | Per-component state snapshot                     |
+| `{prefix}delta` (pub/sub)                 | -              | State delta broadcast channel                    |
+| `{prefix}actions:{instanceId}` (pub/sub)  | -              | Action forwarding channel (per instance)         |
 
 ## RedisRoomAdapter
 

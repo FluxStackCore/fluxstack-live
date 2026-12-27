@@ -3,10 +3,12 @@ import { describe, it, expect } from 'vitest'
 import type { AnyLiveErrorCode, LiveComponent } from '@fluxstack/live'
 import type { useLive } from '../index'
 
-type Equal<A, B> = (<G>() => G extends A ? 1 : 2) extends (<G>() => G extends B ? 1 : 2) ? true : false
+type Equal<A, B> = (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false
 type Expect<T extends true> = T
 
-interface CounterState { count: number }
+interface CounterState {
+  count: number
+}
 declare class Counter extends LiveComponent<CounterState> {
   static componentName: string
   static defaultState: CounterState

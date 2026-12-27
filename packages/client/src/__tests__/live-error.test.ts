@@ -33,17 +33,23 @@ async function connect(reply: (msg: { requestId?: string }) => object | null) {
     reconnectInterval: 60_000,
     heartbeatInterval: 60_000,
   })
-  await new Promise(r => setTimeout(r, 0))
+  await new Promise((r) => setTimeout(r, 0))
   const call = (timeout = 1000) =>
-    conn.sendMessageAndWait({ type: 'CALL_ACTION', componentId: 'c1', action: 'x', payload: {} }, timeout)
-      .then(() => null, (e: unknown) => e)
+    conn.sendMessageAndWait({ type: 'CALL_ACTION', componentId: 'c1', action: 'x', payload: {} }, timeout).then(
+      () => null,
+      (e: unknown) => e,
+    )
   return { conn, transport, call }
 }
 
 describe('LiveError no cliente', () => {
   it('leva o code e o texto do servidor', async () => {
-    const { conn, call } = await connect(m => ({
-      type: 'ACTION_RESPONSE', requestId: m.requestId, success: false, error: 'Acabou', code: 'OUT_OF_STOCK',
+    const { conn, call } = await connect((m) => ({
+      type: 'ACTION_RESPONSE',
+      requestId: m.requestId,
+      success: false,
+      error: 'Acabou',
+      code: 'OUT_OF_STOCK',
     }))
     const err = await call()
     expect(err).toBeInstanceOf(LiveError)
@@ -53,7 +59,7 @@ describe('LiveError no cliente', () => {
   })
 
   it('servidor antigo, sem code → UNKNOWN', async () => {
-    const { conn, call } = await connect(m => ({ type: 'ERROR', requestId: m.requestId, error: 'x' }))
+    const { conn, call } = await connect((m) => ({ type: 'ERROR', requestId: m.requestId, error: 'x' }))
     expect(await call()).toMatchObject({ code: 'UNKNOWN', message: 'x' })
     conn.destroy()
   })

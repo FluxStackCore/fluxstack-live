@@ -1,7 +1,7 @@
 // BUG #9: Room state size estimation is inaccurate
 // stateSize += deltaSize is additive, but JSON size isn't additive.
 // Replacing a long string with a short one adds delta size instead of subtracting.
-import { describe, it, expect, vi, beforeEach, } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
 import { RoomEventBus } from '../../rooms/RoomEventBus'
 import { createMockWS } from '../helpers'

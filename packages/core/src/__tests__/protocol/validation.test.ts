@@ -82,9 +82,19 @@ describe('parseClientMessage — por tipo', () => {
 
   it('COMPONENT_REHYDRATE exige component + signedState bem formado', () => {
     expectInvalid({ type: 'COMPONENT_REHYDRATE', componentId: 'c', payload: { component: 'X' } }, 'signedState')
-    expectInvalid({ type: 'COMPONENT_REHYDRATE', componentId: 'c', payload: { component: 'X', signedState: { ...signedState, version: '1' } } }, 'signedState')
+    expectInvalid(
+      {
+        type: 'COMPONENT_REHYDRATE',
+        componentId: 'c',
+        payload: { component: 'X', signedState: { ...signedState, version: '1' } },
+      },
+      'signedState',
+    )
     // Cliente que manda `componentName` em vez de `component` é recusado com erro claro.
-    expectInvalid({ type: 'COMPONENT_REHYDRATE', componentId: 'c', payload: { componentName: 'X', signedState } }, 'payload.component')
+    expectInvalid(
+      { type: 'COMPONENT_REHYDRATE', componentId: 'c', payload: { componentName: 'X', signedState } },
+      'payload.component',
+    )
     const m = expectValid({ type: 'COMPONENT_REHYDRATE', componentId: 'c', payload: { component: 'X', signedState } })
     expect(m.type).toBe('COMPONENT_REHYDRATE')
   })
@@ -118,16 +128,21 @@ describe('parseClientMessage — por tipo', () => {
     expectInvalid({ type: 'ROOM_JOIN', componentId: 'c', roomId: 7 }, 'roomId')
     expectInvalid({ type: 'ROOM_JOIN', roomId: 'r' }, 'componentId')
     expect(expectValid({ type: 'ROOM_JOIN', componentId: 'c', roomId: 'r' })).toMatchObject({ roomId: 'r' })
-    expect(expectValid({ type: 'ROOM_LEAVE', componentId: 'c', payload: { roomId: 'r2' } })).toMatchObject({ roomId: 'r2' })
+    expect(expectValid({ type: 'ROOM_LEAVE', componentId: 'c', payload: { roomId: 'r2' } })).toMatchObject({
+      roomId: 'r2',
+    })
 
     expectInvalid({ type: 'ROOM_EMIT', componentId: 'c', roomId: 'r' }, 'payload.event')
     expectInvalid({ type: 'ROOM_EMIT', componentId: 'c', roomId: 'r', payload: { event: 1 } }, 'payload.event')
-    expect(expectValid({ type: 'ROOM_EMIT', componentId: 'c', roomId: 'r', payload: { event: 'e', data: 1 } }))
-      .toMatchObject({ payload: { event: 'e', data: 1 } })
+    expect(
+      expectValid({ type: 'ROOM_EMIT', componentId: 'c', roomId: 'r', payload: { event: 'e', data: 1 } }),
+    ).toMatchObject({ payload: { event: 'e', data: 1 } })
 
     expectInvalid({ type: 'ROOM_STATE_SET', componentId: 'c', roomId: 'r', payload: { state: [1] } }, 'payload.state')
     expectInvalid({ type: 'ROOM_STATE_SET', componentId: 'c', roomId: 'r', payload: 'x' }, 'room payload')
-    expect(expectValid({ type: 'ROOM_STATE_SET', componentId: 'c', roomId: 'r', payload: { state: { a: 1 } } }).type).toBe('ROOM_STATE_SET')
+    expect(
+      expectValid({ type: 'ROOM_STATE_SET', componentId: 'c', roomId: 'r', payload: { state: { a: 1 } } }).type,
+    ).toBe('ROOM_STATE_SET')
   })
 
   it('FILE_UPLOAD_*: só o envelope é checado (campos ficam para o FileUploadManager)', () => {
@@ -165,7 +180,9 @@ class Probe extends LiveComponent<{ n: number }> {
 async function startServer() {
   let onMessage: WebSocketConfig['onMessage'] | undefined
   const transport: LiveTransport = {
-    async registerWebSocket(c: WebSocketConfig) { onMessage = c.onMessage },
+    async registerWebSocket(c: WebSocketConfig) {
+      onMessage = c.onMessage
+    },
     async registerHttpRoutes() {},
   }
   const server = new LiveServer({ transport, components: [Probe], rateLimitMaxTokens: 10_000, httpPrefix: false })
@@ -178,13 +195,15 @@ async function startServer() {
 }
 
 function replies(ws: ReturnType<typeof createMockWS>): Array<Record<string, unknown>> {
-  return ws._messages.map(m => JSON.parse(m) as Record<string, unknown>)
+  return ws._messages.map((m) => JSON.parse(m) as Record<string, unknown>)
 }
 
 describe('LiveServer — mensagens malformadas', () => {
   let consoleSpy: ReturnType<typeof spyOnConsole>
   let server: LiveServer
-  beforeEach(() => { consoleSpy = spyOnConsole() })
+  beforeEach(() => {
+    consoleSpy = spyOnConsole()
+  })
   afterEach(async () => {
     consoleSpy?.restore()
     await server?.shutdown()
@@ -193,10 +212,21 @@ describe('LiveServer — mensagens malformadas', () => {
   const malformed: Array<[string, Record<string, unknown>]> = [
     ['mount sem payload', { type: 'COMPONENT_MOUNT', requestId: 'm1' }],
     ['mount com component numérico', { type: 'COMPONENT_MOUNT', payload: { component: 123 }, requestId: 'm2' }],
-    ['mount com props string', { type: 'COMPONENT_MOUNT', payload: { component: 'Probe', props: 'x' }, requestId: 'm3' }],
+    [
+      'mount com props string',
+      { type: 'COMPONENT_MOUNT', payload: { component: 'Probe', props: 'x' }, requestId: 'm3' },
+    ],
     ['action sem nome', { type: 'CALL_ACTION', componentId: 'c', requestId: 'm4' }],
     ['property update sem payload', { type: 'PROPERTY_UPDATE', componentId: 'c', property: 'n', requestId: 'm5' }],
-    ['rehydrate com signedState lixo', { type: 'COMPONENT_REHYDRATE', componentId: 'c', payload: { component: 'Probe', signedState: 'x' }, requestId: 'm6' }],
+    [
+      'rehydrate com signedState lixo',
+      {
+        type: 'COMPONENT_REHYDRATE',
+        componentId: 'c',
+        payload: { component: 'Probe', signedState: 'x' },
+        requestId: 'm6',
+      },
+    ],
     ['room emit sem event', { type: 'ROOM_EMIT', componentId: 'c', roomId: 'r', payload: {}, requestId: 'm7' }],
     ['room join com roomId objeto', { type: 'ROOM_JOIN', componentId: 'c', roomId: { a: 1 }, requestId: 'm8' }],
     ['auth com payload string', { type: 'AUTH', payload: 'tok', requestId: 'm9' }],
@@ -209,7 +239,7 @@ describe('LiveServer — mensagens malformadas', () => {
       server = started.server
       const ws = createMockWS()
       await expect(started.send(ws, JSON.stringify(frame))).resolves.toBeUndefined()
-      const reply = replies(ws).find(r => r.requestId === frame.requestId)
+      const reply = replies(ws).find((r) => r.requestId === frame.requestId)
       expect(reply).toBeDefined()
       expect(reply!.type).toBe('ERROR')
       expect(reply!.success).toBe(false)
@@ -222,7 +252,7 @@ describe('LiveServer — mensagens malformadas', () => {
     server = started.server
     const ws = createMockWS()
     await started.send(ws, JSON.stringify({ type: 'COMPONENT_PING', componentId: 'c', requestId: 'u1' }))
-    const reply = replies(ws).find(r => r.requestId === 'u1')
+    const reply = replies(ws).find((r) => r.requestId === 'u1')
     expect(reply).toMatchObject({ type: 'MESSAGE_RESPONSE', success: false, error: 'Unknown message type' })
   })
 
@@ -232,11 +262,25 @@ describe('LiveServer — mensagens malformadas', () => {
     const ws = createMockWS()
     await started.send(ws, '{"type":"CALL_ACTION"}')
     await started.send(ws, '{"type":"COMPONENT_MOUNT","payload":{"component":"Probe"},"requestId":"ok1"}')
-    const mount = replies(ws).find(r => r.requestId === 'ok1')
+    const mount = replies(ws).find((r) => r.requestId === 'ok1')
     expect(mount).toMatchObject({ type: 'MESSAGE_RESPONSE', success: true })
     const cid = (mount!.result as { componentId: string }).componentId
-    await started.send(ws, JSON.stringify({ type: 'CALL_ACTION', componentId: cid, action: 'bump', payload: { x: 1 }, expectResponse: true, requestId: 'ok2' }))
-    expect(replies(ws).find(r => r.requestId === 'ok2')).toMatchObject({ type: 'ACTION_RESPONSE', success: true, result: { got: { x: 1 } } })
+    await started.send(
+      ws,
+      JSON.stringify({
+        type: 'CALL_ACTION',
+        componentId: cid,
+        action: 'bump',
+        payload: { x: 1 },
+        expectResponse: true,
+        requestId: 'ok2',
+      }),
+    )
+    expect(replies(ws).find((r) => r.requestId === 'ok2')).toMatchObject({
+      type: 'ACTION_RESPONSE',
+      success: true,
+      result: { got: { x: 1 } },
+    })
   })
 })
 
@@ -244,11 +288,15 @@ describe('LiveServer — mensagens malformadas', () => {
 // Utilitários de tipo (checagem em tempo de compilação)
 // ─────────────────────────────────────────────────────────────────────────
 
-interface ProbePrivate { secret: string }
+interface ProbePrivate {
+  secret: string
+}
 class WithPrivate extends LiveComponent<{ n: number }, ProbePrivate> {
   static componentName = 'WithPrivate'
   static defaultState = { n: 0 }
-  async go(_p: { x: number }) { return 1 }
+  async go(_p: { x: number }) {
+    return 1
+  }
 }
 
 describe('utilitários de tipo', () => {

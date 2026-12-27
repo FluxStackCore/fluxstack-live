@@ -30,16 +30,13 @@ export class StateValidator {
     let hash = 0
     for (let i = 0; i < json.length; i++) {
       const char = json.charCodeAt(i)
-      hash = ((hash << 5) - hash) + char
+      hash = (hash << 5) - hash + char
       hash = hash & hash
     }
     return Math.abs(hash).toString(16)
   }
 
-  static createValidation(
-    state: unknown,
-    source: 'client' | 'server' | 'mount' = 'client',
-  ): StateValidation {
+  static createValidation(state: unknown, source: 'client' | 'server' | 'mount' = 'client'): StateValidation {
     return {
       checksum: this.generateChecksum(state),
       version: Date.now(),

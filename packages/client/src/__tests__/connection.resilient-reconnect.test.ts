@@ -61,7 +61,7 @@ beforeEach(() => {
   ;(globalThis as any).WebSocket = MockWebSocket
   ;(globalThis as any).window = {
     addEventListener: (ev: string, h: () => void) => {
-      (winListeners[ev] ??= []).push(h)
+      ;(winListeners[ev] ??= []).push(h)
     },
     removeEventListener: (ev: string, h: () => void) => {
       winListeners[ev] = (winListeners[ev] ?? []).filter((x) => x !== h)
@@ -70,7 +70,7 @@ beforeEach(() => {
   }
   ;(globalThis as any).document = {
     addEventListener: (ev: string, h: () => void) => {
-      (docListeners[ev] ??= []).push(h)
+      ;(docListeners[ev] ??= []).push(h)
     },
     removeEventListener: (ev: string, h: () => void) => {
       docListeners[ev] = (docListeners[ev] ?? []).filter((x) => x !== h)
@@ -109,7 +109,12 @@ describe('LiveConnection — reconexão resiliente', () => {
   })
 
   it('limite finito ainda funciona (compat): desiste após maxReconnectAttempts', () => {
-    const conn = new LiveConnection({ url: 'ws://test', autoConnect: false, reconnectInterval: 1000, maxReconnectAttempts: 3 })
+    const conn = new LiveConnection({
+      url: 'ws://test',
+      autoConnect: false,
+      reconnectInterval: 1000,
+      maxReconnectAttempts: 3,
+    })
     conn.connect()
     MockWebSocket.instances[0].open()
 

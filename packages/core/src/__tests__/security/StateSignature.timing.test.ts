@@ -16,7 +16,7 @@ describe('BUG: timingSafeEqual has timing vulnerabilities', () => {
   }
 
   afterEach(() => {
-    instances.forEach(m => m.shutdown())
+    instances.forEach((m) => m.shutdown())
     instances.length = 0
   })
 

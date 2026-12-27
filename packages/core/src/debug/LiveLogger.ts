@@ -42,7 +42,10 @@ function parseGlobalConfig(): LiveLogConfig {
     globalConfig = true
   } else {
     // Comma-separated categories: "lifecycle,rooms,messages"
-    globalConfig = envValue.split(',').map(s => s.trim()).filter(Boolean) as LiveLogCategory[]
+    globalConfig = envValue
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean) as LiveLogCategory[]
   }
   return globalConfig
 }
@@ -83,7 +86,12 @@ function shouldLog(componentId: string | null, category: LiveLogCategory): boole
 /**
  * Log a message gated by the component's logging config.
  */
-export function liveLog(category: LiveLogCategory, componentId: string | null, message: string, ...args: unknown[]): void {
+export function liveLog(
+  category: LiveLogCategory,
+  componentId: string | null,
+  message: string,
+  ...args: unknown[]
+): void {
   if (shouldLog(componentId, category)) {
     if (args.length > 0) {
       console.log(message, ...args)
@@ -96,7 +104,12 @@ export function liveLog(category: LiveLogCategory, componentId: string | null, m
 /**
  * Warn-level log gated by config.
  */
-export function liveWarn(category: LiveLogCategory, componentId: string | null, message: string, ...args: unknown[]): void {
+export function liveWarn(
+  category: LiveLogCategory,
+  componentId: string | null,
+  message: string,
+  ...args: unknown[]
+): void {
   if (shouldLog(componentId, category)) {
     if (args.length > 0) {
       console.warn(message, ...args)

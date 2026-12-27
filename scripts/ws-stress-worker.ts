@@ -46,7 +46,9 @@ class StressClient {
       const timeout = setTimeout(() => reject(new Error('Connection timeout')), this.timeoutMs)
       this.ws = new WebSocket(url)
 
-      this.ws.onopen = () => { this.connected = true }
+      this.ws.onopen = () => {
+        this.connected = true
+      }
 
       this.ws.onmessage = (event) => {
         const parsed = JSON.parse(typeof event.data === 'string' ? event.data : event.data.toString())
@@ -61,9 +63,14 @@ class StressClient {
             continue
           }
 
-          const isResponse = msg.type === 'ACTION_RESPONSE' || msg.type === 'MESSAGE_RESPONSE' ||
-            msg.type === 'COMPONENT_MOUNTED' || msg.type === 'COMPONENT_REHYDRATED' ||
-            msg.type === 'AUTH_RESPONSE' || msg.type === 'ERROR' || msg.type === 'COMPONENT_PONG'
+          const isResponse =
+            msg.type === 'ACTION_RESPONSE' ||
+            msg.type === 'MESSAGE_RESPONSE' ||
+            msg.type === 'COMPONENT_MOUNTED' ||
+            msg.type === 'COMPONENT_REHYDRATED' ||
+            msg.type === 'AUTH_RESPONSE' ||
+            msg.type === 'ERROR' ||
+            msg.type === 'COMPONENT_PONG'
 
           if (isResponse && msg.requestId && this.pendingResolvers.has(msg.requestId)) {
             const resolver = this.pendingResolvers.get(msg.requestId)!
@@ -108,8 +115,14 @@ class StressClient {
       }, this.timeoutMs)
 
       this.pendingResolvers.set(id, {
-        resolve: (response) => { clearTimeout(timeout); resolve(response) },
-        reject: (err) => { clearTimeout(timeout); reject(err) },
+        resolve: (response) => {
+          clearTimeout(timeout)
+          resolve(response)
+        },
+        reject: (err) => {
+          clearTimeout(timeout)
+          reject(err)
+        },
       })
 
       this.ws.send(JSON.stringify(msg))
@@ -136,11 +149,13 @@ class StressClient {
 
   unmount(componentId: string): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({
-        type: 'COMPONENT_UNMOUNT',
-        componentId,
-        timestamp: Date.now(),
-      }))
+      this.ws.send(
+        JSON.stringify({
+          type: 'COMPONENT_UNMOUNT',
+          componentId,
+          timestamp: Date.now(),
+        }),
+      )
     }
   }
 
@@ -170,20 +185,34 @@ async function run(config: WorkerConfig) {
     const batch = Array.from({ length: Math.min(connectBatchSize, numClients - i) }, () => {
       const c = new StressClient(timeoutMs)
       clients.push(c)
-      return c.connect(wsUrl).then(() => true).catch((e) => { errors.push(e.message); return false })
+      return c
+        .connect(wsUrl)
+        .then(() => true)
+        .catch((e) => {
+          errors.push(e.message)
+          return false
+        })
     })
     const results = await Promise.all(batch)
     success += results.filter(Boolean).length
-    failed += results.filter(r => !r).length
+    failed += results.filter((r) => !r).length
     // Small delay between batches to let server process accept queue
     if (i + connectBatchSize < numClients) {
-      await new Promise(r => setTimeout(r, 50))
+      await new Promise((r) => setTimeout(r, 50))
     }
   }
 
-  report({ workerId, phase: 'connect', success, failed, rateLimited: 0, duration: Date.now() - t, errors: errors.slice(0, 5) })
+  report({
+    workerId,
+    phase: 'connect',
+    success,
+    failed,
+    rateLimited: 0,
+    duration: Date.now() - t,
+    errors: errors.slice(0, 5),
+  })
 
-  const connectedClients = clients.filter(c => c.connected)
+  const connectedClients = clients.filter((c) => c.connected)
 
   // Phase 2: Mount (in batches)
   t = Date.now()
@@ -196,16 +225,36 @@ async function run(config: WorkerConfig) {
   for (let i = 0; i < connectedClients.length; i += mountBatchSize) {
     const batch = connectedClients.slice(i, i + mountBatchSize).map((c, j) => {
       const clientRoom = config.isolatedRooms ? `${room}-${workerId}-${i + j}` : room
-      return c.mount('LiveCounter', clientRoom).then(r => {
-        if (r.success) { success++; return r.result?.componentId ?? null }
-        failed++; errors.push(r.error || 'mount failed'); return null
-      }).catch(e => { failed++; errors.push(e.message); return null })
+      return c
+        .mount('LiveCounter', clientRoom)
+        .then((r) => {
+          if (r.success) {
+            success++
+            return r.result?.componentId ?? null
+          }
+          failed++
+          errors.push(r.error || 'mount failed')
+          return null
+        })
+        .catch((e) => {
+          failed++
+          errors.push(e.message)
+          return null
+        })
     })
     const ids = await Promise.all(batch)
     compIds.push(...ids)
   }
 
-  report({ workerId, phase: 'mount', success, failed, rateLimited: 0, duration: Date.now() - t, errors: errors.slice(0, 5) })
+  report({
+    workerId,
+    phase: 'mount',
+    success,
+    failed,
+    rateLimited: 0,
+    duration: Date.now() - t,
+    errors: errors.slice(0, 5),
+  })
 
   // Phase 3: Action (each client increments once, in batches)
   t = Date.now()
@@ -218,17 +267,37 @@ async function run(config: WorkerConfig) {
   for (let i = 0; i < connectedClients.length; i += actionBatchSize) {
     const batch = connectedClients.slice(i, i + actionBatchSize).map((c, j) => {
       const cid = compIds[i + j]
-      if (!cid) { failed++; return Promise.resolve() }
-      return c.callAction(cid, 'increment', {}).then(r => {
-        if (r.success) success++
-        else if (r.error?.includes('Rate limit')) rateLimited++
-        else { failed++; errors.push(r.error || 'action failed') }
-      }).catch(e => { failed++; errors.push(e.message) })
+      if (!cid) {
+        failed++
+        return Promise.resolve()
+      }
+      return c
+        .callAction(cid, 'increment', {})
+        .then((r) => {
+          if (r.success) success++
+          else if (r.error?.includes('Rate limit')) rateLimited++
+          else {
+            failed++
+            errors.push(r.error || 'action failed')
+          }
+        })
+        .catch((e) => {
+          failed++
+          errors.push(e.message)
+        })
     })
     await Promise.all(batch)
   }
 
-  report({ workerId, phase: 'action', success, failed, rateLimited, duration: Date.now() - t, errors: errors.slice(0, 5) })
+  report({
+    workerId,
+    phase: 'action',
+    success,
+    failed,
+    rateLimited,
+    duration: Date.now() - t,
+    errors: errors.slice(0, 5),
+  })
 
   // Phase 4: Unmount + close
   t = Date.now()
@@ -237,10 +306,17 @@ async function run(config: WorkerConfig) {
     if (cid) connectedClients[i].unmount(cid)
   }
   // Small delay to let unmount messages flush
-  await new Promise(r => setTimeout(r, 100))
-  clients.forEach(c => c.close())
+  await new Promise((r) => setTimeout(r, 100))
+  clients.forEach((c) => c.close())
 
-  report({ workerId, phase: 'unmount', success: connectedClients.length, failed: 0, rateLimited: 0, duration: Date.now() - t })
+  report({
+    workerId,
+    phase: 'unmount',
+    success: connectedClients.length,
+    failed: 0,
+    rateLimited: 0,
+    duration: Date.now() - t,
+  })
 
   // Signal done
   report({ workerId, phase: 'done', success: 0, failed: 0, rateLimited: 0, duration: 0 })
@@ -248,7 +324,15 @@ async function run(config: WorkerConfig) {
 
 // Listen for config from main thread
 self.onmessage = (event: MessageEvent<WorkerConfig>) => {
-  run(event.data).catch(err => {
-    report({ workerId: event.data.workerId, phase: 'done', success: 0, failed: event.data.numClients, rateLimited: 0, duration: 0, errors: [err.message] })
+  run(event.data).catch((err) => {
+    report({
+      workerId: event.data.workerId,
+      phase: 'done',
+      success: 0,
+      failed: event.data.numClients,
+      rateLimited: 0,
+      duration: 0,
+      errors: [err.message],
+    })
   })
 }

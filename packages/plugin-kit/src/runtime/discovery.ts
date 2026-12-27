@@ -321,9 +321,7 @@ export class PluginDiscovery {
     const warnings: string[] = []
 
     if (plugin.name !== manifest.name) {
-      warnings.push(
-        `Plugin name mismatch: plugin exports '${plugin.name}' but manifest declares '${manifest.name}'`,
-      )
+      warnings.push(`Plugin name mismatch: plugin exports '${plugin.name}' but manifest declares '${manifest.name}'`)
     }
 
     if (plugin.version && plugin.version !== manifest.version) {
@@ -337,9 +335,7 @@ export class PluginDiscovery {
     // condição sem relação com hooks), derrubando o carregamento do plugin.
     const declaredHooks = manifest.fluxstack?.hooks
     if (Array.isArray(declaredHooks)) {
-      const implementedHooks = Object.keys(plugin).filter(
-        key => key.startsWith('on') || key === 'setup',
-      )
+      const implementedHooks = Object.keys(plugin).filter((key) => key.startsWith('on') || key === 'setup')
 
       for (const hook of declaredHooks) {
         if (!implementedHooks.includes(hook as string)) {

@@ -20,7 +20,7 @@ function bench(label: string, runs: number, fn: () => void) {
   const t0 = performance.now()
   for (let i = 0; i < runs; i++) fn()
   const elapsed = performance.now() - t0
-  console.log(`  ${label.padEnd(60)} ${(elapsed / runs * 1000).toFixed(2)}µs/op`)
+  console.log(`  ${label.padEnd(60)} ${((elapsed / runs) * 1000).toFixed(2)}µs/op`)
 }
 
 describe('Optimization baselines', () => {
@@ -73,8 +73,18 @@ describe('Optimization baselines', () => {
     const small = new BinaryStateCodec({ x: 0, y: 0, hp: 0 }, { x: 'float32', y: 'float32', hp: 'uint16' })
     const big = new BinaryStateCodec(
       { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0, h: 0, i: 0, j: 0 },
-      { a: 'float32', b: 'float32', c: 'float32', d: 'float32', e: 'float32',
-        f: 'float32', g: 'float32', h: 'float32', i: 'float32', j: 'float32' },
+      {
+        a: 'float32',
+        b: 'float32',
+        c: 'float32',
+        d: 'float32',
+        e: 'float32',
+        f: 'float32',
+        g: 'float32',
+        h: 'float32',
+        i: 'float32',
+        j: 'float32',
+      },
     )
 
     bench('small delta (1 field, 3-field schema)', 100_000, () => {

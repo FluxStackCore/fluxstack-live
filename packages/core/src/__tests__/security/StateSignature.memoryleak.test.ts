@@ -13,7 +13,7 @@ describe('BUG: StateSignatureManager memory leak — backups never cleaned', () 
   }
 
   afterEach(() => {
-    instances.forEach(m => m.shutdown())
+    instances.forEach((m) => m.shutdown())
     instances.length = 0
   })
 
@@ -35,7 +35,7 @@ describe('BUG: StateSignatureManager memory leak — backups never cleaned', () 
     // BUG: There's no public method to clear backups for a component.
     // clearBackups() should exist but doesn't.
     if (typeof (manager as any).clearBackups === 'function') {
-      (manager as any).clearBackups('comp-0')
+      ;(manager as any).clearBackups('comp-0')
       expect(manager.getBackups('comp-0')).toHaveLength(0)
     } else {
       // BUG CONFIRMED: no way to clean up backups
@@ -63,7 +63,7 @@ describe('BUG: StateSignatureManager memory leak — backups never cleaned', () 
     // After clearing all, should be 0
     for (let i = 0; i < 1000; i++) {
       if (typeof (manager as any).clearBackups === 'function') {
-        (manager as any).clearBackups(`ephemeral-${i}`)
+        ;(manager as any).clearBackups(`ephemeral-${i}`)
       }
     }
 

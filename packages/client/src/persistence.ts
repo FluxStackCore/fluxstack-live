@@ -34,7 +34,12 @@ export interface PersistenceKeyParts {
 export function persistenceKey({ component, room, userId, props, persistKey }: PersistenceKeyParts): string {
   let identity: string
   try {
-    identity = JSON.stringify([room ?? null, userId ?? null, persistKey ?? null, persistKey === undefined ? props : null])
+    identity = JSON.stringify([
+      room ?? null,
+      userId ?? null,
+      persistKey ?? null,
+      persistKey === undefined ? props : null,
+    ])
   } catch {
     identity = JSON.stringify([room ?? null, userId ?? null, persistKey ?? null, null])
   }
@@ -83,9 +88,16 @@ export function persistState(
   try {
     // Só ao criar um registro; as renovações (até uma por segundo) não varrem nada.
     if (localStorage.getItem(`${STORAGE_KEY_PREFIX}${name}`) === null) pruneExpired()
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}${name}`, JSON.stringify({
-      componentName: name, signedState, room, userId, lastUpdate: Date.now(),
-    }))
+    localStorage.setItem(
+      `${STORAGE_KEY_PREFIX}${name}`,
+      JSON.stringify({
+        componentName: name,
+        signedState,
+        room,
+        userId,
+        lastUpdate: Date.now(),
+      }),
+    )
   } catch (e) {
     if (typeof console !== 'undefined') {
       console.warn(`[fluxstack] Failed to persist state for '${name}':`, e instanceof Error ? e.message : e)
@@ -115,12 +127,16 @@ export function getPersistedState(enabled: boolean, name: string): PersistedStat
       userId: typeof parsed.userId === 'string' ? parsed.userId : undefined,
       lastUpdate: parsed.lastUpdate,
     }
-  } catch { return null }
+  } catch {
+    return null
+  }
 }
 
 export function clearPersistedState(enabled: boolean, name: string): void {
   if (!enabled || !hasStorage()) return
-  try { localStorage.removeItem(`${STORAGE_KEY_PREFIX}${name}`) } catch {}
+  try {
+    localStorage.removeItem(`${STORAGE_KEY_PREFIX}${name}`)
+  } catch {}
 }
 
 /**

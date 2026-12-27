@@ -83,13 +83,12 @@ function ts(): string {
 export function formatMessage(msg: WireMessage, direction: 'IN' | 'OUT', opts: FormatOptions): string | null {
   const type: string = msg.type ?? '?'
 
-  if (opts.quiet && (type === 'COMPONENT_PING' || type === 'COMPONENT_PONG' || type === 'PING' || type === 'PONG')) return null
+  if (opts.quiet && (type === 'COMPONENT_PING' || type === 'COMPONENT_PONG' || type === 'PING' || type === 'PONG'))
+    return null
   if (opts.filter && type !== opts.filter) return null
 
   const time = color(ts(), C.gray)
-  const dir = direction === 'IN'
-    ? color(' \u25bc IN ', C.green, C.bold)
-    : color(' \u25b2 OUT', C.blue, C.bold)
+  const dir = direction === 'IN' ? color(' \u25bc IN ', C.green, C.bold) : color(' \u25b2 OUT', C.blue, C.bold)
   const t = color(` ${type} `, colorForType(type), C.bold)
 
   if (opts.raw) {
@@ -177,7 +176,8 @@ export function formatMessage(msg: WireMessage, direction: 'IN' | 'OUT', opts: F
       const roomId = msg.roomId ?? msg.payload?.roomId
       const event = msg.event ?? msg.payload?.event
       lines.push(color(`  room: ${roomId ?? '?'}  event: ${event ?? '?'}`, C.yellow))
-      if (msg.payload?.data ?? msg.data) lines.push(color(`  data: ${summarize(msg.payload?.data ?? msg.data, 120)}`, C.white))
+      if (msg.payload?.data ?? msg.data)
+        lines.push(color(`  data: ${summarize(msg.payload?.data ?? msg.data, 120)}`, C.white))
       break
     }
 
@@ -203,17 +203,24 @@ export function formatMessage(msg: WireMessage, direction: 'IN' | 'OUT', opts: F
 }
 
 /** Format a decoded binary room frame */
-export function formatBinaryFrame(frame: {
-  frameType: number
-  componentId: string
-  roomId: string
-  event: string
-  data: unknown
-}, opts: FormatOptions): string | null {
-  const typeLabel = frame.frameType === 0x01 ? 'BIN_STATE_DELTA'
-    : frame.frameType === 0x02 ? 'BIN_ROOM_EVENT'
-    : frame.frameType === 0x03 ? 'BIN_ROOM_STATE'
-    : `BIN_0x${frame.frameType.toString(16).padStart(2, '0')}`
+export function formatBinaryFrame(
+  frame: {
+    frameType: number
+    componentId: string
+    roomId: string
+    event: string
+    data: unknown
+  },
+  opts: FormatOptions,
+): string | null {
+  const typeLabel =
+    frame.frameType === 0x01
+      ? 'BIN_STATE_DELTA'
+      : frame.frameType === 0x02
+        ? 'BIN_ROOM_EVENT'
+        : frame.frameType === 0x03
+          ? 'BIN_ROOM_STATE'
+          : `BIN_0x${frame.frameType.toString(16).padStart(2, '0')}`
 
   if (opts.filter && opts.filter !== typeLabel && opts.filter !== 'BINARY') return null
 
@@ -226,7 +233,9 @@ export function formatBinaryFrame(frame: {
   if (frame.data instanceof Uint8Array) {
     // 0x01: payload do encoder custom do componente — mostra tamanho + prévia hex
     const hex = Array.from(frame.data.subarray(0, 32), (b) => b.toString(16).padStart(2, '0')).join(' ')
-    lines.push(color(`  payload: ${frame.data.byteLength} bytes  ${hex}${frame.data.byteLength > 32 ? ' …' : ''}`, C.white))
+    lines.push(
+      color(`  payload: ${frame.data.byteLength} bytes  ${hex}${frame.data.byteLength > 32 ? ' …' : ''}`, C.white),
+    )
   } else {
     lines.push(color(`  room: ${frame.roomId}  event: ${frame.event}`, C.yellow))
     lines.push(color(`  data: ${summarize(frame.data, 200)}`, C.white))

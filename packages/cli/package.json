@@ -40,7 +40,15 @@
     "directory": "packages/cli"
   },
   "license": "MIT",
-  "keywords": ["websocket", "inspector", "cli", "devtools", "realtime", "live-components", "fluxstack"],
+  "keywords": [
+    "websocket",
+    "inspector",
+    "cli",
+    "devtools",
+    "realtime",
+    "live-components",
+    "fluxstack"
+  ],
   "engines": {
     "node": ">=18.0.0"
   }

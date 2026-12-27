@@ -26,7 +26,7 @@ describe.skipIf(!REDIS_UP)('RedisClusterAdapter — corrupted data handling', ()
     } catch {
       throw new Error(
         `Redis not available at ${REDIS_HOST}:${REDIS_PORT}. ` +
-        `Run: docker run -d --name fluxstack-test-redis -p ${REDIS_PORT}:6379 redis:7-alpine`
+          `Run: docker run -d --name fluxstack-test-redis -p ${REDIS_PORT}:6379 redis:7-alpine`,
       )
     }
   })

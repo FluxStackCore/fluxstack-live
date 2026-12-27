@@ -214,16 +214,13 @@ export abstract class LiveRoom<
 /** Extract the public state type from a LiveRoom subclass */
 // Inferência pelos campos (e não por `R extends LiveRoom<infer S, ...>`): funciona
 // para qualquer subclasse sem depender da variância dos genéricos.
-export type InferRoomState<R> =
-  R extends { state: infer S } ? S : Record<string, unknown>
+export type InferRoomState<R> = R extends { state: infer S } ? S : Record<string, unknown>
 
 /** Extract the private meta type from a LiveRoom subclass */
-export type InferRoomMeta<R> =
-  R extends { meta: infer M } ? M : Record<string, unknown>
+export type InferRoomMeta<R> = R extends { meta: infer M } ? M : Record<string, unknown>
 
 /** Extract the events type from a LiveRoom subclass */
-export type InferRoomEvents<R> =
-  R extends { readonly $events: infer E } ? E : Record<string, unknown>
+export type InferRoomEvents<R> = R extends { readonly $events: infer E } ? E : Record<string, unknown>
 
 /** Qualquer LiveRoom, com os genéricos apagados (coleções heterogêneas). */
 export type AnyLiveRoom = LiveRoom<object, object, object>

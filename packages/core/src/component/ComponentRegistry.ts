@@ -10,7 +10,13 @@ import { SignedStateRenewer } from './SignedStateRenewer'
 import { internals } from './internals'
 import type { GenericWebSocket, LiveWSData } from '../transport/types'
 import { queuePreSerialized, sendImmediate } from '../transport/WsSendBatcher'
-import type { LiveMessage, LiveMessageType, BroadcastMessage, ComponentDefinition, RegistryClientMessage } from '../protocol/messages'
+import type {
+  LiveMessage,
+  LiveMessageType,
+  BroadcastMessage,
+  ComponentDefinition,
+  RegistryClientMessage,
+} from '../protocol/messages'
 import { isRecord } from '../protocol/validation'
 import { ANONYMOUS_CONTEXT } from '../auth/LiveAuthContext'
 import type { LiveAuthManager } from '../auth/LiveAuthManager'
@@ -87,7 +93,6 @@ interface RemoteSingletonEntry {
   connections: Map<string, GenericWebSocket>
 }
 
-
 /**
  * Log de erros que antes eram engolidos em silêncio (`catch {}`).
  * Hooks de lifecycle e persistência do cluster não derrubam o fluxo,
@@ -161,12 +166,16 @@ export class ComponentRegistry {
       const message = JSON.stringify({
         type: 'STATE_DELTA',
         componentId,
-        payload: { delta }
+        payload: { delta },
       })
       const dead: string[] = []
       for (const [connId, ws] of remote.connections) {
         if (ws.readyState === 1) {
-          try { ws.send(message) } catch { dead.push(connId) }
+          try {
+            ws.send(message)
+          } catch {
+            dead.push(connId)
+          }
         } else {
           dead.push(connId)
         }
@@ -180,16 +189,22 @@ export class ComponentRegistry {
       if (!singleton) return
 
       // Save final state before losing ownership
-      this.cluster!.saveSingletonState(componentName, singleton.instance.getSerializableState()).catch(logSwallowed('cluster.saveSingletonState'))
+      this.cluster!.saveSingletonState(componentName, singleton.instance.getSerializableState()).catch(
+        logSwallowed('cluster.saveSingletonState'),
+      )
 
       // Notify all local clients that this singleton is being destroyed
       const errorMsg = JSON.stringify({
         type: 'ERROR',
         componentId: singleton.instance.id,
-        payload: { error: 'OWNERSHIP_LOST: singleton moved to another server' }
+        payload: { error: 'OWNERSHIP_LOST: singleton moved to another server' },
       })
       for (const [, ws] of singleton.connections) {
-        try { ws.send(errorMsg) } catch { /* conexão já fechada */ }
+        try {
+          ws.send(errorMsg)
+        } catch {
+          /* conexão já fechada */
+        }
       }
 
       // Clean up local singleton
@@ -203,7 +218,12 @@ export class ComponentRegistry {
         // Split-brain protection: verify we still own this singleton before executing
         const stillOwner = await this.cluster!.verifySingletonOwnership(request.componentName)
         if (!stillOwner) {
-          return { success: false, error: 'OWNERSHIP_LOST: this instance no longer owns the singleton', code: 'OWNERSHIP_LOST', requestId: request.requestId }
+          return {
+            success: false,
+            error: 'OWNERSHIP_LOST: this instance no longer owns the singleton',
+            code: 'OWNERSHIP_LOST',
+            requestId: request.requestId,
+          }
         }
 
         // Identidade do usuário que originou a chamada na outra instância.
@@ -217,7 +237,12 @@ export class ComponentRegistry {
         })
         return { success: true, result, requestId: request.requestId }
       } catch (error) {
-        return { success: false, error: errorMessage(error), code: errorCode(error, 'ACTION_FAILED'), requestId: request.requestId }
+        return {
+          success: false,
+          error: errorMessage(error),
+          code: errorCode(error, 'ACTION_FAILED'),
+          requestId: request.requestId,
+        }
       }
     })
   }
@@ -252,7 +277,7 @@ export class ComponentRegistry {
             const fullPath = path.join(componentsPath, file)
             const module: Record<string, unknown> = await import(fullPath)
 
-            Object.keys(module).forEach(exportName => {
+            Object.keys(module).forEach((exportName) => {
               const exportedItem = module[exportName]
               if (this.isLiveComponentClass(exportedItem)) {
                 // Prefer static componentName over export name
@@ -278,9 +303,13 @@ export class ComponentRegistry {
       if (typeof (cls as { componentName?: unknown }).componentName === 'string') return true
 
       // Check prototype chain for LiveComponent methods (bundler-safe)
-      if (cls.prototype && typeof cls.prototype.executeAction === 'function' &&
-          typeof cls.prototype.setState === 'function' &&
-          typeof cls.prototype.getSerializableState === 'function') return true
+      if (
+        cls.prototype &&
+        typeof cls.prototype.executeAction === 'function' &&
+        typeof cls.prototype.setState === 'function' &&
+        typeof cls.prototype.getSerializableState === 'function'
+      )
+        return true
 
       // Fallback: walk prototype chain checking class name
       // tsup/esbuild may rename LiveComponent to _LiveComponent in bundles
@@ -291,14 +320,21 @@ export class ComponentRegistry {
         prototype = Object.getPrototypeOf(prototype)
       }
       return false
-    } catch { return false }
+    } catch {
+      return false
+    }
   }
 
   async mountComponent(
     ws: GenericWebSocket,
     componentName: string,
     props: Record<string, unknown> = {},
-    options?: { room?: string | undefined; userId?: string | undefined; version?: string | undefined; debugLabel?: string | undefined }
+    options?: {
+      room?: string | undefined
+      userId?: string | undefined
+      version?: string | undefined
+      debugLabel?: string | undefined
+    },
   ): Promise<{ componentId: string; initialState: unknown; signedState: unknown }> {
     const startTime = Date.now()
 
@@ -316,7 +352,7 @@ export class ComponentRegistry {
           const variations = [
             componentName + 'Component',
             componentName.charAt(0).toUpperCase() + componentName.slice(1) + 'Component',
-            componentName.charAt(0).toUpperCase() + componentName.slice(1)
+            componentName.charAt(0).toUpperCase() + componentName.slice(1),
           ]
           for (const variation of variations) {
             ComponentClass = this.autoDiscoveredComponents.get(variation) ?? null
@@ -347,13 +383,20 @@ export class ComponentRegistry {
           const currentState = existing.instance.getSerializableState()
           const signedState = this.signComponentState(existing.instance, componentName, currentState)
 
-          sendImmediate(ws, JSON.stringify({
-            type: 'STATE_UPDATE',
-            componentId: existing.instance.id,
-            payload: { state: currentState, signedState },
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'STATE_UPDATE',
+              componentId: existing.instance.id,
+              payload: { state: currentState, signedState },
+            }),
+          )
 
-          try { internals(existing.instance).onClientJoin(connId, existing.connections.size) } catch (err) { logSwallowed('onClientJoin')(err) }
+          try {
+            internals(existing.instance).onClientJoin(connId, existing.connections.size)
+          } catch (err) {
+            logSwallowed('onClientJoin')(err)
+          }
 
           return { componentId: existing.instance.id, initialState: currentState, signedState }
         }
@@ -365,11 +408,14 @@ export class ComponentRegistry {
           this.ensureWsData(ws, options?.userId)
           existingRemote.connections.set(connId, ws)
 
-          sendImmediate(ws, JSON.stringify({
-            type: 'STATE_UPDATE',
-            componentId: existingRemote.componentId,
-            payload: { state: existingRemote.lastState }
-          }))
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'STATE_UPDATE',
+              componentId: existingRemote.componentId,
+              payload: { state: existingRemote.lastState },
+            }),
+          )
 
           return { componentId: existingRemote.componentId, initialState: existingRemote.lastState, signedState: null }
         }
@@ -392,15 +438,18 @@ export class ComponentRegistry {
                 componentId: owner.componentId,
                 ownerInstanceId: owner.instanceId,
                 lastState: isRecord(stored?.state) ? stored.state : {},
-                connections: new Map([[connId, ws]])
+                connections: new Map([[connId, ws]]),
               }
               this.remoteSingletons.set(componentName, remote)
 
-              sendImmediate(ws, JSON.stringify({
-                type: 'STATE_UPDATE',
-                componentId: owner.componentId,
-                payload: { state: remote.lastState }
-              }))
+              sendImmediate(
+                ws,
+                JSON.stringify({
+                  type: 'STATE_UPDATE',
+                  componentId: owner.componentId,
+                  payload: { state: remote.lastState },
+                }),
+              )
 
               return { componentId: owner.componentId, initialState: remote.lastState, signedState: null }
             }
@@ -449,7 +498,9 @@ export class ComponentRegistry {
         if (this.cluster) {
           const singletonState = component.getSerializableState()
           this.cluster.saveState(component.id, componentName, singletonState).catch(logSwallowed('cluster.saveState'))
-          this.cluster.saveSingletonState(componentName, singletonState).catch(logSwallowed('cluster.saveSingletonState'))
+          this.cluster
+            .saveSingletonState(componentName, singletonState)
+            .catch(logSwallowed('cluster.saveSingletonState'))
         }
 
         internals(component)[EMIT_OVERRIDE_KEY] = (type: string, payload: unknown) => {
@@ -459,14 +510,18 @@ export class ComponentRegistry {
             componentId: component.id,
             payload,
             userId: component.userId,
-            room: component.room
+            room: component.room,
           }
           const serialized = JSON.stringify(message)
           const singleton = this.singletons.get(componentName)
           if (singleton) {
             const dead: string[] = []
             for (const [cId, cWs] of singleton.connections) {
-              try { cWs.send(serialized) } catch { dead.push(cId) }
+              try {
+                cWs.send(serialized)
+              } catch {
+                dead.push(cId)
+              }
             }
             for (const cId of dead) singleton.connections.delete(cId)
           }
@@ -474,13 +529,21 @@ export class ComponentRegistry {
           // Cluster: publish delta and save state for remote instances
           if (this.cluster && type === 'STATE_DELTA' && isRecord(payload) && payload.delta) {
             const clusterState = component.getSerializableState()
-            this.cluster.publishDelta(component.id, componentName, payload.delta).catch(logSwallowed('cluster.publishDelta'))
+            this.cluster
+              .publishDelta(component.id, componentName, payload.delta)
+              .catch(logSwallowed('cluster.publishDelta'))
             this.cluster.saveState(component.id, componentName, clusterState).catch(logSwallowed('cluster.saveState'))
-            this.cluster.saveSingletonState(componentName, clusterState).catch(logSwallowed('cluster.saveSingletonState'))
+            this.cluster
+              .saveSingletonState(componentName, clusterState)
+              .catch(logSwallowed('cluster.saveSingletonState'))
           }
         }
 
-        try { internals(component).onClientJoin(connId, 1) } catch (err) { logSwallowed('onClientJoin')(err) }
+        try {
+          internals(component).onClientJoin(connId, 1)
+        } catch (err) {
+          logSwallowed('onClientJoin')(err)
+        }
       }
 
       // Metrics & logging
@@ -499,13 +562,22 @@ export class ComponentRegistry {
 
       internals(component).emit('STATE_UPDATE', {
         state: mountState,
-        signedState
+        signedState,
       })
 
       // Lifecycle hooks
-      try { internals(component).onConnect() } catch (err) { logSwallowed('onConnect')(err) }
-      try { await internals(component).onMount() } catch (err) {
-        internals(component).emit('ERROR', { action: 'onMount', error: `Mount initialization failed: ${errorMessage(err)}` })
+      try {
+        internals(component).onConnect()
+      } catch (err) {
+        logSwallowed('onConnect')(err)
+      }
+      try {
+        await internals(component).onMount()
+      } catch (err) {
+        internals(component).emit('ERROR', {
+          action: 'onMount',
+          error: `Mount initialization failed: ${errorMessage(err)}`,
+        })
       }
 
       // Re-read state after onMount (hook may have changed it)
@@ -528,11 +600,12 @@ export class ComponentRegistry {
     componentName: string,
     signedState: SignedState,
     ws: GenericWebSocket,
-    options?: { room?: string | undefined; userId?: string | undefined }
+    options?: { room?: string | undefined; userId?: string | undefined },
   ): Promise<{ success: boolean; newComponentId?: string; error?: string; code?: AnyLiveErrorCode }> {
     try {
       const validation = this.stateSignature.validateState(signedState, { skipNonce: true })
-      if (!validation.valid) return { success: false, error: validation.error || 'Invalid state signature', code: 'INVALID_STATE' }
+      if (!validation.valid)
+        return { success: false, error: validation.error || 'Invalid state signature', code: 'INVALID_STATE' }
 
       const definition = this.definitions.get(componentName)
       let ComponentClass: LiveComponentClass | null = null
@@ -544,19 +617,25 @@ export class ComponentRegistry {
       } else {
         ComponentClass = this.autoDiscoveredComponents.get(componentName) ?? null
         if (!ComponentClass) {
-          const variations = [componentName + 'Component', componentName.charAt(0).toUpperCase() + componentName.slice(1) + 'Component', componentName.charAt(0).toUpperCase() + componentName.slice(1)]
+          const variations = [
+            componentName + 'Component',
+            componentName.charAt(0).toUpperCase() + componentName.slice(1) + 'Component',
+            componentName.charAt(0).toUpperCase() + componentName.slice(1),
+          ]
           for (const variation of variations) {
             ComponentClass = this.autoDiscoveredComponents.get(variation) ?? null
             if (ComponentClass) break
           }
         }
-        if (!ComponentClass) return { success: false, error: `Component '${componentName}' not found`, code: 'COMPONENT_NOT_FOUND' }
+        if (!ComponentClass)
+          return { success: false, error: `Component '${componentName}' not found`, code: 'COMPONENT_NOT_FOUND' }
       }
 
       // Auth check
       const authContext = ws.data?.authContext || ANONYMOUS_CONTEXT
       const authResult = await this.authManager.authorizeComponent(authContext, ComponentClass.auth)
-      if (!authResult.allowed) return { success: false, error: `AUTH_DENIED: ${authResult.reason}`, code: 'AUTH_DENIED' }
+      if (!authResult.allowed)
+        return { success: false, error: `AUTH_DENIED: ${authResult.reason}`, code: 'AUTH_DENIED' }
 
       const clientState = this.stateSignature.extractData(signedState)
 
@@ -594,19 +673,33 @@ export class ComponentRegistry {
       registerComponentLogging(component.id, ComponentClass.logging)
 
       const rehydratedState = component.getSerializableState()
-      const newSignedState = this.signComponentState(component, componentName, rehydratedState, { version: signedState.version + 1 })
+      const newSignedState = this.signComponentState(component, componentName, rehydratedState, {
+        version: signedState.version + 1,
+      })
       this.installSignatureRenewal(component)
 
       internals(component).emit('STATE_REHYDRATED', {
         state: rehydratedState,
         signedState: newSignedState,
         oldComponentId: componentId,
-        newComponentId: component.id
+        newComponentId: component.id,
       })
 
-      try { internals(component).onConnect() } catch (err) { logSwallowed('onConnect')(err) }
-      try { internals(component).onRehydrate(cleanState) } catch (err) { logSwallowed('onRehydrate')(err) }
-      try { await internals(component).onMount() } catch (err) { logSwallowed('onMount')(err) }
+      try {
+        internals(component).onConnect()
+      } catch (err) {
+        logSwallowed('onConnect')(err)
+      }
+      try {
+        internals(component).onRehydrate(cleanState)
+      } catch (err) {
+        logSwallowed('onRehydrate')(err)
+      }
+      try {
+        await internals(component).onMount()
+      } catch (err) {
+        logSwallowed('onMount')(err)
+      }
 
       return { success: true, newComponentId: component.id }
     } catch (error) {
@@ -616,12 +709,12 @@ export class ComponentRegistry {
 
   private ensureWsData(ws: GenericWebSocket, userId?: string): void {
     if (!ws.data) {
-      (ws as { data: LiveWSData }).data = {
-        connectionId: (this._generateId ? this._generateId() : defaultGenerateId()),
+      ;(ws as { data: LiveWSData }).data = {
+        connectionId: this._generateId ? this._generateId() : defaultGenerateId(),
         components: new Map(),
         subscriptions: new Set(),
         connectedAt: new Date(),
-        userId
+        userId,
       }
     }
     if (!ws.data.components) ws.data.components = new Map()
@@ -640,12 +733,17 @@ export class ComponentRegistry {
       if (singleton.connections.size === 0) {
         // Capture final state synchronously BEFORE cleanup destroys the instance
         const finalState = singleton.instance.getSerializableState()
-        try { internals(singleton.instance).onDisconnect() } catch (err) { logSwallowed('onDisconnect')(err) }
+        try {
+          internals(singleton.instance).onDisconnect()
+        } catch (err) {
+          logSwallowed('onDisconnect')(err)
+        }
         this.cleanupComponent(componentId)
         this.singletons.delete(name)
         // Save state to Redis, THEN release claim (must be sequential to avoid race)
         if (this.cluster) {
-          this.cluster.saveSingletonState(name, finalState)
+          this.cluster
+            .saveSingletonState(name, finalState)
             .then(() => this.cluster!.releaseSingleton(name))
             .then(() => this.cluster!.deleteState(componentId))
             .catch(logSwallowed('cluster.release'))
@@ -685,7 +783,11 @@ export class ComponentRegistry {
       if (this.isSingletonComponent(componentId)) {
         const singleton = this.singletons.get(this.getSingletonName(componentId) || '')
         const remaining = singleton ? singleton.connections.size - 1 : 0
-        try { internals(component).onClientLeave(connId || 'unknown', Math.max(0, remaining)) } catch (err) { logSwallowed('onClientLeave')(err) }
+        try {
+          internals(component).onClientLeave(connId || 'unknown', Math.max(0, remaining))
+        } catch (err) {
+          logSwallowed('onClientLeave')(err)
+        }
       }
 
       if (this.removeSingletonConnection(componentId, connId, 'unmount')) return
@@ -732,7 +834,14 @@ export class ComponentRegistry {
     if (actionAuth) {
       const authContext = caller?.auth || component.$auth || ANONYMOUS_CONTEXT
       const componentName = componentClass.componentName || componentClass.name
-      const authResult = await this.authManager.authorizeAction(authContext, componentName, action, actionAuth, undefined, payload)
+      const authResult = await this.authManager.authorizeAction(
+        authContext,
+        componentName,
+        action,
+        actionAuth,
+        undefined,
+        payload,
+      )
       if (!authResult.allowed) throw new LiveError('AUTH_DENIED', `AUTH_DENIED: ${authResult.reason}`)
     }
 
@@ -790,26 +899,24 @@ export class ComponentRegistry {
       throw new LiveError(
         'PROPERTY_REJECTED',
         `PROPERTY_UPDATE rejected: '${property}' is server-only ` +
-        `($-prefixed fields cannot be written by the client). ` +
-        `Use a server action to mutate it.`
+          `($-prefixed fields cannot be written by the client). ` +
+          `Use a server action to mutate it.`,
       )
     }
 
     // (3) Allowlist check.
     const componentClass = component.constructor as LiveComponentClass
     const explicit = componentClass.updatableFields
-    const defaults = componentClass.defaultState
-      ? Object.keys(componentClass.defaultState)
-      : []
+    const defaults = componentClass.defaultState ? Object.keys(componentClass.defaultState) : []
     const allowed = explicit ?? defaults
 
     if (!allowed.includes(property)) {
       throw new LiveError(
         'PROPERTY_REJECTED',
         `PROPERTY_UPDATE rejected: '${property}' is not an updatable field of ` +
-        `'${componentClass.componentName || componentClass.name}'. ` +
-        `Allowed: [${allowed.join(', ')}]. ` +
-        `Declare it in 'static defaultState' or 'static updatableFields' to allow client writes.`
+          `'${componentClass.componentName || componentClass.name}'. ` +
+          `Allowed: [${allowed.join(', ')}]. ` +
+          `Declare it in 'static defaultState' or 'static updatableFields' to allow client writes.`,
       )
     }
 
@@ -844,7 +951,7 @@ export class ComponentRegistry {
       type: 'BROADCAST',
       componentId: senderComponentId || 'system',
       payload: { type: message.type, data: message.payload },
-      room: message.room
+      room: message.room,
     }
 
     // Serialize once, send pre-serialized to all connections
@@ -858,7 +965,10 @@ export class ComponentRegistry {
     }
   }
 
-  async handleMessage(ws: GenericWebSocket, message: RegistryClientMessage): Promise<{ success: boolean; result?: unknown; error?: string; code?: AnyLiveErrorCode } | null> {
+  async handleMessage(
+    ws: GenericWebSocket,
+    message: RegistryClientMessage,
+  ): Promise<{ success: boolean; result?: unknown; error?: string; code?: AnyLiveErrorCode } | null> {
     try {
       switch (message.type) {
         case 'COMPONENT_MOUNT': {
@@ -866,7 +976,7 @@ export class ComponentRegistry {
             room: message.payload.room,
             // userId enviado pelo cliente é IGNORADO (impersonação). Só auth do server.
             userId: this.trustedUserId(ws),
-            debugLabel: message.payload.debugLabel
+            debugLabel: message.payload.debugLabel,
           })
           return { success: true, result: mountResult }
         }
@@ -900,7 +1010,8 @@ export class ComponentRegistry {
               callerSession: caller.auth.authenticated ? caller.auth.session : undefined,
             }
             const response = await this.cluster.forwardAction(request)
-            if (!response.success) throw new LiveError(response.code ?? 'ACTION_FAILED', response.error || 'Remote action failed')
+            if (!response.success)
+              throw new LiveError(response.code ?? 'ACTION_FAILED', response.error || 'Remote action failed')
             if (message.expectResponse) return { success: true, result: response.result }
             return null
           }
@@ -913,7 +1024,12 @@ export class ComponentRegistry {
             if (message.expectResponse) return { success: true, result: actionResult }
             return null
           } catch (error) {
-            this.performanceMonitor.recordActionTime(message.componentId, message.action, Date.now() - actionStart, toError(error))
+            this.performanceMonitor.recordActionTime(
+              message.componentId,
+              message.action,
+              Date.now() - actionStart,
+              toError(error),
+            )
             throw error
           }
         }
@@ -944,7 +1060,11 @@ export class ComponentRegistry {
     for (const componentId of componentsToCleanup) {
       const component = this.components.get(componentId)
       if (component && !this.isSingletonComponent(componentId)) {
-        try { internals(component).onDisconnect() } catch (err) { logSwallowed('onDisconnect')(err) }
+        try {
+          internals(component).onDisconnect()
+        } catch (err) {
+          logSwallowed('onDisconnect')(err)
+        }
       }
       if (!this.removeSingletonConnection(componentId, connId || undefined, 'disconnect')) {
         this.cleanupComponent(componentId)
@@ -986,12 +1106,17 @@ export class ComponentRegistry {
         const currentState = component.getSerializableState()
         const signedState = this.signComponentState(component, componentName, currentState)
 
-        sendImmediate(ws, JSON.stringify({
-          type: 'STATE_UPDATE',
-          componentId: component.id,
-          payload: { state: currentState, signedState },
-        }))
-      } catch { /* best-effort recovery — never break the send path */ }
+        sendImmediate(
+          ws,
+          JSON.stringify({
+            type: 'STATE_UPDATE',
+            componentId: component.id,
+            payload: { state: currentState, signedState },
+          }),
+        )
+      } catch {
+        /* best-effort recovery — never break the send path */
+      }
     }
   }
 
@@ -1010,15 +1135,19 @@ export class ComponentRegistry {
   ): SignedState {
     const previous = this.signatureMeta.get(component.id)
     const version = opts.version ?? (previous ? previous.version + 1 : 1)
-    const signedState = this.stateSignature.signState(component.id, {
-      ...state,
-      __componentName: componentName,
-      // Dono: só quem estava logado pode retomar este estado (ver rehydrateComponent).
-      // Singleton não tem dono: o estado e a assinatura são de todos os conectados.
-      __owner: (component.constructor as LiveComponentClass).singleton === true
-        ? undefined
-        : component.$auth?.session?.id,
-    }, version, { compress: true, backup: opts.backup ?? true })
+    const signedState = this.stateSignature.signState(
+      component.id,
+      {
+        ...state,
+        __componentName: componentName,
+        // Dono: só quem estava logado pode retomar este estado (ver rehydrateComponent).
+        // Singleton não tem dono: o estado e a assinatura são de todos os conectados.
+        __owner:
+          (component.constructor as LiveComponentClass).singleton === true ? undefined : component.$auth?.session?.id,
+      },
+      version,
+      { compress: true, backup: opts.backup ?? true },
+    )
     this.signatureMeta.set(component.id, { name: componentName, version })
     this.signatureRenewer.markSigned(component.id)
     return signedState
@@ -1041,7 +1170,9 @@ export class ComponentRegistry {
     const component = this.components.get(componentId)
     const meta = this.signatureMeta.get(componentId)
     if (!component || !meta) return
-    const signedState = this.signComponentState(component, meta.name, component.getSerializableState(), { backup: false })
+    const signedState = this.signComponentState(component, meta.name, component.getSerializableState(), {
+      backup: false,
+    })
     internals(component).emit('STATE_SIGNATURE', { signedState })
   }
 
@@ -1058,14 +1189,20 @@ export class ComponentRegistry {
       rooms: this.rooms.size,
       connections: this.wsConnections.size,
       singletons: Object.fromEntries(
-        Array.from(this.singletons.entries()).map(([name, s]) => [name, { componentId: s.instance.id, connections: s.connections.size }])
+        Array.from(this.singletons.entries()).map(([name, s]) => [
+          name,
+          { componentId: s.instance.id, connections: s.connections.size },
+        ]),
       ),
       remoteSingletons: Object.fromEntries(
-        Array.from(this.remoteSingletons.entries()).map(([name, r]) => [name, { componentId: r.componentId, ownerInstanceId: r.ownerInstanceId, connections: r.connections.size }])
+        Array.from(this.remoteSingletons.entries()).map(([name, r]) => [
+          name,
+          { componentId: r.componentId, ownerInstanceId: r.ownerInstanceId, connections: r.connections.size },
+        ]),
       ),
       roomDetails: Object.fromEntries(
-        Array.from(this.rooms.entries()).map(([roomId, components]) => [roomId, components.size])
-      )
+        Array.from(this.rooms.entries()).map(([roomId, components]) => [roomId, components.size]),
+      ),
     }
   }
 
@@ -1099,13 +1236,17 @@ export class ComponentRegistry {
       dependencies: [],
       services: new Map(),
       metrics: { renderCount: 0, actionCount: 0, errorCount: 0, averageRenderTime: 0, memoryUsage: 0 },
-      migrationHistory: []
+      migrationHistory: [],
     }
   }
 
   updateComponentActivity(componentId: string): boolean {
     const metadata = this.metadata.get(componentId)
-    if (metadata) { metadata.lastActivity = Date.now(); metadata.state = 'active'; return true }
+    if (metadata) {
+      metadata.lastActivity = Date.now()
+      metadata.state = 'active'
+      return true
+    }
     return false
   }
 
@@ -1114,7 +1255,9 @@ export class ComponentRegistry {
     if (!metadata) return
     if (renderTime) {
       metadata.metrics.renderCount++
-      metadata.metrics.averageRenderTime = (metadata.metrics.averageRenderTime * (metadata.metrics.renderCount - 1) + renderTime) / metadata.metrics.renderCount
+      metadata.metrics.averageRenderTime =
+        (metadata.metrics.averageRenderTime * (metadata.metrics.renderCount - 1) + renderTime) /
+        metadata.metrics.renderCount
       metadata.metrics.lastRenderTime = renderTime
     }
     if (action) metadata.metrics.actionCount++
@@ -1139,7 +1282,12 @@ export class ComponentRegistry {
 
   private cleanupComponent(componentId: string): void {
     const component = this.components.get(componentId)
-    if (component) try { component.destroy?.() } catch (err) { logSwallowed('destroy')(err) }
+    if (component)
+      try {
+        component.destroy?.()
+      } catch (err) {
+        logSwallowed('destroy')(err)
+      }
     this.forgetSignedState(componentId)
     this.performanceMonitor.removeComponent(componentId)
     unregisterComponentLogging(componentId)

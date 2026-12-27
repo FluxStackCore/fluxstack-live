@@ -15,7 +15,7 @@ function createMockWs(): FluxStackWebSocket {
 }
 
 /** Wait for WsSendBatcher microtask flush */
-const flush = () => new Promise<void>(r => queueMicrotask(r))
+const flush = () => new Promise<void>((r) => queueMicrotask(r))
 
 /** Extract STATE_DELTA payloads from ws.send mock calls */
 function extractDeltas(ws: FluxStackWebSocket): any[] {
@@ -229,7 +229,7 @@ describe('ComponentStateManager deepDiff', () => {
       const ws = createMockWs()
       const comp = new DeepDiffComponent({}, ws)
 
-      comp.setState(prev => ({
+      comp.setState((prev) => ({
         scores: { red: prev.scores.red + 1, blue: prev.scores.blue },
       }))
       await flush()
@@ -294,8 +294,8 @@ describe('ComponentStateManager deepDiff', () => {
       comp.setState({ scores: sharedScores })
       await flush()
 
-      const sharedRefCalls = warnSpy.mock.calls.filter(
-        ([,, msg]) => /shared.*reference|same.*reference|shallow.*clone/i.test(msg ?? '')
+      const sharedRefCalls = warnSpy.mock.calls.filter(([, , msg]) =>
+        /shared.*reference|same.*reference|shallow.*clone/i.test(msg ?? ''),
       )
       expect(sharedRefCalls.length).toBeGreaterThan(0)
       warnSpy.mockRestore()
@@ -312,8 +312,8 @@ describe('ComponentStateManager deepDiff', () => {
       comp.setState({ scores: { red: 1, blue: 2 } })
       await flush()
 
-      const sharedRefCalls = warnSpy.mock.calls.filter(
-        ([,, msg]) => /shared.*reference|same.*reference|shallow.*clone/i.test(msg ?? '')
+      const sharedRefCalls = warnSpy.mock.calls.filter(([, , msg]) =>
+        /shared.*reference|same.*reference|shallow.*clone/i.test(msg ?? ''),
       )
       expect(sharedRefCalls).toHaveLength(0)
       warnSpy.mockRestore()
@@ -333,8 +333,8 @@ describe('ComponentStateManager deepDiff', () => {
       comp.setState({ scores: sharedScores })
       await flush()
 
-      const sharedRefCalls = warnSpy.mock.calls.filter(
-        ([,, msg]) => /shared.*reference|same.*reference|shallow.*clone/i.test(msg ?? '')
+      const sharedRefCalls = warnSpy.mock.calls.filter(([, , msg]) =>
+        /shared.*reference|same.*reference|shallow.*clone/i.test(msg ?? ''),
       )
       expect(sharedRefCalls).toHaveLength(0)
 

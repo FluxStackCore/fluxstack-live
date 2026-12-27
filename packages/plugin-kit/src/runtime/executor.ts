@@ -6,12 +6,7 @@
  * dependency detection, and parallel grouping.
  */
 
-import type {
-  PluginHook,
-  PluginHookResult,
-  PluginPriority,
-  HookExecutionOptions,
-} from '../types'
+import type { PluginHook, PluginHookResult, PluginPriority, HookExecutionOptions } from '../types'
 import type { Logger } from '../types/logger'
 import type { ErasedPlugin } from './erased-plugin'
 import { PluginError } from './errors'
@@ -44,19 +39,15 @@ export class PluginExecutor {
   /**
    * Create an execution plan for a hook.
    */
-  createExecutionPlan(
-    plugins: Plugin[],
-    hook: PluginHook,
-    options: HookExecutionOptions = {},
-  ): PluginExecutionPlan {
+  createExecutionPlan(plugins: Plugin[], hook: PluginHook, options: HookExecutionOptions = {}): PluginExecutionPlan {
     const { parallel = false } = options
 
-    const applicablePlugins = plugins.filter(plugin => {
+    const applicablePlugins = plugins.filter((plugin) => {
       const hookFunction = (plugin as Record<string, unknown>)[hook]
       return hookFunction && typeof hookFunction === 'function'
     })
 
-    const steps = applicablePlugins.map(plugin => this.createExecutionStep(plugin, plugins))
+    const steps = applicablePlugins.map((plugin) => this.createExecutionStep(plugin, plugins))
 
     const sortedSteps = this.sortExecutionSteps(steps, hook)
 
@@ -88,7 +79,7 @@ export class PluginExecutor {
       const groups = this.createParallelGroups(plan.plugins)
 
       for (const group of groups) {
-        const groupPromises = group.map(step => executor(step.plugin, plan.hook, context))
+        const groupPromises = group.map((step) => executor(step.plugin, plan.hook, context))
 
         const groupResults = await Promise.allSettled(groupPromises)
 
@@ -141,7 +132,7 @@ export class PluginExecutor {
       visiting.add(step.plugin.name)
 
       for (const depName of step.dependencies) {
-        const depStep = plan.plugins.find(s => s.plugin.name === depName)
+        const depStep = plan.plugins.find((s) => s.plugin.name === depName)
         if (depStep) {
           checkCircular(depStep)
         }
@@ -157,11 +148,9 @@ export class PluginExecutor {
 
     for (const step of plan.plugins) {
       for (const depName of step.dependencies) {
-        const depExists = plan.plugins.some(s => s.plugin.name === depName)
+        const depExists = plan.plugins.some((s) => s.plugin.name === depName)
         if (!depExists) {
-          errors.push(
-            `Plugin '${step.plugin.name}' depends on '${depName}' which is not available`,
-          )
+          errors.push(`Plugin '${step.plugin.name}' depends on '${depName}' which is not available`)
         }
       }
     }
@@ -176,9 +165,7 @@ export class PluginExecutor {
     const priority = this.normalizePriority(plugin.priority)
     const dependencies = plugin.dependencies || []
 
-    const dependents = allPlugins
-      .filter(p => p.dependencies?.includes(plugin.name))
-      .map(p => p.name)
+    const dependents = allPlugins.filter((p) => p.dependencies?.includes(plugin.name)).map((p) => p.name)
 
     const canExecuteInParallel = dependencies.length === 0
 
@@ -191,10 +178,7 @@ export class PluginExecutor {
     }
   }
 
-  private sortExecutionSteps(
-    steps: PluginExecutionStep[],
-    hook: PluginHook,
-  ): PluginExecutionStep[] {
+  private sortExecutionSteps(steps: PluginExecutionStep[], hook: PluginHook): PluginExecutionStep[] {
     // Topological sort with priority consideration
     const sorted: PluginExecutionStep[] = []
     const visited = new Set<string>()
@@ -216,7 +200,7 @@ export class PluginExecutor {
       visiting.add(step.plugin.name)
 
       for (const depName of step.dependencies) {
-        const depStep = steps.find(s => s.plugin.name === depName)
+        const depStep = steps.find((s) => s.plugin.name === depName)
         if (depStep) {
           visit(depStep)
         }
@@ -242,7 +226,7 @@ export class PluginExecutor {
 
     // Dependências fora do plano (plugin sem este hook / não registrado) não
     // bloqueiam — mesma regra do sortExecutionSteps.
-    const inPlan = new Set(steps.map(s => s.plugin.name))
+    const inPlan = new Set(steps.map((s) => s.plugin.name))
 
     while (processed.size < steps.length) {
       const currentGroup: PluginExecutionStep[] = []
@@ -255,7 +239,7 @@ export class PluginExecutor {
         // Só conta o que terminou em rodadas ANTERIORES: marcar `processed`
         // dentro da mesma rodada punha o dependente no mesmo grupo paralelo
         // das suas dependências (rodavam ao mesmo tempo).
-        const canExecute = step.dependencies.every(dep => !inPlan.has(dep) || processed.has(dep))
+        const canExecute = step.dependencies.every((dep) => !inPlan.has(dep) || processed.has(dep))
 
         if (canExecute) {
           currentGroup.push(step)
@@ -268,9 +252,9 @@ export class PluginExecutor {
 
       if (currentGroup.length === 0) {
         // Shouldn't happen if dependencies are valid
-        const remaining = steps.filter(s => !processed.has(s.plugin.name))
+        const remaining = steps.filter((s) => !processed.has(s.plugin.name))
         throw new PluginError(
-          `Unable to resolve dependencies for plugins: ${remaining.map(s => s.plugin.name).join(', ')}`,
+          `Unable to resolve dependencies for plugins: ${remaining.map((s) => s.plugin.name).join(', ')}`,
           'DEPENDENCY_RESOLUTION_ERROR',
           400,
         )
@@ -323,7 +307,7 @@ export interface PluginExecutionStats {
  */
 export function calculateExecutionStats(results: PluginHookResult[]): PluginExecutionStats {
   const totalPlugins = results.length
-  const successfulPlugins = results.filter(r => r.success).length
+  const successfulPlugins = results.filter((r) => r.success).length
   const failedPlugins = totalPlugins - successfulPlugins
   const totalDuration = results.reduce((sum, r) => sum + r.duration, 0)
   const averageDuration = totalPlugins > 0 ? totalDuration / totalPlugins : 0

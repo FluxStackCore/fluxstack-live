@@ -16,7 +16,7 @@ const REDIS_PORT = 16379
 const REDIS_HOST = '127.0.0.1'
 
 function wait(ms: number) {
-  return new Promise(resolve => setTimeout(resolve, ms))
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 describe.skipIf(!REDIS_UP)('RedisClusterAdapter', () => {
@@ -32,7 +32,7 @@ describe.skipIf(!REDIS_UP)('RedisClusterAdapter', () => {
     } catch {
       throw new Error(
         `Redis not available at ${REDIS_HOST}:${REDIS_PORT}. ` +
-        `Run: docker run -d --name fluxstack-test-redis -p ${REDIS_PORT}:6379 redis:7-alpine`
+          `Run: docker run -d --name fluxstack-test-redis -p ${REDIS_PORT}:6379 redis:7-alpine`,
       )
     }
   })
@@ -54,7 +54,9 @@ describe.skipIf(!REDIS_UP)('RedisClusterAdapter', () => {
 
   afterEach(async () => {
     await adapter.shutdown()
-    try { await redis.flushdb() } catch {}
+    try {
+      await redis.flushdb()
+    } catch {}
     redis.disconnect()
   })
 
@@ -311,7 +313,7 @@ describe.skipIf(!REDIS_UP)('RedisClusterAdapter', () => {
           payload: {},
           sourceInstanceId: fastAdapter.instanceId,
           targetInstanceId: 'non-existent-instance',
-        })
+        }),
       ).rejects.toThrow('timeout')
 
       await fastAdapter.shutdown()

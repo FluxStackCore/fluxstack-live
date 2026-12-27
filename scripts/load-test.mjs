@@ -48,7 +48,9 @@ const payload = makePayload(payloadSize)
 
 const stopAt = Date.now() + durationSec * 1000
 
-console.log(`Starting load test: clients=${clients}, hz=${hz}, duration=${durationSec}s, expectResponse=${expectResponse}`)
+console.log(
+  `Starting load test: clients=${clients}, hz=${hz}, duration=${durationSec}s, expectResponse=${expectResponse}`,
+)
 console.log(`url=${args.url}, component=${args.component ?? '(no-mount)'}, action=${action}, room=${room ?? 'none'}`)
 
 for (let i = 0; i < clients; i++) {
@@ -61,20 +63,23 @@ const statsTimer = setInterval(() => {
   const rtt = summarizeRtt(state.rtt)
   console.log(
     `t=${elapsed.toFixed(1)}s ` +
-    `conn=${state.connects} closed=${state.closes} ` +
-    `sent=${state.sent} recv=${state.received} ` +
-    `resp=${state.responses} err=${state.errors} ` +
-    `rtt(ms) avg=${rtt.avg.toFixed(1)} p95=${rtt.p95.toFixed(1)}`
+      `conn=${state.connects} closed=${state.closes} ` +
+      `sent=${state.sent} recv=${state.received} ` +
+      `resp=${state.responses} err=${state.errors} ` +
+      `rtt(ms) avg=${rtt.avg.toFixed(1)} p95=${rtt.p95.toFixed(1)}`,
   )
 }, 1000)
 
-setTimeout(() => {
-  clearInterval(statsTimer)
-  for (const c of connections) {
-    c.stop()
-  }
-  setTimeout(() => process.exit(0), 500)
-}, durationSec * 1000 + 1500)
+setTimeout(
+  () => {
+    clearInterval(statsTimer)
+    for (const c of connections) {
+      c.stop()
+    }
+    setTimeout(() => process.exit(0), 500)
+  },
+  durationSec * 1000 + 1500,
+)
 
 function connectClient(index) {
   const ws = new WebSocket(args.url)
@@ -92,7 +97,7 @@ function connectClient(index) {
       send(ws, {
         type: 'COMPONENT_MOUNT',
         payload: { component: args.component, props: {}, room, debugLabel: `load-${index}` },
-        timestamp: Date.now()
+        timestamp: Date.now(),
       })
     } else {
       client.startSending(null)
@@ -165,7 +170,7 @@ function createClient(ws, index) {
         action,
         payload,
         expectResponse,
-        timestamp: Date.now()
+        timestamp: Date.now(),
       }
 
       if (expectResponse) {

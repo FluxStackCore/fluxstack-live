@@ -40,10 +40,16 @@ class FakeComponent {
     this.room = options?.room
   }
 
-  getSerializableState() { return { ...this.state } }
-  setState(partial: any) { Object.assign(this.state, partial) }
+  getSerializableState() {
+    return { ...this.state }
+  }
+  setState(partial: any) {
+    Object.assign(this.state, partial)
+  }
   setAuthContext() {}
-  executeAction() { return null }
+  executeAction() {
+    return null
+  }
   destroy() {}
   emit() {}
   onConnect() {}
@@ -67,10 +73,14 @@ describe('ComponentRegistry.rehydrateComponent - __componentName validation', ()
     const { registry, stateSignature } = createTestRegistry()
     registry.registerComponentClass('FakeComponent', FakeComponent as any)
 
-    const signedState = await stateSignature.signState('comp-1', {
-      count: 42,
-      __componentName: 'FakeComponent',
-    }, 1)
+    const signedState = await stateSignature.signState(
+      'comp-1',
+      {
+        count: 42,
+        __componentName: 'FakeComponent',
+      },
+      1,
+    )
 
     const ws = createMockWS()
     const result = await registry.rehydrateComponent('comp-1', 'FakeComponent', signedState, ws)
@@ -84,9 +94,13 @@ describe('ComponentRegistry.rehydrateComponent - __componentName validation', ()
     registry.registerComponentClass('FakeComponent', FakeComponent as any)
 
     // Sign state WITHOUT __componentName
-    const signedState = await stateSignature.signState('comp-1', {
-      count: 42,
-    }, 1)
+    const signedState = await stateSignature.signState(
+      'comp-1',
+      {
+        count: 42,
+      },
+      1,
+    )
 
     const ws = createMockWS()
     const result = await registry.rehydrateComponent('comp-1', 'FakeComponent', signedState, ws)
@@ -100,10 +114,14 @@ describe('ComponentRegistry.rehydrateComponent - __componentName validation', ()
     registry.registerComponentClass('FakeComponent', FakeComponent as any)
 
     // Sign state with WRONG __componentName
-    const signedState = await stateSignature.signState('comp-1', {
-      count: 42,
-      __componentName: 'MaliciousComponent',
-    }, 1)
+    const signedState = await stateSignature.signState(
+      'comp-1',
+      {
+        count: 42,
+        __componentName: 'MaliciousComponent',
+      },
+      1,
+    )
 
     const ws = createMockWS()
     const result = await registry.rehydrateComponent('comp-1', 'FakeComponent', signedState, ws)

@@ -4,13 +4,18 @@
 // Used by framework-specific adapters (React, Vue, etc.).
 
 import type { WebSocketResponse } from '@fluxstack/live'
-import { clientMessages, isRecord, readRoomJoinResponse, type LiveOutgoingMessage, type OutgoingMessageOf } from './protocol'
+import {
+  clientMessages,
+  isRecord,
+  readRoomJoinResponse,
+  type LiveOutgoingMessage,
+  type OutgoingMessageOf,
+} from './protocol'
 
 // ===== Deep Merge (always-on, retrocompatible) =====
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v)
-    && Object.getPrototypeOf(v) === Object.prototype
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 }
 
 /**
@@ -100,41 +105,89 @@ function _decodeAt(buf: Uint8Array, offset: number, depth: number): { value: unk
   if (byte >= 0xe0) return { value: byte - 256, offset: offset + 1 }
 
   switch (byte) {
-    case 0xc0: return { value: null, offset: offset + 1 }
-    case 0xc2: return { value: false, offset: offset + 1 }
-    case 0xc3: return { value: true, offset: offset + 1 }
-    case 0xc4: { const l = view.getUint8(offset + 1); return { value: buf.slice(offset + 2, offset + 2 + l), offset: offset + 2 + l } }
-    case 0xc5: { const l = view.getUint16(offset + 1, false); return { value: buf.slice(offset + 3, offset + 3 + l), offset: offset + 3 + l } }
-    case 0xc6: { const l = view.getUint32(offset + 1, false); return { value: buf.slice(offset + 5, offset + 5 + l), offset: offset + 5 + l } }
-    case 0xcb: return { value: view.getFloat64(offset + 1, false), offset: offset + 9 }
-    case 0xcc: return { value: view.getUint8(offset + 1), offset: offset + 2 }
-    case 0xcd: return { value: view.getUint16(offset + 1, false), offset: offset + 3 }
-    case 0xce: return { value: view.getUint32(offset + 1, false), offset: offset + 5 }
-    case 0xd0: return { value: view.getInt8(offset + 1), offset: offset + 2 }
-    case 0xd1: return { value: view.getInt16(offset + 1, false), offset: offset + 3 }
-    case 0xd2: return { value: view.getInt32(offset + 1, false), offset: offset + 5 }
-    case 0xd9: { const l = view.getUint8(offset + 1); return { value: _decoder.decode(buf.subarray(offset + 2, offset + 2 + l)), offset: offset + 2 + l } }
-    case 0xda: { const l = view.getUint16(offset + 1, false); return { value: _decoder.decode(buf.subarray(offset + 3, offset + 3 + l)), offset: offset + 3 + l } }
-    case 0xdb: { const l = view.getUint32(offset + 1, false); return { value: _decoder.decode(buf.subarray(offset + 5, offset + 5 + l)), offset: offset + 5 + l } }
-    case 0xdc: return _decodeArr(buf, offset + 3, view.getUint16(offset + 1, false), depth)
-    case 0xdd: return _decodeArr(buf, offset + 5, view.getUint32(offset + 1, false), depth)
-    case 0xde: return _decodeMap(buf, offset + 3, view.getUint16(offset + 1, false), depth)
-    case 0xdf: return _decodeMap(buf, offset + 5, view.getUint32(offset + 1, false), depth)
+    case 0xc0:
+      return { value: null, offset: offset + 1 }
+    case 0xc2:
+      return { value: false, offset: offset + 1 }
+    case 0xc3:
+      return { value: true, offset: offset + 1 }
+    case 0xc4: {
+      const l = view.getUint8(offset + 1)
+      return { value: buf.slice(offset + 2, offset + 2 + l), offset: offset + 2 + l }
+    }
+    case 0xc5: {
+      const l = view.getUint16(offset + 1, false)
+      return { value: buf.slice(offset + 3, offset + 3 + l), offset: offset + 3 + l }
+    }
+    case 0xc6: {
+      const l = view.getUint32(offset + 1, false)
+      return { value: buf.slice(offset + 5, offset + 5 + l), offset: offset + 5 + l }
+    }
+    case 0xcb:
+      return { value: view.getFloat64(offset + 1, false), offset: offset + 9 }
+    case 0xcc:
+      return { value: view.getUint8(offset + 1), offset: offset + 2 }
+    case 0xcd:
+      return { value: view.getUint16(offset + 1, false), offset: offset + 3 }
+    case 0xce:
+      return { value: view.getUint32(offset + 1, false), offset: offset + 5 }
+    case 0xd0:
+      return { value: view.getInt8(offset + 1), offset: offset + 2 }
+    case 0xd1:
+      return { value: view.getInt16(offset + 1, false), offset: offset + 3 }
+    case 0xd2:
+      return { value: view.getInt32(offset + 1, false), offset: offset + 5 }
+    case 0xd9: {
+      const l = view.getUint8(offset + 1)
+      return { value: _decoder.decode(buf.subarray(offset + 2, offset + 2 + l)), offset: offset + 2 + l }
+    }
+    case 0xda: {
+      const l = view.getUint16(offset + 1, false)
+      return { value: _decoder.decode(buf.subarray(offset + 3, offset + 3 + l)), offset: offset + 3 + l }
+    }
+    case 0xdb: {
+      const l = view.getUint32(offset + 1, false)
+      return { value: _decoder.decode(buf.subarray(offset + 5, offset + 5 + l)), offset: offset + 5 + l }
+    }
+    case 0xdc:
+      return _decodeArr(buf, offset + 3, view.getUint16(offset + 1, false), depth)
+    case 0xdd:
+      return _decodeArr(buf, offset + 5, view.getUint32(offset + 1, false), depth)
+    case 0xde:
+      return _decodeMap(buf, offset + 3, view.getUint16(offset + 1, false), depth)
+    case 0xdf:
+      return _decodeMap(buf, offset + 5, view.getUint32(offset + 1, false), depth)
   }
   return { value: null, offset: offset + 1 }
 }
 
-function _decodeArr(buf: Uint8Array, offset: number, count: number, depth: number): { value: unknown[]; offset: number } {
+function _decodeArr(
+  buf: Uint8Array,
+  offset: number,
+  count: number,
+  depth: number,
+): { value: unknown[]; offset: number } {
   const arr: unknown[] = new Array(count)
-  for (let i = 0; i < count; i++) { const r = _decodeAt(buf, offset, depth + 1); arr[i] = r.value; offset = r.offset }
+  for (let i = 0; i < count; i++) {
+    const r = _decodeAt(buf, offset, depth + 1)
+    arr[i] = r.value
+    offset = r.offset
+  }
   return { value: arr, offset }
 }
 
-function _decodeMap(buf: Uint8Array, offset: number, count: number, depth: number): { value: Record<string, unknown>; offset: number } {
+function _decodeMap(
+  buf: Uint8Array,
+  offset: number,
+  count: number,
+  depth: number,
+): { value: Record<string, unknown>; offset: number } {
   const obj: Record<string, unknown> = {}
   for (let i = 0; i < count; i++) {
-    const k = _decodeAt(buf, offset, depth + 1); offset = k.offset
-    const v = _decodeAt(buf, offset, depth + 1); offset = v.offset
+    const k = _decodeAt(buf, offset, depth + 1)
+    offset = k.offset
+    const v = _decodeAt(buf, offset, depth + 1)
+    offset = v.offset
     obj[String(k.value)] = v.value
   }
   return { value: obj, offset }
@@ -142,7 +195,11 @@ function _decodeMap(buf: Uint8Array, offset: number, count: number, depth: numbe
 
 /** Parse a binary room frame: [frameType][compIdLen][compId][roomIdLen][roomId][eventLen:u16][event][payload] */
 function parseRoomFrame(buf: Uint8Array): {
-  frameType: number; componentId: string; roomId: string; event: string; payload: Uint8Array
+  frameType: number
+  componentId: string
+  roomId: string
+  event: string
+  payload: Uint8Array
 } | null {
   if (buf.length < 6) return null
   let offset = 0
@@ -150,26 +207,48 @@ function parseRoomFrame(buf: Uint8Array): {
   const compIdLen = buf[offset++]
   if (frameType === undefined || compIdLen === undefined) return null
   if (offset + compIdLen > buf.length) return null
-  const componentId = _decoder.decode(buf.subarray(offset, offset + compIdLen)); offset += compIdLen
+  const componentId = _decoder.decode(buf.subarray(offset, offset + compIdLen))
+  offset += compIdLen
   const roomIdLen = buf[offset++]
   if (roomIdLen === undefined) return null
   if (offset + roomIdLen > buf.length) return null
-  const roomId = _decoder.decode(buf.subarray(offset, offset + roomIdLen)); offset += roomIdLen
+  const roomId = _decoder.decode(buf.subarray(offset, offset + roomIdLen))
+  offset += roomIdLen
   if (offset + 2 > buf.length) return null
   const eventHi = buf[offset]
   const eventLo = buf[offset + 1]
   if (eventHi === undefined || eventLo === undefined) return null
-  const eventLen = (eventHi << 8) | eventLo; offset += 2
+  const eventLen = (eventHi << 8) | eventLo
+  offset += 2
   if (offset + eventLen > buf.length) return null
-  const event = _decoder.decode(buf.subarray(offset, offset + eventLen)); offset += eventLen
+  const event = _decoder.decode(buf.subarray(offset, offset + eventLen))
+  offset += eventLen
   return { frameType, componentId, roomId, event, payload: buf.subarray(offset) }
 }
 
 /** Reserved property names on RoomHandle/RoomProxy (never fall through to state) */
 const ROOM_RESERVED_KEYS = new Set<string | symbol>([
-  'id', 'joined', 'state', 'join', 'leave', 'emit', 'on', 'onSystem', 'setState', 'removeAllListeners',
-  'call', 'apply', 'bind', 'prototype', 'length', 'name', 'arguments', 'caller',
-  Symbol.toPrimitive, Symbol.toStringTag, Symbol.hasInstance,
+  'id',
+  'joined',
+  'state',
+  'join',
+  'leave',
+  'emit',
+  'on',
+  'onSystem',
+  'setState',
+  'removeAllListeners',
+  'call',
+  'apply',
+  'bind',
+  'prototype',
+  'length',
+  'name',
+  'arguments',
+  'caller',
+  Symbol.toPrimitive,
+  Symbol.toStringTag,
+  Symbol.hasInstance,
 ])
 
 /** Wrap a handle/proxy so unknown property access falls through to state */
@@ -198,7 +277,8 @@ function wrapWithStateProxy<T extends object>(
 }
 
 /** Reserved keys on RoomHandle/RoomProxy — cannot be state fields */
-type RoomReservedKeys = 'id' | 'joined' | 'state' | 'join' | 'leave' | 'emit' | 'on' | 'onSystem' | 'setState' | 'removeAllListeners'
+type RoomReservedKeys =
+  'id' | 'joined' | 'state' | 'join' | 'leave' | 'emit' | 'on' | 'onSystem' | 'setState' | 'removeAllListeners'
 
 /** State fields accessible directly on handle/proxy (excludes reserved method names) */
 type RoomStateFields<TState> = TState extends object
@@ -210,8 +290,9 @@ type RoomStateFields<TState> = TState extends object
  * `roomId` no topo, dados em `payload` (`payload.event`/`payload.data`,
  * `payload.state`, `payload.initialState`). Gere com `clientMessages.room*`.
  */
-export type RoomClientMessage =
-  OutgoingMessageOf<'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_STATE_GET' | 'ROOM_STATE_SET'>
+export type RoomClientMessage = OutgoingMessageOf<
+  'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_STATE_GET' | 'ROOM_STATE_SET'
+>
 
 /** Message from server to client */
 export interface RoomServerMessage {
@@ -242,14 +323,10 @@ export type RoomHandle<TState = Record<string, unknown>, TEvents extends object 
 } & RoomStateFields<TState>
 
 /** Infer TEvents from a LiveRoom class (via $events brand) or use T directly as events map */
-export type InferRoomEvents<T> =
-  T extends { $events: infer E extends object } ? E :
-  T extends object ? T :
-  AnyEventMap
+export type InferRoomEvents<T> = T extends { $events: infer E extends object } ? E : T extends object ? T : AnyEventMap
 
 /** Infer room state from a LiveRoom class (via `state`); otherwise a generic record. */
-export type InferRoomState<T> =
-  T extends { $events: object; state: infer S } ? S : Record<string, unknown>
+export type InferRoomState<T> = T extends { $events: object; state: infer S } ? S : Record<string, unknown>
 
 /** Proxy interface for $room - callable as function or object */
 export type RoomProxy<TState = Record<string, unknown>, TEvents extends object = AnyEventMap> = {
@@ -289,10 +366,13 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
   private defaultRoom: string | null
   // Room lifecycle state (driven by the server). Can be cleared/recreated
   // without affecting consumer-registered handlers.
-  private rooms = new Map<string, {
-    joined: boolean
-    state: TState
-  }>()
+  private rooms = new Map<
+    string,
+    {
+      joined: boolean
+      state: TState
+    }
+  >()
   // Event handlers — decoupled from `this.rooms` so they survive unmount/remount
   // cycles, leave/rejoin, and transport reconnection. Only cleared explicitly
   // via the returned Unsubscribe, removeAllListeners(), or disposeRoom().
@@ -406,7 +486,9 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     const handlers = this.roomHandlers.get(roomId)?.get(event)
     if (!handlers) return
     for (const handler of handlers) {
-      try { handler(data) } catch (error) {
+      try {
+        handler(data)
+      } catch (error) {
         console.error(`[Room:${roomId}] Handler error for '${event}':`, error)
       }
     }
@@ -446,9 +528,15 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
     // RoomStateFields are fulfilled at runtime by the Proxy wrapper
     const handle = {
-      get id() { return roomId },
-      get joined() { return getRoom().joined },
-      get state() { return getRoom().state },
+      get id() {
+        return roomId
+      },
+      get joined() {
+        return getRoom().joined
+      },
+      get state() {
+        return getRoom().state
+      },
 
       join: async (initialState?: TState) => {
         if (!this.componentId) throw new Error('Component not mounted')
@@ -507,7 +595,9 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
         const map = this.getOrCreateHandlers(roomId)
         if (!map.has(eventKey)) map.set(eventKey, new Set())
         map.get(eventKey)!.add(handler)
-        return () => { this.roomHandlers.get(roomId)?.get(eventKey)?.delete(handler) }
+        return () => {
+          this.roomHandlers.get(roomId)?.get(eventKey)?.delete(handler)
+        }
       },
 
       setState: (updates: Partial<TState>) => {
@@ -546,7 +636,10 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
   /** Create the $room proxy */
   createProxy(): RoomProxy<TState, TEvents> {
-    const proxyFn = ((roomId: string): RoomHandle<TState, TEvents> => this.createHandle(roomId)) as RoomProxy<TState, TEvents>
+    const proxyFn = ((roomId: string): RoomHandle<TState, TEvents> => this.createHandle(roomId)) as RoomProxy<
+      TState,
+      TEvents
+    >
 
     const defaultHandle = this.defaultRoom ? this.createHandle(this.defaultRoom) : null
 

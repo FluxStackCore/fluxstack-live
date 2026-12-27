@@ -19,7 +19,10 @@ class Notes extends LiveComponent<{ text: string; count: number }> {
   static defaultState = { text: '', count: 0 }
   static publicActions = ['bump', 'whoami'] as const
 
-  bump() { this.state.count++; return this.state.count }
+  bump() {
+    this.state.count++
+    return this.state.count
+  }
   whoami(_p: unknown, caller?: ActionCaller) {
     return { componentUser: this.$auth.session?.id ?? null, caller: caller?.auth.session?.id ?? null }
   }
@@ -32,8 +35,13 @@ class AdminBoard extends LiveComponent<{ items: string[] }> {
   static publicActions = ['wipe', 'read'] as const
   static actionAuth = { wipe: { roles: ['admin'] } }
 
-  wipe() { this.state.items = []; return 'wiped' }
-  read() { return this.state.items }
+  wipe() {
+    this.state.items = []
+    return 'wiped'
+  }
+  read() {
+    return this.state.items
+  }
 }
 
 function createRegistry() {
@@ -54,8 +62,12 @@ function createRegistry() {
 
 describe('Autorização multiusuário', () => {
   let registry: ComponentRegistry
-  beforeEach(() => { registry = createRegistry() })
-  afterEach(() => { registry.cleanup() })
+  beforeEach(() => {
+    registry = createRegistry()
+  })
+  afterEach(() => {
+    registry.cleanup()
+  })
 
   async function mount(ws: any, component: string, extra: Record<string, unknown> = {}) {
     const res = await registry.handleMessage(ws, {
@@ -75,7 +87,11 @@ describe('Autorização multiusuário', () => {
       const id = await mount(a, 'Notes')
 
       const res = await registry.handleMessage(b, {
-        type: 'CALL_ACTION', componentId: id, action: 'bump', payload: {}, expectResponse: true,
+        type: 'CALL_ACTION',
+        componentId: id,
+        action: 'bump',
+        payload: {},
+        expectResponse: true,
       } as any)
 
       expect(res?.success).toBe(false)
@@ -89,7 +105,10 @@ describe('Autorização multiusuário', () => {
       const id = await mount(a, 'Notes')
 
       const res = await registry.handleMessage(b, {
-        type: 'PROPERTY_UPDATE', componentId: id, property: 'text', payload: { value: 'hackeado' },
+        type: 'PROPERTY_UPDATE',
+        componentId: id,
+        property: 'text',
+        payload: { value: 'hackeado' },
       } as any)
 
       expect(res?.success).toBe(false)
@@ -100,7 +119,11 @@ describe('Autorização multiusuário', () => {
       const a = createMockWS()
       const id = await mount(a, 'Notes')
       const res = await registry.handleMessage(a, {
-        type: 'CALL_ACTION', componentId: id, action: 'bump', payload: {}, expectResponse: true,
+        type: 'CALL_ACTION',
+        componentId: id,
+        action: 'bump',
+        payload: {},
+        expectResponse: true,
       } as any)
       expect(res).toEqual({ success: true, result: 1 })
     })
@@ -113,7 +136,11 @@ describe('Autorização multiusuário', () => {
       expect(sameId).toBe(id)
 
       const res = await registry.handleMessage(guest, {
-        type: 'CALL_ACTION', componentId: id, action: 'read', payload: {}, expectResponse: true,
+        type: 'CALL_ACTION',
+        componentId: id,
+        action: 'read',
+        payload: {},
+        expectResponse: true,
       } as any)
       expect(res?.success).toBe(true)
     })
@@ -127,7 +154,11 @@ describe('Autorização multiusuário', () => {
       await mount(guest, 'AdminBoard')
 
       const res = await registry.handleMessage(guest, {
-        type: 'CALL_ACTION', componentId: id, action: 'wipe', payload: {}, expectResponse: true,
+        type: 'CALL_ACTION',
+        componentId: id,
+        action: 'wipe',
+        payload: {},
+        expectResponse: true,
       } as any)
       expect(res?.success).toBe(false)
       expect(res?.error).toContain('AUTH_DENIED')
@@ -140,7 +171,11 @@ describe('Autorização multiusuário', () => {
       await mount(admin, 'AdminBoard')
 
       const res = await registry.handleMessage(admin, {
-        type: 'CALL_ACTION', componentId: id, action: 'wipe', payload: {}, expectResponse: true,
+        type: 'CALL_ACTION',
+        componentId: id,
+        action: 'wipe',
+        payload: {},
+        expectResponse: true,
       } as any)
       expect(res).toEqual({ success: true, result: 'wiped' })
     })
@@ -149,7 +184,11 @@ describe('Autorização multiusuário', () => {
       const alice = createAuthenticatedWS({ id: 'alice' })
       const id = await mount(alice, 'Notes')
       const res = await registry.handleMessage(alice, {
-        type: 'CALL_ACTION', componentId: id, action: 'whoami', payload: {}, expectResponse: true,
+        type: 'CALL_ACTION',
+        componentId: id,
+        action: 'whoami',
+        payload: {},
+        expectResponse: true,
       } as any)
       expect(res?.result).toEqual({ componentUser: 'alice', caller: 'alice' })
     })

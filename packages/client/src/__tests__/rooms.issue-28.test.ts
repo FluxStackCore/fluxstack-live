@@ -27,29 +27,43 @@ function msgpackEncode(value: unknown): Uint8Array {
   for (const p of parts) total += p.length
   const result = new Uint8Array(total)
   let off = 0
-  for (const p of parts) { result.set(p, off); off += p.length }
+  for (const p of parts) {
+    result.set(p, off)
+    off += p.length
+  }
   return result
 }
 
 function _encode(value: unknown, parts: Uint8Array[]): void {
-  if (value === null || value === undefined) { parts.push(new Uint8Array([0xc0])); return }
-  if (typeof value === 'boolean') { parts.push(new Uint8Array([value ? 0xc3 : 0xc2])); return }
+  if (value === null || value === undefined) {
+    parts.push(new Uint8Array([0xc0]))
+    return
+  }
+  if (typeof value === 'boolean') {
+    parts.push(new Uint8Array([value ? 0xc3 : 0xc2]))
+    return
+  }
   if (typeof value === 'number') {
     if (Number.isInteger(value) && value >= 0 && value < 128) {
-      parts.push(new Uint8Array([value])); return
+      parts.push(new Uint8Array([value]))
+      return
     }
     if (Number.isInteger(value) && value >= -32 && value < 0) {
-      parts.push(new Uint8Array([value & 0xff])); return
+      parts.push(new Uint8Array([value & 0xff]))
+      return
     }
-    const buf = new Uint8Array(9); buf[0] = 0xcb
+    const buf = new Uint8Array(9)
+    buf[0] = 0xcb
     new DataView(buf.buffer).setFloat64(1, value, false)
-    parts.push(buf); return
+    parts.push(buf)
+    return
   }
   if (typeof value === 'string') {
     const bytes = encoder.encode(value)
     if (bytes.length < 32) parts.push(new Uint8Array([0xa0 | bytes.length]))
     else parts.push(new Uint8Array([0xd9, bytes.length]))
-    parts.push(bytes); return
+    parts.push(bytes)
+    return
   }
   if (Array.isArray(value)) {
     if (value.length < 16) parts.push(new Uint8Array([0x90 | value.length]))
@@ -61,19 +75,16 @@ function _encode(value: unknown, parts: Uint8Array[]): void {
     const keys = Object.keys(value as Record<string, unknown>)
     if (keys.length < 16) parts.push(new Uint8Array([0x80 | keys.length]))
     else parts.push(new Uint8Array([0xde, keys.length >> 8, keys.length & 0xff]))
-    for (const key of keys) { _encode(key, parts); _encode((value as any)[key], parts) }
+    for (const key of keys) {
+      _encode(key, parts)
+      _encode((value as any)[key], parts)
+    }
     return
   }
   parts.push(new Uint8Array([0xc0]))
 }
 
-function buildFrame(
-  frameType: number,
-  componentId: string,
-  roomId: string,
-  event: string,
-  data: unknown,
-): Uint8Array {
+function buildFrame(frameType: number, componentId: string, roomId: string, event: string, data: unknown): Uint8Array {
   const compIdBytes = encoder.encode(componentId)
   const roomIdBytes = encoder.encode(roomId)
   const eventBytes = encoder.encode(event)
@@ -83,12 +94,15 @@ function buildFrame(
   let offset = 0
   frame[offset++] = frameType
   frame[offset++] = compIdBytes.length
-  frame.set(compIdBytes, offset); offset += compIdBytes.length
+  frame.set(compIdBytes, offset)
+  offset += compIdBytes.length
   frame[offset++] = roomIdBytes.length
-  frame.set(roomIdBytes, offset); offset += roomIdBytes.length
+  frame.set(roomIdBytes, offset)
+  offset += roomIdBytes.length
   frame[offset++] = (eventBytes.length >> 8) & 0xff
   frame[offset++] = eventBytes.length & 0xff
-  frame.set(eventBytes, offset); offset += eventBytes.length
+  frame.set(eventBytes, offset)
+  offset += eventBytes.length
   frame.set(payload, offset)
   return frame
 }
@@ -117,12 +131,26 @@ function createTransport(): Transport {
         componentId,
         sendMessage: vi.fn(),
         sendMessageAndWait: vi.fn().mockResolvedValue({ success: true, state: {} }),
-        onMessage: (h) => { jsonHandlers.add(h); return () => { jsonHandlers.delete(h) } },
-        onBinaryMessage: (h) => { binaryHandlers.add(h); return () => { binaryHandlers.delete(h) } },
+        onMessage: (h) => {
+          jsonHandlers.add(h)
+          return () => {
+            jsonHandlers.delete(h)
+          }
+        },
+        onBinaryMessage: (h) => {
+          binaryHandlers.add(h)
+          return () => {
+            binaryHandlers.delete(h)
+          }
+        },
       })
     },
-    emitBinary(frame) { for (const h of binaryHandlers) h(frame) },
-    emitJson(msg) { for (const h of jsonHandlers) h(msg) },
+    emitBinary(frame) {
+      for (const h of binaryHandlers) h(frame)
+    },
+    emitJson(msg) {
+      for (const h of jsonHandlers) h(msg)
+    },
   }
 }
 
@@ -154,7 +182,9 @@ describe('Issue #28: handlers decoupled from room lifecycle', () => {
   const COMP_ID = 'c1'
   const ROOM_ID = 'game:1'
 
-  beforeEach(() => { transport = createTransport() })
+  beforeEach(() => {
+    transport = createTransport()
+  })
 
   // --------------------------------------------------------------
   //  destroy() no longer wipes handlers
@@ -186,9 +216,11 @@ describe('Issue #28: handlers decoupled from room lifecycle', () => {
       mgr.resubscribe()
       joinRoom(mgr, transport, COMP_ID, ROOM_ID, { score: 0 })
 
-      transport.emitBinary(buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
-        state: { score: 100 },
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
+          state: { score: 100 },
+        }),
+      )
 
       expect(handler).toHaveBeenCalledTimes(1)
       expect(handler).toHaveBeenCalledWith({ score: 100 })
@@ -312,9 +344,11 @@ describe('Issue #28: handlers decoupled from room lifecycle', () => {
 
       transport.emitBinary(buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'evt', { x: 1 }))
       transport.emitBinary(buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'other', { x: 2 }))
-      transport.emitBinary(buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
-        state: { x: 3 },
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
+          state: { x: 3 },
+        }),
+      )
 
       expect(h1).not.toHaveBeenCalled()
       expect(h2).not.toHaveBeenCalled()
@@ -330,9 +364,11 @@ describe('Issue #28: handlers decoupled from room lifecycle', () => {
       // Plain name is the friendlier public form.
       handle.removeAllListeners('state:change')
 
-      transport.emitBinary(buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
-        state: { x: 1 },
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
+          state: { x: 1 },
+        }),
+      )
       expect(h1).not.toHaveBeenCalled()
     })
   })
@@ -467,9 +503,7 @@ describe('Issue #28: handlers decoupled from room lifecycle', () => {
       mgr.destroy()
       mgr.resubscribe()
 
-      transport.emitBinary(buildFrame(
-        BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', { text: 'hi' },
-      ))
+      transport.emitBinary(buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', { text: 'hi' }))
 
       expect(handler).toHaveBeenCalledWith({ text: 'hi' })
     })
@@ -504,9 +538,7 @@ describe('Issue #28: handlers decoupled from room lifecycle', () => {
       mgr.destroy()
       mgr.resubscribe()
 
-      transport.emitBinary(buildFrame(
-        BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', { state: { n: 7 } },
-      ))
+      transport.emitBinary(buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', { state: { n: 7 } }))
 
       expect(sysHandler).toHaveBeenCalledWith({ n: 7 })
     })

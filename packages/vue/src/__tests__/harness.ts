@@ -41,8 +41,12 @@ const { createApp } = createRenderer<HostNode, HostNode>({
   createElement: () => newNode(),
   createText: (text) => newNode(text),
   createComment: (text) => newNode(text),
-  setText(node, text) { node.text = text },
-  setElementText(node, text) { node.text = text },
+  setText(node, text) {
+    node.text = text
+  },
+  setElementText(node, text) {
+    node.text = text
+  },
   parentNode: (node) => node.parent,
   nextSibling: (node) => {
     if (!node.parent) return null
@@ -155,7 +159,11 @@ export class FakeTransport implements ClientTransport {
 }
 
 /** Fábrica que registra cada transporte criado (1 por tentativa de conexão). */
-export function fakeTransportFactory(): { factory: ClientTransportFactory; created: FakeTransport[]; current: () => FakeTransport } {
+export function fakeTransportFactory(): {
+  factory: ClientTransportFactory
+  created: FakeTransport[]
+  current: () => FakeTransport
+} {
   const created: FakeTransport[] = []
   const factory: ClientTransportFactory = () => {
     const t = new FakeTransport()

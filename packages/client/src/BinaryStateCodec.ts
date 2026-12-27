@@ -11,32 +11,43 @@ import { toRecord } from './protocol'
 
 const _dec = new TextDecoder()
 
-const TYPE_UINT8    = 0
-const TYPE_UINT16   = 1
-const TYPE_UINT32   = 2
-const TYPE_INT8     = 3
-const TYPE_INT16    = 4
-const TYPE_INT32    = 5
-const TYPE_FLOAT32  = 6
-const TYPE_FLOAT64  = 7
-const TYPE_BOOLEAN  = 8
-const TYPE_STRING   = 9
+const TYPE_UINT8 = 0
+const TYPE_UINT16 = 1
+const TYPE_UINT32 = 2
+const TYPE_INT8 = 3
+const TYPE_INT16 = 4
+const TYPE_INT32 = 5
+const TYPE_FLOAT32 = 6
+const TYPE_FLOAT64 = 7
+const TYPE_BOOLEAN = 8
+const TYPE_STRING = 9
 
-type WireType = typeof TYPE_UINT8 | typeof TYPE_UINT16 | typeof TYPE_UINT32 |
-  typeof TYPE_INT8 | typeof TYPE_INT16 | typeof TYPE_INT32 |
-  typeof TYPE_FLOAT32 | typeof TYPE_FLOAT64 | typeof TYPE_BOOLEAN | typeof TYPE_STRING
+type WireType =
+  | typeof TYPE_UINT8
+  | typeof TYPE_UINT16
+  | typeof TYPE_UINT32
+  | typeof TYPE_INT8
+  | typeof TYPE_INT16
+  | typeof TYPE_INT32
+  | typeof TYPE_FLOAT32
+  | typeof TYPE_FLOAT64
+  | typeof TYPE_BOOLEAN
+  | typeof TYPE_STRING
 
 export type BinaryFieldType =
-  'uint8' | 'uint16' | 'uint32' |
-  'int8' | 'int16' | 'int32' |
-  'float32' | 'float64' |
-  'boolean' | 'string'
+  'uint8' | 'uint16' | 'uint32' | 'int8' | 'int16' | 'int32' | 'float32' | 'float64' | 'boolean' | 'string'
 
 const TYPE_NAME_MAP: Record<BinaryFieldType, WireType> = {
-  uint8: TYPE_UINT8, uint16: TYPE_UINT16, uint32: TYPE_UINT32,
-  int8: TYPE_INT8, int16: TYPE_INT16, int32: TYPE_INT32,
-  float32: TYPE_FLOAT32, float64: TYPE_FLOAT64,
-  boolean: TYPE_BOOLEAN, string: TYPE_STRING,
+  uint8: TYPE_UINT8,
+  uint16: TYPE_UINT16,
+  uint32: TYPE_UINT32,
+  int8: TYPE_INT8,
+  int16: TYPE_INT16,
+  int32: TYPE_INT32,
+  float32: TYPE_FLOAT32,
+  float64: TYPE_FLOAT64,
+  boolean: TYPE_BOOLEAN,
+  string: TYPE_STRING,
 }
 
 interface FieldDef {
@@ -102,26 +113,46 @@ export class BinaryStateCodec<TState extends object = Record<string, unknown>> {
 
       switch (field.wireType) {
         case TYPE_UINT8:
-          result[field.name] = view.getUint8(offset); offset += 1; break
+          result[field.name] = view.getUint8(offset)
+          offset += 1
+          break
         case TYPE_UINT16:
-          result[field.name] = view.getUint16(offset, true); offset += 2; break
+          result[field.name] = view.getUint16(offset, true)
+          offset += 2
+          break
         case TYPE_UINT32:
-          result[field.name] = view.getUint32(offset, true); offset += 4; break
+          result[field.name] = view.getUint32(offset, true)
+          offset += 4
+          break
         case TYPE_INT8:
-          result[field.name] = view.getInt8(offset); offset += 1; break
+          result[field.name] = view.getInt8(offset)
+          offset += 1
+          break
         case TYPE_INT16:
-          result[field.name] = view.getInt16(offset, true); offset += 2; break
+          result[field.name] = view.getInt16(offset, true)
+          offset += 2
+          break
         case TYPE_INT32:
-          result[field.name] = view.getInt32(offset, true); offset += 4; break
+          result[field.name] = view.getInt32(offset, true)
+          offset += 4
+          break
         case TYPE_FLOAT32:
-          result[field.name] = view.getFloat32(offset, true); offset += 4; break
+          result[field.name] = view.getFloat32(offset, true)
+          offset += 4
+          break
         case TYPE_FLOAT64:
-          result[field.name] = view.getFloat64(offset, true); offset += 8; break
+          result[field.name] = view.getFloat64(offset, true)
+          offset += 8
+          break
         case TYPE_BOOLEAN:
-          result[field.name] = buf[offset] === 1; offset += 1; break
+          result[field.name] = buf[offset] === 1
+          offset += 1
+          break
         case TYPE_STRING: {
-          const len = view.getUint16(offset, true); offset += 2
-          result[field.name] = _dec.decode(buf.subarray(offset, offset + len)); offset += len
+          const len = view.getUint16(offset, true)
+          offset += 2
+          result[field.name] = _dec.decode(buf.subarray(offset, offset + len))
+          offset += len
           break
         }
       }

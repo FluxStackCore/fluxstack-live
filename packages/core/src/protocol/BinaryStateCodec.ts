@@ -26,43 +26,60 @@ const _enc = new TextEncoder()
 const _dec = new TextDecoder()
 
 // Field type tags (must match between server and client)
-const TYPE_UINT8    = 0
-const TYPE_UINT16   = 1
-const TYPE_UINT32   = 2
-const TYPE_INT8     = 3
-const TYPE_INT16    = 4
-const TYPE_INT32    = 5
-const TYPE_FLOAT32  = 6
-const TYPE_FLOAT64  = 7
-const TYPE_BOOLEAN  = 8
-const TYPE_STRING   = 9
+const TYPE_UINT8 = 0
+const TYPE_UINT16 = 1
+const TYPE_UINT32 = 2
+const TYPE_INT8 = 3
+const TYPE_INT16 = 4
+const TYPE_INT32 = 5
+const TYPE_FLOAT32 = 6
+const TYPE_FLOAT64 = 7
+const TYPE_BOOLEAN = 8
+const TYPE_STRING = 9
 
-type WireType = typeof TYPE_UINT8 | typeof TYPE_UINT16 | typeof TYPE_UINT32 |
-  typeof TYPE_INT8 | typeof TYPE_INT16 | typeof TYPE_INT32 |
-  typeof TYPE_FLOAT32 | typeof TYPE_FLOAT64 | typeof TYPE_BOOLEAN | typeof TYPE_STRING
+type WireType =
+  | typeof TYPE_UINT8
+  | typeof TYPE_UINT16
+  | typeof TYPE_UINT32
+  | typeof TYPE_INT8
+  | typeof TYPE_INT16
+  | typeof TYPE_INT32
+  | typeof TYPE_FLOAT32
+  | typeof TYPE_FLOAT64
+  | typeof TYPE_BOOLEAN
+  | typeof TYPE_STRING
 
 /** Explicit wire type names the dev can use in binaryState config */
 export type BinaryFieldType =
-  'uint8' | 'uint16' | 'uint32' |
-  'int8' | 'int16' | 'int32' |
-  'float32' | 'float64' |
-  'boolean' | 'string'
+  'uint8' | 'uint16' | 'uint32' | 'int8' | 'int16' | 'int32' | 'float32' | 'float64' | 'boolean' | 'string'
 
 /** binaryState config: true (auto-infer) or explicit field types */
 export type BinaryStateConfig = true | Record<string, BinaryFieldType>
 
 const TYPE_NAME_MAP: Record<BinaryFieldType, WireType> = {
-  uint8: TYPE_UINT8, uint16: TYPE_UINT16, uint32: TYPE_UINT32,
-  int8: TYPE_INT8, int16: TYPE_INT16, int32: TYPE_INT32,
-  float32: TYPE_FLOAT32, float64: TYPE_FLOAT64,
-  boolean: TYPE_BOOLEAN, string: TYPE_STRING,
+  uint8: TYPE_UINT8,
+  uint16: TYPE_UINT16,
+  uint32: TYPE_UINT32,
+  int8: TYPE_INT8,
+  int16: TYPE_INT16,
+  int32: TYPE_INT32,
+  float32: TYPE_FLOAT32,
+  float64: TYPE_FLOAT64,
+  boolean: TYPE_BOOLEAN,
+  string: TYPE_STRING,
 }
 
 const WIRE_SIZES: Record<WireType, number> = {
-  [TYPE_UINT8]: 1, [TYPE_UINT16]: 2, [TYPE_UINT32]: 4,
-  [TYPE_INT8]: 1, [TYPE_INT16]: 2, [TYPE_INT32]: 4,
-  [TYPE_FLOAT32]: 4, [TYPE_FLOAT64]: 8,
-  [TYPE_BOOLEAN]: 1, [TYPE_STRING]: 0, // variable
+  [TYPE_UINT8]: 1,
+  [TYPE_UINT16]: 2,
+  [TYPE_UINT32]: 4,
+  [TYPE_INT8]: 1,
+  [TYPE_INT16]: 2,
+  [TYPE_INT32]: 4,
+  [TYPE_FLOAT32]: 4,
+  [TYPE_FLOAT64]: 8,
+  [TYPE_BOOLEAN]: 1,
+  [TYPE_STRING]: 0, // variable
 }
 
 interface FieldDef {
@@ -153,15 +170,19 @@ export class BinaryStateCodec<TState = Record<string, unknown>> {
   get info(): BinaryCodecInfo {
     return {
       fieldCount: this._fields.length,
-      fields: this._fields.map(f => f.name),
+      fields: this._fields.map((f) => f.name),
       unsupported: [...this._unsupported],
       fullCoverage: this._unsupported.length === 0,
       estimatedFixedSize: this._bitmaskBytes + this._fields.reduce((s, f) => s + (f.fixedSize || 0), 0),
     }
   }
 
-  get fullCoverage(): boolean { return this._unsupported.length === 0 }
-  get hasFields(): boolean { return this._fields.length > 0 }
+  get fullCoverage(): boolean {
+    return this._unsupported.length === 0
+  }
+  get hasFields(): boolean {
+    return this._fields.length > 0
+  }
 
   /**
    * Encode a state delta into a compact binary buffer.

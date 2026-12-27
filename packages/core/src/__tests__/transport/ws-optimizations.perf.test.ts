@@ -7,7 +7,9 @@ function createMockWs(): any {
   return {
     readyState: 1,
     data: { connectionId: 'test', components: new Map(), subscriptions: new Set() },
-    send(data: string) { sent.push(data) },
+    send(data: string) {
+      sent.push(data)
+    },
     _sent: sent,
   }
 }
@@ -26,8 +28,8 @@ describe('Broadcast serialization: N×stringify vs 1×stringify + preSerialized'
           message: 'Hello everyone! This is a test broadcast message.',
           timestamp: 1234567890,
           room: 'lobby',
-          metadata: { color: '#ff0000', role: 'admin' }
-        }
+          metadata: { color: '#ff0000', role: 'admin' },
+        },
       },
       timestamp: Date.now(),
       room: 'lobby',
@@ -36,7 +38,9 @@ describe('Broadcast serialization: N×stringify vs 1×stringify + preSerialized'
     console.log(`\n${''.padEnd(65, '─')}`)
     console.log(`  Broadcast: queueWsMessage (N×stringify) vs queuePreSerialized`)
     console.log(`${''.padEnd(65, '─')}`)
-    console.log(`  ${'Conns'.padEnd(8)} ${'N×stringify'.padStart(14)} ${'1×preSerialized'.padStart(17)} ${'Speedup'.padStart(10)}`)
+    console.log(
+      `  ${'Conns'.padEnd(8)} ${'N×stringify'.padStart(14)} ${'1×preSerialized'.padStart(17)} ${'Speedup'.padStart(10)}`,
+    )
     console.log(`  ${''.padEnd(55, '─')}`)
 
     for (const N of CONNECTION_COUNTS) {
@@ -68,7 +72,9 @@ describe('Broadcast serialization: N×stringify vs 1×stringify + preSerialized'
       })()
 
       const speedup = (oldTime / newTime).toFixed(2)
-      console.log(`  ${String(N).padEnd(8)} ${(oldTime.toFixed(2) + 'ms').padStart(14)} ${(newTime.toFixed(2) + 'ms').padStart(17)} ${(speedup + 'x').padStart(10)}`)
+      console.log(
+        `  ${String(N).padEnd(8)} ${(oldTime.toFixed(2) + 'ms').padStart(14)} ${(newTime.toFixed(2) + 'ms').padStart(17)} ${(speedup + 'x').padStart(10)}`,
+      )
     }
     console.log(`${''.padEnd(65, '─')}\n`)
   })
@@ -78,7 +84,7 @@ describe('Broadcast serialization: N×stringify vs 1×stringify + preSerialized'
 describe('TextDecoder: new per-call vs singleton', () => {
   it('measures decode performance', () => {
     const componentIds = Array.from({ length: 100 }, (_, i) =>
-      new TextEncoder().encode(`comp-${String(i).padStart(4, '0')}`)
+      new TextEncoder().encode(`comp-${String(i).padStart(4, '0')}`),
     )
     const N = 100_000
 
@@ -122,7 +128,9 @@ describe('Heartbeat: N pings per-component vs 1 ping per-connection', () => {
     console.log(`\n${''.padEnd(70, '─')}`)
     console.log(`  Heartbeat overhead in ${SESSION_MINUTES}-minute session (${HEARTBEAT_INTERVAL}s interval)`)
     console.log(`${''.padEnd(70, '─')}`)
-    console.log(`  ${'Comps'.padEnd(8)} ${'Old msgs'.padStart(10)} ${'New msgs'.padStart(10)} ${'Old bytes'.padStart(12)} ${'New bytes'.padStart(12)} ${'Savings'.padStart(10)}`)
+    console.log(
+      `  ${'Comps'.padEnd(8)} ${'Old msgs'.padStart(10)} ${'New msgs'.padStart(10)} ${'Old bytes'.padStart(12)} ${'New bytes'.padStart(12)} ${'Savings'.padStart(10)}`,
+    )
     console.log(`  ${''.padEnd(64, '─')}`)
 
     const beats = (SESSION_MINUTES * 60) / HEARTBEAT_INTERVAL
@@ -144,7 +152,9 @@ describe('Heartbeat: N pings per-component vs 1 ping per-connection', () => {
       const newBytes = newMsgs * newMsgSize
 
       const savings = ((1 - newBytes / oldBytes) * 100).toFixed(0)
-      console.log(`  ${String(comps).padEnd(8)} ${String(oldMsgs).padStart(10)} ${String(newMsgs).padStart(10)} ${(oldBytes + 'B').padStart(12)} ${(newBytes + 'B').padStart(12)} ${(savings + '%').padStart(10)}`)
+      console.log(
+        `  ${String(comps).padEnd(8)} ${String(oldMsgs).padStart(10)} ${String(newMsgs).padStart(10)} ${(oldBytes + 'B').padStart(12)} ${(newBytes + 'B').padStart(12)} ${(savings + '%').padStart(10)}`,
+      )
     }
     console.log(`${''.padEnd(70, '─')}\n`)
   })

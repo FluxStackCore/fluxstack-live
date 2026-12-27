@@ -11,7 +11,12 @@ const { stripAsCasts, extractDefaultState, buildStub } = _internals
 function evalStub(stub: string): any {
   // buildStub emits `export class X { static foo = ... }` — wrap to evaluate.
   const src = stub.replace(/^export /gm, '')
-  const fn = new Function(`${src}; return ({ defaultState: typeof X !== 'undefined' ? X.defaultState : null })`.replace(/X/g, extractClassName(stub)))
+  const fn = new Function(
+    `${src}; return ({ defaultState: typeof X !== 'undefined' ? X.defaultState : null })`.replace(
+      /X/g,
+      extractClassName(stub),
+    ),
+  )
   return fn()
 }
 function extractClassName(stub: string): string {
@@ -162,12 +167,14 @@ describe('extractDefaultState — full-object edge cases (#33)', () => {
 
 describe('buildStub — validity (#33)', () => {
   it('produces JS that parses for issue #33 minimal reproducer', () => {
-    const stub = buildStub([{
-      className: 'LiveTrophyHunt',
-      componentName: 'LiveTrophyHunt',
-      defaultState: `{ status: 'Procure o trofeu pelo mundo. Use as dicas!' }`,
-      publicActions: `['move']`,
-    }])
+    const stub = buildStub([
+      {
+        className: 'LiveTrophyHunt',
+        componentName: 'LiveTrophyHunt',
+        defaultState: `{ status: 'Procure o trofeu pelo mundo. Use as dicas!' }`,
+        publicActions: `['move']`,
+      },
+    ])
     // Wrap to evaluate without `export`.
     const src = stub.replace(/^export /gm, '')
     const fn = new Function(`${src}; return LiveTrophyHunt.defaultState`)
@@ -176,12 +183,14 @@ describe('buildStub — validity (#33)', () => {
   })
 
   it('produces JS that parses for a state object with arrays and nested objects', () => {
-    const stub = buildStub([{
-      className: 'X',
-      componentName: 'X',
-      defaultState: `{ items: [], meta: { tip: 'use as needed' }, ok: false }`,
-      publicActions: '[]',
-    }])
+    const stub = buildStub([
+      {
+        className: 'X',
+        componentName: 'X',
+        defaultState: `{ items: [], meta: { tip: 'use as needed' }, ok: false }`,
+        publicActions: '[]',
+      },
+    ])
     const fn = new Function(`${stub.replace(/^export /gm, '')}; return X.defaultState`)
     expect(fn()).toEqual({ items: [], meta: { tip: 'use as needed' }, ok: false })
   })

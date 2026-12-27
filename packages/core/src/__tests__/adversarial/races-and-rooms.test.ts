@@ -8,12 +8,7 @@ import { LiveServer } from '../../server/LiveServer'
 import { LiveComponent } from '../../component/LiveComponent'
 import { LiveRoom } from '../../rooms/LiveRoom'
 import { createMockWS, spyOnConsole } from '../helpers'
-import type {
-  LiveTransport,
-  WebSocketConfig,
-  HttpRouteDefinition,
-  GenericWebSocket,
-} from '../../transport/types'
+import type { LiveTransport, WebSocketConfig, HttpRouteDefinition, GenericWebSocket } from '../../transport/types'
 
 interface Cap {
   transport: LiveTransport
@@ -24,7 +19,9 @@ function captureTransport(): Cap {
   let onMessage: ((ws: GenericWebSocket, m: unknown, isBinary: boolean) => void | Promise<void>) | undefined
   return {
     transport: {
-      async registerWebSocket(c: WebSocketConfig) { onMessage = c.onMessage },
+      async registerWebSocket(c: WebSocketConfig) {
+        onMessage = c.onMessage
+      },
       async registerHttpRoutes(_r: HttpRouteDefinition[]) {},
     },
     send: async (ws, m, isBinary = false) => {
@@ -39,11 +36,14 @@ class SlowCounter extends LiveComponent<{ count: number }> {
   static defaultState = { count: 0 }
   static publicActions = ['bumpSlow', 'bump'] as const
   async bumpSlow() {
-    await new Promise(r => setTimeout(r, 100))
+    await new Promise((r) => setTimeout(r, 100))
     this.setState({ count: this.state.count + 1 })
     return { count: this.state.count }
   }
-  bump() { this.setState({ count: this.state.count + 1 }); return { count: this.state.count } }
+  bump() {
+    this.setState({ count: this.state.count + 1 })
+    return { count: this.state.count }
+  }
 }
 
 class Lobby extends LiveRoom<{ players: Record<string, { name: string }> }> {
@@ -74,12 +74,16 @@ async function startServer(opts: Partial<ConstructorParameters<typeof LiveServer
 }
 
 let consoleSpy: ReturnType<typeof spyOnConsole>
-beforeEach(() => { consoleSpy = spyOnConsole() })
-afterEach(() => { consoleSpy?.restore() })
+beforeEach(() => {
+  consoleSpy = spyOnConsole()
+})
+afterEach(() => {
+  consoleSpy?.restore()
+})
 
 // Helper: pluck the JSON message matching a requestId.
 function findReply(ws: ReturnType<typeof createMockWS>, reqId: string) {
-  const raw = ws._messages.find(m => m.includes(`"requestId":"${reqId}"`))
+  const raw = ws._messages.find((m) => m.includes(`"requestId":"${reqId}"`))
   return raw ? JSON.parse(raw) : undefined
 }
 
@@ -92,11 +96,17 @@ describe('races: disconnect during async action', () => {
     const { server, send } = await startServer()
     const ws = createMockWS()
 
-    await send(ws, '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}')
+    await send(
+      ws,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}',
+    )
     const cid = findReply(ws, 'r0').result.componentId
 
     // Fire the slow action, do NOT await it yet
-    const inflight = send(ws, `{"type":"CALL_ACTION","componentId":"${cid}","action":"bumpSlow","requestId":"r1","expectResponse":true}`)
+    const inflight = send(
+      ws,
+      `{"type":"CALL_ACTION","componentId":"${cid}","action":"bumpSlow","requestId":"r1","expectResponse":true}`,
+    )
 
     // Immediately simulate the client closing — registry cleanup runs.
     server.registry.cleanupConnection(ws)
@@ -108,16 +118,24 @@ describe('races: disconnect during async action', () => {
   it('100 concurrent slow actions then disconnect mid-flight — no orphan promises', async () => {
     const { server, send } = await startServer()
     const ws = createMockWS()
-    await send(ws, '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}')
+    await send(
+      ws,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}',
+    )
     const cid = findReply(ws, 'r0').result.componentId
 
     const inflight: Promise<void>[] = []
     for (let i = 0; i < 100; i++) {
-      inflight.push(send(ws, `{"type":"CALL_ACTION","componentId":"${cid}","action":"bumpSlow","requestId":"a${i}","expectResponse":true}`))
+      inflight.push(
+        send(
+          ws,
+          `{"type":"CALL_ACTION","componentId":"${cid}","action":"bumpSlow","requestId":"a${i}","expectResponse":true}`,
+        ),
+      )
     }
 
     // Disconnect halfway through; let the rest settle.
-    await new Promise(r => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 50))
     server.registry.cleanupConnection(ws)
 
     const results = await Promise.allSettled(inflight)
@@ -135,7 +153,10 @@ describe('races: reconnect storm', () => {
     const { server, send } = await startServer()
     const ws = createMockWS()
     for (let i = 0; i < 100; i++) {
-      await send(ws, `{"type":"COMPONENT_MOUNT","componentId":"x","payload":{"component":"SlowCounter"},"requestId":"m${i}"}`)
+      await send(
+        ws,
+        `{"type":"COMPONENT_MOUNT","componentId":"x","payload":{"component":"SlowCounter"},"requestId":"m${i}"}`,
+      )
       const cid = findReply(ws, `m${i}`)?.result?.componentId
       if (cid) {
         await send(ws, `{"type":"COMPONENT_UNMOUNT","componentId":"${cid}","requestId":"u${i}"}`)
@@ -155,12 +176,18 @@ describe('rooms: forged emit / leave / state operations', () => {
   it('client cannot ROOM_EMIT to a room it has not joined', async () => {
     const { send } = await startServer()
     const wsA = createMockWS({ connectionId: 'A' })
-    await send(wsA, '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}')
+    await send(
+      wsA,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}',
+    )
     const cid = findReply(wsA, 'r0').result.componentId
 
     // Try to emit into lobby:main without joining first.
-    await send(wsA, `{"type":"ROOM_EMIT","componentId":"${cid}","roomId":"lobby:main","payload":{"event":"hello","data":{}},"requestId":"r1"}`)
-    const errFrame = wsA._messages.find(m => m.includes('"requestId":"r1"') || m.includes('Not a member'))
+    await send(
+      wsA,
+      `{"type":"ROOM_EMIT","componentId":"${cid}","roomId":"lobby:main","payload":{"event":"hello","data":{}},"requestId":"r1"}`,
+    )
+    const errFrame = wsA._messages.find((m) => m.includes('"requestId":"r1"') || m.includes('Not a member'))
     expect(errFrame).toBeDefined()
     expect(errFrame).toMatch(/Not a member/i)
   })
@@ -168,25 +195,37 @@ describe('rooms: forged emit / leave / state operations', () => {
   it('client cannot ROOM_STATE_SET on a room it has not joined', async () => {
     const { send } = await startServer()
     const wsA = createMockWS({ connectionId: 'A' })
-    await send(wsA, '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}')
+    await send(
+      wsA,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}',
+    )
     const cid = findReply(wsA, 'r0').result.componentId
 
-    await send(wsA, `{"type":"ROOM_STATE_SET","componentId":"${cid}","roomId":"lobby:main","payload":{"state":{"injected":"yes"}},"requestId":"r1"}`)
-    const errFrame = wsA._messages.find(m => m.includes('Not a member'))
+    await send(
+      wsA,
+      `{"type":"ROOM_STATE_SET","componentId":"${cid}","roomId":"lobby:main","payload":{"state":{"injected":"yes"}},"requestId":"r1"}`,
+    )
+    const errFrame = wsA._messages.find((m) => m.includes('Not a member'))
     expect(errFrame).toBeDefined()
   })
 
   it('ROOM_STATE_SET with $-prefix or __proto__ keys is filtered (joined member)', async () => {
     const { server, send } = await startServer()
     const wsA = createMockWS({ connectionId: 'A' })
-    await send(wsA, '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}')
+    await send(
+      wsA,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}',
+    )
     const cid = findReply(wsA, 'r0').result.componentId
 
     // Join an open (non-typed) room so serverOnlyState is false.
     await send(wsA, `{"type":"ROOM_JOIN","componentId":"${cid}","roomId":"open:r1","requestId":"r1"}`)
 
     // Attempt forbidden keys + a legitimate one.
-    await send(wsA, `{"type":"ROOM_STATE_SET","componentId":"${cid}","roomId":"open:r1","payload":{"state":{"count":1,"$leak":"x","__proto__":{"hacked":true}}},"requestId":"r2"}`)
+    await send(
+      wsA,
+      `{"type":"ROOM_STATE_SET","componentId":"${cid}","roomId":"open:r1","payload":{"state":{"count":1,"$leak":"x","__proto__":{"hacked":true}}},"requestId":"r2"}`,
+    )
 
     // Read back via internal access:
     const room = (server as any).roomManager.rooms.get('open:r1')
@@ -199,7 +238,10 @@ describe('rooms: forged emit / leave / state operations', () => {
   it('typed LiveRoom rejects client ROOM_STATE_SET entirely (serverOnlyState)', async () => {
     const { server, send } = await startServer()
     const wsA = createMockWS({ connectionId: 'A' })
-    await send(wsA, '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}')
+    await send(
+      wsA,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}',
+    )
     const cid = findReply(wsA, 'r0').result.componentId
 
     // Pre-join via manager so the typed room exists with serverOnlyState=true
@@ -207,35 +249,47 @@ describe('rooms: forged emit / leave / state operations', () => {
     await mgr.joinRoom(cid, 'lobby:main', wsA, undefined, undefined, { payload: { name: 'Alice' } })
 
     // Now the WS-level ROOM_STATE_SET handler must reject because serverOnlyState=true.
-    await send(wsA, `{"type":"ROOM_STATE_SET","componentId":"${cid}","roomId":"lobby:main","payload":{"state":{"players":{}}},"requestId":"r2"}`)
+    await send(
+      wsA,
+      `{"type":"ROOM_STATE_SET","componentId":"${cid}","roomId":"lobby:main","payload":{"state":{"players":{}}},"requestId":"r2"}`,
+    )
 
-    const err = wsA._messages.find(m => m.includes('server-only'))
+    const err = wsA._messages.find((m) => m.includes('server-only'))
     expect(err).toBeDefined()
   })
 
   it('ROOM_LEAVE for a room never joined is a no-op (no crash)', async () => {
     const { send } = await startServer()
     const wsA = createMockWS({ connectionId: 'A' })
-    await send(wsA, '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}')
+    await send(
+      wsA,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}',
+    )
     const cid = findReply(wsA, 'r0').result.componentId
 
     await expect(
-      send(wsA, `{"type":"ROOM_LEAVE","componentId":"${cid}","roomId":"never-joined:x","requestId":"r1"}`)
+      send(wsA, `{"type":"ROOM_LEAVE","componentId":"${cid}","roomId":"never-joined:x","requestId":"r1"}`),
     ).resolves.not.toThrow()
   })
 
   it('flood: 500 ROOM_EMITs in burst rate-limit kicks in', async () => {
     const { send } = await startServer({ rateLimitMaxTokens: 50, rateLimitRefillRate: 5 } as any)
     const wsA = createMockWS({ connectionId: 'A' })
-    await send(wsA, '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}')
+    await send(
+      wsA,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-1","payload":{"component":"SlowCounter"},"requestId":"r0"}',
+    )
     const cid = findReply(wsA, 'r0').result.componentId
     await send(wsA, `{"type":"ROOM_JOIN","componentId":"${cid}","roomId":"open:flood","requestId":"r1"}`)
 
     for (let i = 0; i < 500; i++) {
-      await send(wsA, `{"type":"ROOM_EMIT","componentId":"${cid}","roomId":"open:flood","payload":{"event":"x","data":{}}}`)
+      await send(
+        wsA,
+        `{"type":"ROOM_EMIT","componentId":"${cid}","roomId":"open:flood","payload":{"event":"x","data":{}}}`,
+      )
     }
 
-    const rateLimitedCount = wsA._messages.filter(m => m.includes('Rate limit exceeded')).length
+    const rateLimitedCount = wsA._messages.filter((m) => m.includes('Rate limit exceeded')).length
     expect(rateLimitedCount).toBeGreaterThan(0)
   })
 })
@@ -250,9 +304,15 @@ describe('rooms: multi-client interleaving', () => {
     const wsA = createMockWS({ connectionId: 'A' })
     const wsB = createMockWS({ connectionId: 'B' })
 
-    await send(wsA, '{"type":"COMPONENT_MOUNT","componentId":"c-A","payload":{"component":"SlowCounter"},"requestId":"a0"}')
+    await send(
+      wsA,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-A","payload":{"component":"SlowCounter"},"requestId":"a0"}',
+    )
     const cidA = findReply(wsA, 'a0').result.componentId
-    await send(wsB, '{"type":"COMPONENT_MOUNT","componentId":"c-B","payload":{"component":"SlowCounter"},"requestId":"b0"}')
+    await send(
+      wsB,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-B","payload":{"component":"SlowCounter"},"requestId":"b0"}',
+    )
     const cidB = findReply(wsB, 'b0').result.componentId
 
     // Join via the room manager directly with the LiveRoom payload — bypasses
@@ -263,25 +323,35 @@ describe('rooms: multi-client interleaving', () => {
 
     const room = mgr.rooms.get('lobby:main')
     expect(room).toBeDefined()
-    expect(Object.values(room.state.players).map((p: any) => p.name).sort()).toEqual(['Alice', 'Bob'])
+    expect(
+      Object.values(room.state.players)
+        .map((p: any) => p.name)
+        .sort(),
+    ).toEqual(['Alice', 'Bob'])
 
     // A disconnects abruptly. B's entry must survive.
     server.registry.cleanupConnection(wsA)
     await mgr.cleanupComponent(cidA)
-    await new Promise(r => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 50))
 
     const remaining = Object.values(room.state.players).map((p: any) => p.name)
     expect(remaining).toEqual(['Bob'])
   })
 
-  it('A cannot leak B\'s membership data via onLeave (independence)', async () => {
+  it("A cannot leak B's membership data via onLeave (independence)", async () => {
     const { server, send } = await startServer()
     const wsA = createMockWS({ connectionId: 'A' })
     const wsB = createMockWS({ connectionId: 'B' })
 
-    await send(wsA, '{"type":"COMPONENT_MOUNT","componentId":"c-A","payload":{"component":"SlowCounter"},"requestId":"a0"}')
+    await send(
+      wsA,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-A","payload":{"component":"SlowCounter"},"requestId":"a0"}',
+    )
     const cidA = findReply(wsA, 'a0').result.componentId
-    await send(wsB, '{"type":"COMPONENT_MOUNT","componentId":"c-B","payload":{"component":"SlowCounter"},"requestId":"b0"}')
+    await send(
+      wsB,
+      '{"type":"COMPONENT_MOUNT","componentId":"c-B","payload":{"component":"SlowCounter"},"requestId":"b0"}',
+    )
     const cidB = findReply(wsB, 'b0').result.componentId
 
     const mgr = (server as any).roomManager

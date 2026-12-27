@@ -90,7 +90,10 @@ export class SignedStateRenewer {
     try {
       this.renew(componentId)
     } catch (err) {
-      console.error(`[LiveComponents] signedState renewal failed for ${componentId}:`, err instanceof Error ? err.message : err)
+      console.error(
+        `[LiveComponents] signedState renewal failed for ${componentId}:`,
+        err instanceof Error ? err.message : err,
+      )
     }
   }
 

@@ -171,10 +171,7 @@ export class PluginDependencyManager {
         await this.installPluginDependenciesLocally(pluginPath, resolution.dependencies)
         this.logger?.debug(`✅ Dependencies for plugin '${resolution.plugin}' installed locally`)
       } catch (error) {
-        this.logger?.error(
-          `❌ Error installing dependencies for plugin '${resolution.plugin}'`,
-          { error },
-        )
+        this.logger?.error(`❌ Error installing dependencies for plugin '${resolution.plugin}'`, { error })
         // Continue with other plugins
       }
     }
@@ -183,19 +180,16 @@ export class PluginDependencyManager {
   /**
    * Install dependencies into a plugin's local `node_modules/`.
    */
-  async installPluginDependenciesLocally(
-    pluginPath: string,
-    dependencies: PluginDependency[],
-  ): Promise<void> {
+  async installPluginDependenciesLocally(pluginPath: string, dependencies: PluginDependency[]): Promise<void> {
     if (dependencies.length === 0) return
 
-    const regularDeps = dependencies.filter(d => d.type === 'dependency')
-    const peerDeps = dependencies.filter(d => d.type === 'peerDependency' && !d.optional)
+    const regularDeps = dependencies.filter((d) => d.type === 'dependency')
+    const peerDeps = dependencies.filter((d) => d.type === 'peerDependency' && !d.optional)
 
     const allDeps = [...regularDeps, ...peerDeps]
     if (allDeps.length === 0) return
 
-    const toInstall = allDeps.filter(dep => {
+    const toInstall = allDeps.filter((dep) => {
       const depPath = join(pluginPath, 'node_modules', dep.name, 'package.json')
       if (!existsSync(depPath)) {
         return true
@@ -206,9 +200,7 @@ export class PluginDependencyManager {
         const installedVersion = installedPkg.version
 
         if (!this.isVersionCompatible(installedVersion, dep.version)) {
-          this.logger?.debug(
-            `📦 Dependency '${dep.name}' is outdated (${installedVersion} → ${dep.version})`,
-          )
+          this.logger?.debug(`📦 Dependency '${dep.name}' is outdated (${installedVersion} → ${dep.version})`)
           return true
         }
 
@@ -223,7 +215,7 @@ export class PluginDependencyManager {
       return
     }
 
-    const packages = toInstall.map(d => `${d.name}@${d.version}`).join(' ')
+    const packages = toInstall.map((d) => `${d.name}@${d.version}`).join(' ')
     const command = this.getInstallCommand(packages, false)
 
     this.logger?.debug(`🔧 Installing ${toInstall.length} dependencies: ${command}`, {
@@ -245,10 +237,7 @@ export class PluginDependencyManager {
   /**
    * Install dependencies directly into a specific path.
    */
-  async installDependenciesInPath(
-    pluginPath: string,
-    dependencies: Record<string, string>,
-  ): Promise<void> {
+  async installDependenciesInPath(pluginPath: string, dependencies: Record<string, string>): Promise<void> {
     if (!this.config.autoInstall) {
       this.logger?.debug('Auto-install disabled')
       return
@@ -296,7 +285,7 @@ export class PluginDependencyManager {
       for (const [otherPlugin, otherDeps] of this.pluginDependencies.entries()) {
         if (otherPlugin === pluginName) continue
 
-        const conflictingDep = otherDeps.find(d => d.name === dep.name)
+        const conflictingDep = otherDeps.find((d) => d.name === dep.name)
         if (conflictingDep && !this.isVersionCompatible(conflictingDep.version, dep.version)) {
           existingVersions.push({
             plugin: otherPlugin,
@@ -375,8 +364,14 @@ export class PluginDependencyManager {
   }
 
   private compareVersions(a: string, b: string): number {
-    const aParts = a.replace(/[^\d.]/g, '').split('.').map(Number)
-    const bParts = b.replace(/[^\d.]/g, '').split('.').map(Number)
+    const aParts = a
+      .replace(/[^\d.]/g, '')
+      .split('.')
+      .map(Number)
+    const bParts = b
+      .replace(/[^\d.]/g, '')
+      .split('.')
+      .map(Number)
 
     for (let i = 0; i < Math.max(aParts.length, bParts.length); i++) {
       const aPart = aParts[i] || 0
@@ -393,16 +388,18 @@ export class PluginDependencyManager {
     // Aceita '/' e '\' (caminhos Windows) e ignora barra final: antes, no
     // Windows, o caminho inteiro virava o "nome" e a detecção de conflito
     // entre plugins comparava chaves erradas.
-    return pluginPath.split(/[\\/]+/).filter(Boolean).pop() || 'unknown'
+    return (
+      pluginPath
+        .split(/[\\/]+/)
+        .filter(Boolean)
+        .pop() || 'unknown'
+    )
   }
 
   getStats() {
     return {
       totalPlugins: this.pluginDependencies.size,
-      totalDependencies: Array.from(this.pluginDependencies.values()).reduce(
-        (sum, deps) => sum + deps.length,
-        0,
-      ),
+      totalDependencies: Array.from(this.pluginDependencies.values()).reduce((sum, deps) => sum + deps.length, 0),
       installedDependencies: this.installedDependencies.size,
       packageManager: this.config.packageManager,
     }

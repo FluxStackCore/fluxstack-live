@@ -3,19 +3,15 @@
 // connections with the same credentials shared.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import {
-  acquire,
-  release,
-  poolKey,
-  _resetPool,
-  _poolSize,
-} from '../connectionPool'
+import { acquire, release, poolKey, _resetPool, _poolSize } from '../connectionPool'
 
 class FakeConn {
   static instances = 0
   id = ++FakeConn.instances
   disconnected = false
-  disconnect() { this.disconnected = true }
+  disconnect() {
+    this.disconnected = true
+  }
 }
 
 beforeEach(() => {
@@ -43,8 +39,7 @@ describe('connection pool × auth (#34)', () => {
   })
 
   it('auth=undefined and auth=null map to the same key (both anonymous)', () => {
-    expect(poolKey({ url: 'ws://x', auth: undefined }))
-      .toBe(poolKey({ url: 'ws://x', auth: null as any }))
+    expect(poolKey({ url: 'ws://x', auth: undefined })).toBe(poolKey({ url: 'ws://x', auth: null as any }))
   })
 
   it('same token on the same URL reuses the connection (refcount bumped)', () => {

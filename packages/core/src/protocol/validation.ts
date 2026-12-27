@@ -9,12 +9,7 @@
 // muda; regras de negócio (auth, posse, limites de upload...) continuam nos
 // handlers — aqui é só forma.
 
-import type {
-  ClientMessage,
-  ClientMessageEnvelope,
-  ClientMessagePayloads,
-  ClientMessageType,
-} from './messages'
+import type { ClientMessage, ClientMessageEnvelope, ClientMessagePayloads, ClientMessageType } from './messages'
 import type { SignedState } from '../security/StateSignature'
 
 // ===== Type-guards básicos =====
@@ -38,22 +33,34 @@ function isNonEmptyString(value: unknown): value is string {
 
 /** Forma mínima de um `SignedState` (a assinatura é conferida depois, pelo StateSignatureManager). */
 export function isSignedState(value: unknown): value is SignedState {
-  return isRecord(value)
-    && typeof value.data === 'string'
-    && typeof value.signature === 'string'
-    && typeof value.timestamp === 'number'
-    && typeof value.version === 'number'
-    && typeof value.componentId === 'string'
-    && isOptionalString(value.nonce)
-    && (value.compressed === undefined || typeof value.compressed === 'boolean')
-    && (value.encrypted === undefined || typeof value.encrypted === 'boolean')
+  return (
+    isRecord(value) &&
+    typeof value.data === 'string' &&
+    typeof value.signature === 'string' &&
+    typeof value.timestamp === 'number' &&
+    typeof value.version === 'number' &&
+    typeof value.componentId === 'string' &&
+    isOptionalString(value.nonce) &&
+    (value.compressed === undefined || typeof value.compressed === 'boolean') &&
+    (value.encrypted === undefined || typeof value.encrypted === 'boolean')
+  )
 }
 
 const CLIENT_MESSAGE_TYPES: ReadonlySet<string> = new Set<ClientMessageType>([
-  'COMPONENT_MOUNT', 'COMPONENT_UNMOUNT', 'COMPONENT_REHYDRATE', 'CALL_ACTION', 'PROPERTY_UPDATE',
+  'COMPONENT_MOUNT',
+  'COMPONENT_UNMOUNT',
+  'COMPONENT_REHYDRATE',
+  'CALL_ACTION',
+  'PROPERTY_UPDATE',
   'AUTH',
-  'ROOM_JOIN', 'ROOM_LEAVE', 'ROOM_EMIT', 'ROOM_STATE_SET', 'ROOM_STATE_GET',
-  'FILE_UPLOAD_START', 'FILE_UPLOAD_CHUNK', 'FILE_UPLOAD_COMPLETE',
+  'ROOM_JOIN',
+  'ROOM_LEAVE',
+  'ROOM_EMIT',
+  'ROOM_STATE_SET',
+  'ROOM_STATE_GET',
+  'FILE_UPLOAD_START',
+  'FILE_UPLOAD_CHUNK',
+  'FILE_UPLOAD_COMPLETE',
 ])
 
 export function isClientMessageType(type: unknown): type is ClientMessageType {
@@ -88,7 +95,8 @@ function validEnvelope(raw: Record<string, unknown>): string | null {
   if (!isOptionalString(raw.componentId)) return 'componentId must be a string'
   if (!isOptionalString(raw.requestId)) return 'requestId must be a string'
   if (!isOptionalString(raw.responseId)) return 'responseId must be a string'
-  if (raw.expectResponse !== undefined && typeof raw.expectResponse !== 'boolean') return 'expectResponse must be a boolean'
+  if (raw.expectResponse !== undefined && typeof raw.expectResponse !== 'boolean')
+    return 'expectResponse must be a boolean'
   if (raw.timestamp !== undefined && typeof raw.timestamp !== 'number') return 'timestamp must be a number'
   if (!isOptionalString(raw.userId)) return 'userId must be a string'
   if (!isOptionalString(raw.room)) return 'room must be a string'
@@ -182,7 +190,13 @@ export function parseClientMessage(raw: unknown): ParseClientMessageResult {
       if (!isRecord(payload)) return invalid(envelope, 'PROPERTY_UPDATE requires payload.value')
       return {
         ok: true,
-        message: { ...envelope, componentId, type: 'PROPERTY_UPDATE', property: raw.property, payload: { value: payload.value } },
+        message: {
+          ...envelope,
+          componentId,
+          type: 'PROPERTY_UPDATE',
+          property: raw.property,
+          payload: { value: payload.value },
+        },
       }
     }
 
@@ -209,24 +223,50 @@ export function parseClientMessage(raw: unknown): ParseClientMessageResult {
         case 'ROOM_JOIN':
           return {
             ok: true,
-            message: { ...base, type: 'ROOM_JOIN', payload: payload && { roomId: payload.roomId as string | undefined, initialState: payload.initialState } },
+            message: {
+              ...base,
+              type: 'ROOM_JOIN',
+              payload: payload && { roomId: payload.roomId as string | undefined, initialState: payload.initialState },
+            },
           }
         case 'ROOM_LEAVE':
-          return { ok: true, message: { ...base, type: 'ROOM_LEAVE', payload: payload && { roomId: payload.roomId as string | undefined } } }
+          return {
+            ok: true,
+            message: {
+              ...base,
+              type: 'ROOM_LEAVE',
+              payload: payload && { roomId: payload.roomId as string | undefined },
+            },
+          }
         case 'ROOM_STATE_GET':
-          return { ok: true, message: { ...base, type: 'ROOM_STATE_GET', payload: payload && { roomId: payload.roomId as string | undefined } } }
+          return {
+            ok: true,
+            message: {
+              ...base,
+              type: 'ROOM_STATE_GET',
+              payload: payload && { roomId: payload.roomId as string | undefined },
+            },
+          }
         case 'ROOM_EMIT': {
           if (!payload || typeof payload.event !== 'string') return invalid(envelope, 'payload.event must be a string')
           return {
             ok: true,
-            message: { ...base, type: 'ROOM_EMIT', payload: { roomId: payload.roomId as string | undefined, event: payload.event, data: payload.data } },
+            message: {
+              ...base,
+              type: 'ROOM_EMIT',
+              payload: { roomId: payload.roomId as string | undefined, event: payload.event, data: payload.data },
+            },
           }
         }
         case 'ROOM_STATE_SET': {
           if (!payload || !isRecord(payload.state)) return invalid(envelope, 'payload.state must be an object')
           return {
             ok: true,
-            message: { ...base, type: 'ROOM_STATE_SET', payload: { roomId: payload.roomId as string | undefined, state: payload.state } },
+            message: {
+              ...base,
+              type: 'ROOM_STATE_SET',
+              payload: { roomId: payload.roomId as string | undefined, state: payload.state },
+            },
           }
         }
       }

@@ -47,14 +47,20 @@ const colors = {
   bold: '\x1b[1m',
 }
 
-function log(msg: string) { console.log(msg) }
+function log(msg: string) {
+  console.log(msg)
+}
 function pass(name: string, duration: number, detail?: string) {
   results.push({ name, passed: true, duration, detail })
-  log(`  ${colors.green}✓${colors.reset} ${name} ${colors.dim}(${duration}ms)${colors.reset}${detail ? ` - ${detail}` : ''}`)
+  log(
+    `  ${colors.green}✓${colors.reset} ${name} ${colors.dim}(${duration}ms)${colors.reset}${detail ? ` - ${detail}` : ''}`,
+  )
 }
 function fail(name: string, duration: number, error: string) {
   results.push({ name, passed: false, duration, error })
-  log(`  ${colors.red}✗${colors.reset} ${name} ${colors.dim}(${duration}ms)${colors.reset} - ${colors.red}${error}${colors.reset}`)
+  log(
+    `  ${colors.red}✗${colors.reset} ${name} ${colors.dim}(${duration}ms)${colors.reset} - ${colors.red}${error}${colors.reset}`,
+  )
 }
 
 // ===== WebSocket Client Wrapper =====
@@ -87,9 +93,14 @@ class TestClient {
         }
 
         // Match request-response (only for explicit response types)
-        const isResponse = msg.type === 'ACTION_RESPONSE' || msg.type === 'MESSAGE_RESPONSE' ||
-          msg.type === 'COMPONENT_MOUNTED' || msg.type === 'COMPONENT_REHYDRATED' ||
-          msg.type === 'AUTH_RESPONSE' || msg.type === 'ERROR' || msg.type === 'COMPONENT_PONG'
+        const isResponse =
+          msg.type === 'ACTION_RESPONSE' ||
+          msg.type === 'MESSAGE_RESPONSE' ||
+          msg.type === 'COMPONENT_MOUNTED' ||
+          msg.type === 'COMPONENT_REHYDRATED' ||
+          msg.type === 'AUTH_RESPONSE' ||
+          msg.type === 'ERROR' ||
+          msg.type === 'COMPONENT_PONG'
         if (isResponse && msg.requestId && this.pendingResolvers.has(msg.requestId)) {
           const resolver = this.pendingResolvers.get(msg.requestId)!
           this.pendingResolvers.delete(msg.requestId)
@@ -174,20 +185,28 @@ class TestClient {
       componentId,
       action,
       payload,
-      expectResponse: true,  // must be at message root for registry to return result
+      expectResponse: true, // must be at message root for registry to return result
     })
   }
 
   async unmount(componentId: string): Promise<void> {
-    this.ws.send(JSON.stringify({
-      type: 'COMPONENT_UNMOUNT',
-      componentId,
-      timestamp: Date.now(),
-    }))
+    this.ws.send(
+      JSON.stringify({
+        type: 'COMPONENT_UNMOUNT',
+        componentId,
+        timestamp: Date.now(),
+      }),
+    )
   }
 
-  getStateUpdates(): any[] { return this.stateUpdates }
-  drainMessages(): any[] { const msgs = [...this.messageQueue]; this.messageQueue = []; return msgs }
+  getStateUpdates(): any[] {
+    return this.stateUpdates
+  }
+  drainMessages(): any[] {
+    const msgs = [...this.messageQueue]
+    this.messageQueue = []
+    return msgs
+  }
 
   close() {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -199,8 +218,8 @@ class TestClient {
   async waitForMessages(count: number, timeoutMs = 3000): Promise<any[]> {
     const start = this.messageQueue.length + this.stateUpdates.length
     const deadline = Date.now() + timeoutMs
-    while ((this.messageQueue.length + this.stateUpdates.length) - start < count && Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 50))
+    while (this.messageQueue.length + this.stateUpdates.length - start < count && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50))
     }
     return [...this.stateUpdates.slice(Math.max(0, this.stateUpdates.length - count)), ...this.messageQueue.splice(0)]
   }
@@ -332,8 +351,8 @@ async function testRapidActions() {
         client.callAction(compId, 'increment', {}),
       )
       const batchResults = await Promise.all(batch)
-      successes += batchResults.filter(r => r.success).length
-      rateLimited += batchResults.filter(r => !r.success && r.error?.includes('Rate limit')).length
+      successes += batchResults.filter((r) => r.success).length
+      rateLimited += batchResults.filter((r) => !r.success && r.error?.includes('Rate limit')).length
     }
 
     const duration = Date.now() - t
@@ -343,7 +362,11 @@ async function testRapidActions() {
     if (successes + rateLimited === count) {
       pass(`${count} rapid increments`, duration, detail)
     } else {
-      fail(`${count} rapid increments`, duration, `${successes}/${count} succeeded, ${rateLimited} rate-limited (${rps} req/s)`)
+      fail(
+        `${count} rapid increments`,
+        duration,
+        `${successes}/${count} succeeded, ${rateLimited} rate-limited (${rps} req/s)`,
+      )
     }
 
     await client.unmount(compId)
@@ -373,9 +396,17 @@ async function testMultipleClientsWorkers(opts: { isolatedRooms?: boolean; label
   const roomMode = opts.isolatedRooms ? 'salas isoladas' : 'sala compartilhada'
   const label = opts.label || '[5]'
 
-  log(`\n${colors.cyan}${label} Stress - ${NUM_CLIENTS} clientes (${numWorkers} workers x ~${clientsPerWorker}, ${roomMode})${colors.reset}`)
+  log(
+    `\n${colors.cyan}${label} Stress - ${NUM_CLIENTS} clientes (${numWorkers} workers x ~${clientsPerWorker}, ${roomMode})${colors.reset}`,
+  )
 
-  interface PhaseAgg { success: number; failed: number; rateLimited: number; duration: number; errors: string[] }
+  interface PhaseAgg {
+    success: number
+    failed: number
+    rateLimited: number
+    duration: number
+    errors: string[]
+  }
   const phases: Record<string, PhaseAgg> = {
     connect: { success: 0, failed: 0, rateLimited: 0, duration: 0, errors: [] },
     mount: { success: 0, failed: 0, rateLimited: 0, duration: 0, errors: [] },
@@ -395,7 +426,15 @@ async function testMultipleClientsWorkers(opts: { isolatedRooms?: boolean; label
       workers.push(worker)
 
       worker.onmessage = (event) => {
-        const result = event.data as { workerId: number; phase: string; success: number; failed: number; rateLimited: number; duration: number; errors?: string[] }
+        const result = event.data as {
+          workerId: number
+          phase: string
+          success: number
+          failed: number
+          rateLimited: number
+          duration: number
+          errors?: string[]
+        }
 
         if (result.phase === 'done') {
           doneCount++
@@ -448,7 +487,7 @@ async function testMultipleClientsWorkers(opts: { isolatedRooms?: boolean; label
   if (m.failed === 0) {
     pass(`Mount ${m.success} counters`, m.duration, `${Math.round(m.success / (m.duration / 1000))} mounts/s`)
   } else {
-    const pct = Math.round(m.success / totalRequested * 100)
+    const pct = Math.round((m.success / totalRequested) * 100)
     if (pct >= 90) {
       pass(`Mount ${m.success}/${totalRequested} counters (${pct}%)`, m.duration, `${m.failed} failed`)
     } else {
@@ -471,7 +510,9 @@ async function testMultipleClientsWorkers(opts: { isolatedRooms?: boolean; label
   pass(`Unmount ${phases.unmount.success} components`, phases.unmount.duration)
 
   // Summary line
-  log(`\n  ${colors.dim}Total: ${totalTime}ms | Workers: ${numWorkers} | Throughput: ~${Math.round(NUM_CLIENTS / (totalTime / 1000))} clients/s${colors.reset}`)
+  log(
+    `\n  ${colors.dim}Total: ${totalTime}ms | Workers: ${numWorkers} | Throughput: ~${Math.round(NUM_CLIENTS / (totalTime / 1000))} clients/s${colors.reset}`,
+  )
 
   // Show sample errors if any
   const allErrors = [...phases.connect.errors, ...phases.mount.errors, ...phases.action.errors].slice(0, 5)
@@ -490,7 +531,10 @@ async function testMultipleClientsSingle() {
     const connectPromises = Array.from({ length: NUM_CLIENTS }, () => {
       const c = new TestClient()
       clients.push(c)
-      return c.connect().then(() => true).catch(() => false)
+      return c
+        .connect()
+        .then(() => true)
+        .catch(() => false)
     })
 
     const connectResults = await Promise.all(connectPromises)
@@ -508,7 +552,7 @@ async function testMultipleClientsSingle() {
     const room = `stress-${Date.now()}`
     const mountPromises = clients
       .filter((_, i) => connectResults[i])
-      .map(c => c.mount('LiveCounter', {}, room).catch(e => ({ success: false, error: e.message })))
+      .map((c) => c.mount('LiveCounter', {}, room).catch((e) => ({ success: false, error: e.message })))
 
     const mountResults = await Promise.all(mountPromises)
     const mounted = mountResults.filter((r: any) => r.success).length
@@ -528,7 +572,7 @@ async function testMultipleClientsSingle() {
       .map((c, i) => {
         const cid = compIds[i]
         if (!cid) return Promise.resolve({ success: false })
-        return c.callAction(cid, 'increment', {}).catch(e => ({ success: false, error: e.message }))
+        return c.callAction(cid, 'increment', {}).catch((e) => ({ success: false, error: e.message }))
       })
 
     const actionResults = await Promise.all(actionPromises)
@@ -546,13 +590,13 @@ async function testMultipleClientsSingle() {
     await Promise.all(
       clients
         .filter((_, i) => connectResults[i])
-        .map((c, i) => compIds[i] ? c.unmount(compIds[i]) : Promise.resolve()),
+        .map((c, i) => (compIds[i] ? c.unmount(compIds[i]) : Promise.resolve())),
     )
     pass(`Unmount ${mounted} components`, Date.now() - t)
   } catch (e: any) {
     fail('Stress test', Date.now(), e.message)
   } finally {
-    clients.forEach(c => c.close())
+    clients.forEach((c) => c.close())
   }
 }
 
@@ -568,7 +612,10 @@ async function testIsolatedRooms() {
       const connectPromises = Array.from({ length: NUM_CLIENTS }, () => {
         const c = new TestClient()
         clients.push(c)
-        return c.connect().then(() => true).catch(() => false)
+        return c
+          .connect()
+          .then(() => true)
+          .catch(() => false)
       })
       const connectResults = await Promise.all(connectPromises)
       const connected = connectResults.filter(Boolean).length
@@ -580,9 +627,13 @@ async function testIsolatedRooms() {
 
       t = Date.now()
       const mountResults = await Promise.all(
-        clients.filter((_, i) => connectResults[i]).map((c, i) =>
-          c.mount('LiveCounter', {}, `isolated-${Date.now()}-${i}`).catch(e => ({ success: false, error: e.message }))
-        )
+        clients
+          .filter((_, i) => connectResults[i])
+          .map((c, i) =>
+            c
+              .mount('LiveCounter', {}, `isolated-${Date.now()}-${i}`)
+              .catch((e) => ({ success: false, error: e.message })),
+          ),
       )
       const mounted = mountResults.filter((r: any) => r.success).length
       const compIds = mountResults.filter((r: any) => r.success).map((r: any) => r.result?.componentId)
@@ -590,11 +641,13 @@ async function testIsolatedRooms() {
 
       t = Date.now()
       const actionResults = await Promise.all(
-        clients.filter((_, i) => connectResults[i]).map((c, i) => {
-          const cid = compIds[i]
-          if (!cid) return Promise.resolve({ success: false })
-          return c.callAction(cid, 'increment', {}).catch(e => ({ success: false, error: e.message }))
-        })
+        clients
+          .filter((_, i) => connectResults[i])
+          .map((c, i) => {
+            const cid = compIds[i]
+            if (!cid) return Promise.resolve({ success: false })
+            return c.callAction(cid, 'increment', {}).catch((e) => ({ success: false, error: e.message }))
+          }),
       )
       const successes = actionResults.filter((r: any) => r.success).length
       const actionTime = Date.now() - t
@@ -604,12 +657,16 @@ async function testIsolatedRooms() {
         fail(`${mounted} increments (isolated)`, actionTime, `${successes}/${mounted}`)
       }
 
-      await Promise.all(clients.filter((_, i) => connectResults[i]).map((c, i) => compIds[i] ? c.unmount(compIds[i]) : Promise.resolve()))
+      await Promise.all(
+        clients
+          .filter((_, i) => connectResults[i])
+          .map((c, i) => (compIds[i] ? c.unmount(compIds[i]) : Promise.resolve())),
+      )
       pass(`Unmount ${mounted}`, 0)
     } catch (e: any) {
       fail('Isolated rooms', Date.now(), e.message)
     } finally {
-      clients.forEach(c => c.close())
+      clients.forEach((c) => c.close())
     }
   }
 }
@@ -736,15 +793,17 @@ async function main() {
 
   // Summary
   const totalTime = Date.now() - startTime
-  const passed = results.filter(r => r.passed).length
-  const failed = results.filter(r => !r.passed).length
+  const passed = results.filter((r) => r.passed).length
+  const failed = results.filter((r) => !r.passed).length
 
   log(`\n${colors.bold}══════════════════════════════════════════════════════════${colors.reset}`)
-  log(`${colors.bold}Results:${colors.reset} ${colors.green}${passed} passed${colors.reset}, ${failed > 0 ? colors.red : colors.dim}${failed} failed${colors.reset} ${colors.dim}(${totalTime}ms)${colors.reset}`)
+  log(
+    `${colors.bold}Results:${colors.reset} ${colors.green}${passed} passed${colors.reset}, ${failed > 0 ? colors.red : colors.dim}${failed} failed${colors.reset} ${colors.dim}(${totalTime}ms)${colors.reset}`,
+  )
 
   if (failed > 0) {
     log(`\n${colors.red}Failed tests:${colors.reset}`)
-    for (const r of results.filter(r => !r.passed)) {
+    for (const r of results.filter((r) => !r.passed)) {
       log(`  ${colors.red}✗${colors.reset} ${r.name}: ${r.error}`)
     }
   }

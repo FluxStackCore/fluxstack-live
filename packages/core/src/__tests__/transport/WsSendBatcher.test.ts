@@ -1,5 +1,5 @@
 // Tests for WsSendBatcher — message batching, deduplication, backpressure
-import { describe, it, expect, vi, } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { queueWsMessage, queuePreSerialized, sendImmediate, setResyncHandler } from '../../transport/WsSendBatcher'
 import type { GenericWebSocket } from '../../transport/types'
 import { MAX_QUEUE_SIZE } from '../../protocol/constants'
@@ -7,7 +7,9 @@ import { MAX_QUEUE_SIZE } from '../../protocol/constants'
 function createMockWs(readyState = 1): GenericWebSocket & { _sent: (string | ArrayBuffer | Uint8Array)[] } {
   const sent: (string | ArrayBuffer | Uint8Array)[] = []
   return {
-    send: vi.fn((data: string | ArrayBuffer | Uint8Array) => { sent.push(data) }),
+    send: vi.fn((data: string | ArrayBuffer | Uint8Array) => {
+      sent.push(data)
+    }),
     close: vi.fn(),
     data: {} as any,
     remoteAddress: '127.0.0.1',
@@ -22,7 +24,7 @@ function msg(type: string, componentId: string, payload: any = {}): any {
 
 // Flush the microtask queue so batched messages are sent
 async function flush() {
-  await new Promise<void>(r => queueMicrotask(r))
+  await new Promise<void>((r) => queueMicrotask(r))
 }
 
 describe('WsSendBatcher', () => {
@@ -171,7 +173,9 @@ describe('WsSendBatcher', () => {
 
     it('a throwing resync handler never breaks the send path', async () => {
       const ws = createMockWs()
-      setResyncHandler(() => { throw new Error('boom') })
+      setResyncHandler(() => {
+        throw new Error('boom')
+      })
 
       try {
         for (let i = 0; i < MAX_QUEUE_SIZE + 5; i++) {
@@ -294,4 +298,3 @@ describe('WsSendBatcher', () => {
     })
   })
 })
-

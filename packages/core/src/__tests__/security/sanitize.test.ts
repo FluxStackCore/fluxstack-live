@@ -54,7 +54,7 @@ describe('sanitizePayload', () => {
 
   it('should respect MAX_DEPTH and return value as-is beyond depth 10', () => {
     // Build an object 12 levels deep with __proto__ at level 11
-    let obj: any = { '__proto__': { polluted: true }, safe: 'leaf' }
+    let obj: any = { __proto__: { polluted: true }, safe: 'leaf' }
     for (let i = 0; i < 11; i++) {
       obj = { nested: obj }
     }

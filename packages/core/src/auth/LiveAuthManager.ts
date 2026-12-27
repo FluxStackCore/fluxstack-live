@@ -105,11 +105,8 @@ export class LiveAuthManager {
    * Authenticate credentials using the specified provider, or try all providers.
    * Returns ANONYMOUS_CONTEXT if no credentials or no providers.
    */
-  async authenticate(
-    credentials: LiveAuthCredentials,
-    providerName?: string
-  ): Promise<LiveAuthContext> {
-    if (!credentials || Object.keys(credentials).every(k => !credentials[k])) {
+  async authenticate(credentials: LiveAuthCredentials, providerName?: string): Promise<LiveAuthContext> {
+    if (!credentials || Object.keys(credentials).every((k) => !credentials[k])) {
       return ANONYMOUS_CONTEXT
     }
 
@@ -161,7 +158,9 @@ export class LiveAuthManager {
     }
 
     if (errors.length > 0) {
-      console.warn(`[Auth] All ${providersToTry.length} provider(s) failed. Errors: ${errors.map(e => `${e.provider}: ${errorMessage(e.error)}`).join('; ')}`)
+      console.warn(
+        `[Auth] All ${providersToTry.length} provider(s) failed. Errors: ${errors.map((e) => `${e.provider}: ${errorMessage(e.error)}`).join('; ')}`,
+      )
     }
 
     return ANONYMOUS_CONTEXT
@@ -173,7 +172,7 @@ export class LiveAuthManager {
    */
   async authorizeComponent(
     authContext: LiveAuthContext,
-    authConfig: LiveComponentAuth | undefined
+    authConfig: LiveComponentAuth | undefined,
   ): Promise<LiveAuthResult> {
     if (!authConfig) {
       return { allowed: true }
@@ -194,10 +193,16 @@ export class LiveAuthManager {
 
     if (authConfig.permissions?.length) {
       if (!authContext.authenticated) {
-        return { allowed: false, reason: `Authentication required. Permissions needed: ${authConfig.permissions.join(', ')}` }
+        return {
+          allowed: false,
+          reason: `Authentication required. Permissions needed: ${authConfig.permissions.join(', ')}`,
+        }
       }
       if (!authContext.hasAllPermissions(authConfig.permissions)) {
-        return { allowed: false, reason: `Insufficient permissions. Required all: ${authConfig.permissions.join(', ')}` }
+        return {
+          allowed: false,
+          reason: `Insufficient permissions. Required all: ${authConfig.permissions.join(', ')}`,
+        }
       }
     }
 
@@ -225,7 +230,7 @@ export class LiveAuthManager {
     action: string,
     actionAuth: LiveActionAuth | undefined,
     providerName?: string,
-    payload?: unknown
+    payload?: unknown,
   ): Promise<LiveAuthResult> {
     if (!actionAuth) {
       return { allowed: true }
@@ -236,7 +241,10 @@ export class LiveAuthManager {
         return { allowed: false, reason: `Authentication required for action '${action}'` }
       }
       if (!authContext.hasAnyRole(actionAuth.roles)) {
-        return { allowed: false, reason: `Insufficient roles for action '${action}'. Required one of: ${actionAuth.roles.join(', ')}` }
+        return {
+          allowed: false,
+          reason: `Insufficient roles for action '${action}'. Required one of: ${actionAuth.roles.join(', ')}`,
+        }
       }
     }
 
@@ -245,7 +253,10 @@ export class LiveAuthManager {
         return { allowed: false, reason: `Authentication required for action '${action}'` }
       }
       if (!authContext.hasAllPermissions(actionAuth.permissions)) {
-        return { allowed: false, reason: `Insufficient permissions for action '${action}'. Required all: ${actionAuth.permissions.join(', ')}` }
+        return {
+          allowed: false,
+          reason: `Insufficient permissions for action '${action}'. Required all: ${actionAuth.permissions.join(', ')}`,
+        }
       }
     }
 
@@ -277,11 +288,7 @@ export class LiveAuthManager {
   /**
    * Verify auth context allows joining a room.
    */
-  async authorizeRoom(
-    authContext: LiveAuthContext,
-    roomId: string,
-    providerName?: string
-  ): Promise<LiveAuthResult> {
+  async authorizeRoom(authContext: LiveAuthContext, roomId: string, providerName?: string): Promise<LiveAuthResult> {
     const name = providerName || this.defaultProviderName
     if (!name) return { allowed: true }
 

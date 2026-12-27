@@ -2,8 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { SignedStateRenewer } from '../../component/SignedStateRenewer'
 
 describe('SignedStateRenewer (throttle leading + trailing)', () => {
-  beforeEach(() => { vi.useFakeTimers() })
-  afterEach(() => { vi.useRealTimers() })
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   const make = (intervalMs = 1000) => {
     const renew = vi.fn<(id: string) => void>()
@@ -13,7 +17,9 @@ describe('SignedStateRenewer (throttle leading + trailing)', () => {
 
   it('primeiro delta depois de ociosidade assina no próximo tick (lote síncrono inteiro)', () => {
     const { r, renew } = make()
-    r.notifyDelta('a'); r.notifyDelta('a'); r.notifyDelta('a')
+    r.notifyDelta('a')
+    r.notifyDelta('a')
+    r.notifyDelta('a')
     expect(renew).not.toHaveBeenCalled() // nunca no caminho síncrono do delta
     vi.advanceTimersByTime(0)
     expect(renew).toHaveBeenCalledTimes(1)
@@ -53,15 +59,18 @@ describe('SignedStateRenewer (throttle leading + trailing)', () => {
 
   it('componentes independentes', () => {
     const { r, renew } = make(1000)
-    r.notifyDelta('a'); r.notifyDelta('b')
+    r.notifyDelta('a')
+    r.notifyDelta('b')
     vi.advanceTimersByTime(0)
-    expect(renew.mock.calls.map(c => c[0]).sort()).toEqual(['a', 'b'])
+    expect(renew.mock.calls.map((c) => c[0]).sort()).toEqual(['a', 'b'])
   })
 
   it('forget cancela a renovação pendente; stop cancela todas', () => {
     const { r, renew } = make(1000)
-    r.markSigned('a'); r.notifyDelta('a')
-    r.markSigned('b'); r.notifyDelta('b')
+    r.markSigned('a')
+    r.notifyDelta('a')
+    r.markSigned('b')
+    r.notifyDelta('b')
     expect(r.pendingCount).toBe(2)
     r.forget('a')
     r.stop()
@@ -79,7 +88,9 @@ describe('SignedStateRenewer (throttle leading + trailing)', () => {
   })
 
   it('erro no renew não derruba o throttler', () => {
-    const renew = vi.fn(() => { throw new Error('boom') })
+    const renew = vi.fn(() => {
+      throw new Error('boom')
+    })
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     const r = new SignedStateRenewer({ intervalMs: 100, renew })
     r.notifyDelta('a')

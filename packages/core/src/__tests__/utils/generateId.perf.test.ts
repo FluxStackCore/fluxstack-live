@@ -33,27 +33,60 @@ function bench(fn: () => string, warmup = 5000, iterations = 100_000) {
 }
 
 describe('generateId — performance comparison: old vs new', { timeout: 30_000 }, () => {
-
   it('individual generator comparison', () => {
     const N = 100_000
 
     const results = [
-      { name: 'componentId', old: bench(oldComponentId, 5000, N), new: bench(generateId, 5000, N), oldLen: oldComponentId().length, newLen: 8 },
-      { name: 'connectionId', old: bench(oldConnectionId, 5000, N), new: bench(generateId, 5000, N), oldLen: oldConnectionId().length, newLen: 8 },
-      { name: 'requestId', old: bench(oldRequestId, 5000, N), new: bench(generateId, 5000, N), oldLen: oldRequestId().length, newLen: 8 },
-      { name: 'uploadId', old: bench(oldUploadId, 5000, N), new: bench(generateId, 5000, N), oldLen: oldUploadId().length, newLen: 8 },
-      { name: 'instanceId', old: bench(() => oldInstanceId('Counter'), 5000, N), new: bench(generateId, 5000, N), oldLen: oldInstanceId('Counter').length, newLen: 8 },
+      {
+        name: 'componentId',
+        old: bench(oldComponentId, 5000, N),
+        new: bench(generateId, 5000, N),
+        oldLen: oldComponentId().length,
+        newLen: 8,
+      },
+      {
+        name: 'connectionId',
+        old: bench(oldConnectionId, 5000, N),
+        new: bench(generateId, 5000, N),
+        oldLen: oldConnectionId().length,
+        newLen: 8,
+      },
+      {
+        name: 'requestId',
+        old: bench(oldRequestId, 5000, N),
+        new: bench(generateId, 5000, N),
+        oldLen: oldRequestId().length,
+        newLen: 8,
+      },
+      {
+        name: 'uploadId',
+        old: bench(oldUploadId, 5000, N),
+        new: bench(generateId, 5000, N),
+        oldLen: oldUploadId().length,
+        newLen: 8,
+      },
+      {
+        name: 'instanceId',
+        old: bench(() => oldInstanceId('Counter'), 5000, N),
+        new: bench(generateId, 5000, N),
+        oldLen: oldInstanceId('Counter').length,
+        newLen: 8,
+      },
     ]
 
     console.log(`\n${''.padEnd(70, '─')}`)
     console.log(`  generateId() perf comparison — ${N.toLocaleString()} iterations each`)
     console.log(`${''.padEnd(70, '─')}`)
-    console.log(`  ${'Generator'.padEnd(16)} ${'Old (ms)'.padStart(10)} ${'New (ms)'.padStart(10)} ${'Speedup'.padStart(10)} ${'Old len'.padStart(9)} ${'New len'.padStart(9)}`)
+    console.log(
+      `  ${'Generator'.padEnd(16)} ${'Old (ms)'.padStart(10)} ${'New (ms)'.padStart(10)} ${'Speedup'.padStart(10)} ${'Old len'.padStart(9)} ${'New len'.padStart(9)}`,
+    )
     console.log(`  ${''.padEnd(64, '─')}`)
 
     for (const r of results) {
       const speedup = (r.old / r.new).toFixed(2)
-      console.log(`  ${r.name.padEnd(16)} ${r.old.toFixed(2).padStart(10)} ${r.new.toFixed(2).padStart(10)} ${(speedup + 'x').padStart(10)} ${String(r.oldLen).padStart(9)} ${String(r.newLen).padStart(9)}`)
+      console.log(
+        `  ${r.name.padEnd(16)} ${r.old.toFixed(2).padStart(10)} ${r.new.toFixed(2).padStart(10)} ${(speedup + 'x').padStart(10)} ${String(r.oldLen).padStart(9)} ${String(r.newLen).padStart(9)}`,
+      )
     }
     console.log(`${''.padEnd(70, '─')}\n`)
   })
@@ -94,7 +127,9 @@ describe('generateId — performance comparison: old vs new', { timeout: 30_000 
     const newBytes = totalIds * 8
 
     console.log(`\n${''.padEnd(60, '─')}`)
-    console.log(`  Realistic simulation: ${CONNECTIONS} conns × ${COMPONENTS_PER_CONN} comps × ${ACTIONS_PER_COMPONENT} actions`)
+    console.log(
+      `  Realistic simulation: ${CONNECTIONS} conns × ${COMPONENTS_PER_CONN} comps × ${ACTIONS_PER_COMPONENT} actions`,
+    )
     console.log(`  Total IDs: ${totalIds.toLocaleString()}`)
     console.log(`${''.padEnd(60, '─')}`)
     console.log(`  Old: ${oldElapsed.toFixed(2)}ms | ~${(oldBytes / 1024).toFixed(0)}KB on wire`)
@@ -128,8 +163,8 @@ describe('generateId — performance comparison: old vs new', { timeout: 30_000 
     console.log(`\n${''.padEnd(50, '─')}`)
     console.log(`  Map with ${N.toLocaleString()} IDs`)
     console.log(`${''.padEnd(50, '─')}`)
-    console.log(`  Old: ${oldElapsed.toFixed(2)}ms | ~${(oldCharTotal * 2 / 1024).toFixed(0)}KB strings`)
-    console.log(`  New: ${newElapsed.toFixed(2)}ms | ~${(newCharTotal * 2 / 1024).toFixed(0)}KB strings`)
+    console.log(`  Old: ${oldElapsed.toFixed(2)}ms | ~${((oldCharTotal * 2) / 1024).toFixed(0)}KB strings`)
+    console.log(`  New: ${newElapsed.toFixed(2)}ms | ~${((newCharTotal * 2) / 1024).toFixed(0)}KB strings`)
     console.log(`  Memory savings: ${((1 - newCharTotal / oldCharTotal) * 100).toFixed(0)}%`)
     console.log(`${''.padEnd(50, '─')}\n`)
   })
@@ -144,8 +179,12 @@ describe('generateId — performance comparison: old vs new', { timeout: 30_000 
     const oldMap = new Map<string, number>()
     const newMap = new Map<string, number>()
     for (let i = 0; i < N; i++) {
-      const ok = oldComponentId(); oldKeys.push(ok); oldMap.set(ok, i)
-      const nk = generateId(); newKeys.push(nk); newMap.set(nk, i)
+      const ok = oldComponentId()
+      oldKeys.push(ok)
+      oldMap.set(ok, i)
+      const nk = generateId()
+      newKeys.push(nk)
+      newMap.set(nk, i)
     }
 
     // Lookup old

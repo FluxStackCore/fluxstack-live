@@ -63,12 +63,15 @@ export function createTypedRoomState<TRoomTypes extends Record<string, RoomState
       if (room) {
         room.componentCount--
         if (room.componentCount <= 0) {
-          setTimeout(() => {
-            const current = rooms.get(key)
-            if (current && current.componentCount <= 0) {
-              rooms.delete(key)
-            }
-          }, 5 * 60 * 1000)
+          setTimeout(
+            () => {
+              const current = rooms.get(key)
+              if (current && current.componentCount <= 0) {
+                rooms.delete(key)
+              }
+            },
+            5 * 60 * 1000,
+          )
         }
       }
     },
@@ -87,7 +90,7 @@ export function createTypedRoomState<TRoomTypes extends Record<string, RoomState
         roomStats[key] = { componentCount: info.componentCount, stateKeys: Object.keys(info.state) }
       }
       return { totalRooms: rooms.size, rooms: roomStats }
-    }
+    },
   }
 }
 
@@ -141,12 +144,15 @@ export class RoomStateManager {
     if (room) {
       room.componentCount--
       if (room.componentCount <= 0) {
-        setTimeout(() => {
-          const current = this.rooms.get(roomId)
-          if (current && current.componentCount <= 0) {
-            this.rooms.delete(roomId)
-          }
-        }, 5 * 60 * 1000)
+        setTimeout(
+          () => {
+            const current = this.rooms.get(roomId)
+            if (current && current.componentCount <= 0) {
+              this.rooms.delete(roomId)
+            }
+          },
+          5 * 60 * 1000,
+        )
       }
     }
   }

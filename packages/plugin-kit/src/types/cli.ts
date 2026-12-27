@@ -35,11 +35,7 @@ export interface CliCommand<TConfig = unknown> {
   aliases?: string[]
   category?: string
   hidden?: boolean
-  handler: (
-    args: unknown[],
-    options: Record<string, unknown>,
-    context: CliContext<TConfig>,
-  ) => Promise<void> | void
+  handler: (args: unknown[], options: Record<string, unknown>, context: CliContext<TConfig>) => Promise<void> | void
 }
 
 export interface CliContext<TConfig = unknown> {

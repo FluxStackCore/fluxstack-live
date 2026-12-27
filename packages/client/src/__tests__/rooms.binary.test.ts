@@ -22,30 +22,46 @@ function msgpackEncode(value: unknown): Uint8Array {
   for (const p of parts) total += p.length
   const result = new Uint8Array(total)
   let off = 0
-  for (const p of parts) { result.set(p, off); off += p.length }
+  for (const p of parts) {
+    result.set(p, off)
+    off += p.length
+  }
   return result
 }
 
 function _encode(value: unknown, parts: Uint8Array[]): void {
-  if (value === null || value === undefined) { parts.push(new Uint8Array([0xc0])); return }
-  if (typeof value === 'boolean') { parts.push(new Uint8Array([value ? 0xc3 : 0xc2])); return }
+  if (value === null || value === undefined) {
+    parts.push(new Uint8Array([0xc0]))
+    return
+  }
+  if (typeof value === 'boolean') {
+    parts.push(new Uint8Array([value ? 0xc3 : 0xc2]))
+    return
+  }
   if (typeof value === 'number') {
     if (Number.isInteger(value) && value >= 0 && value < 128) {
-      parts.push(new Uint8Array([value])); return
+      parts.push(new Uint8Array([value]))
+      return
     }
     if (Number.isInteger(value) && value >= -32 && value < 0) {
-      parts.push(new Uint8Array([value & 0xff])); return
+      parts.push(new Uint8Array([value & 0xff]))
+      return
     }
     // float64
-    const buf = new Uint8Array(9); buf[0] = 0xcb
+    const buf = new Uint8Array(9)
+    buf[0] = 0xcb
     new DataView(buf.buffer).setFloat64(1, value, false)
-    parts.push(buf); return
+    parts.push(buf)
+    return
   }
   if (typeof value === 'string') {
     const encoded = encoder.encode(value)
     if (encoded.length < 32) parts.push(new Uint8Array([0xa0 | encoded.length]))
-    else { parts.push(new Uint8Array([0xd9, encoded.length])) }
-    parts.push(encoded); return
+    else {
+      parts.push(new Uint8Array([0xd9, encoded.length]))
+    }
+    parts.push(encoded)
+    return
   }
   if (Array.isArray(value)) {
     if (value.length < 16) parts.push(new Uint8Array([0x90 | value.length]))
@@ -57,7 +73,10 @@ function _encode(value: unknown, parts: Uint8Array[]): void {
     const keys = Object.keys(value as Record<string, unknown>)
     if (keys.length < 16) parts.push(new Uint8Array([0x80 | keys.length]))
     else parts.push(new Uint8Array([0xde, keys.length >> 8, keys.length & 0xff]))
-    for (const key of keys) { _encode(key, parts); _encode((value as any)[key], parts) }
+    for (const key of keys) {
+      _encode(key, parts)
+      _encode((value as any)[key], parts)
+    }
     return
   }
   parts.push(new Uint8Array([0xc0]))
@@ -82,12 +101,15 @@ function buildTestFrame(
 
   frame[offset++] = frameType
   frame[offset++] = compIdBytes.length
-  frame.set(compIdBytes, offset); offset += compIdBytes.length
+  frame.set(compIdBytes, offset)
+  offset += compIdBytes.length
   frame[offset++] = roomIdBytes.length
-  frame.set(roomIdBytes, offset); offset += roomIdBytes.length
+  frame.set(roomIdBytes, offset)
+  offset += roomIdBytes.length
   frame[offset++] = (eventBytes.length >> 8) & 0xff
   frame[offset++] = eventBytes.length & 0xff
-  frame.set(eventBytes, offset); offset += eventBytes.length
+  frame.set(eventBytes, offset)
+  offset += eventBytes.length
   frame.set(payload, offset)
 
   return frame
@@ -118,11 +140,15 @@ describe('RoomManager binary frame handling', () => {
       sendMessageAndWait: vi.fn().mockResolvedValue({ success: true, state: {} }),
       onMessage: (handler) => {
         jsonHandlers.add(handler)
-        return () => { jsonHandlers.delete(handler) }
+        return () => {
+          jsonHandlers.delete(handler)
+        }
       },
       onBinaryMessage: (handler) => {
         binaryHandler = handler
-        return () => { binaryHandler = null }
+        return () => {
+          binaryHandler = null
+        }
       },
     })
   })
@@ -196,7 +222,9 @@ describe('RoomManager binary frame handling', () => {
 
     it('handles handler errors without breaking other handlers', () => {
       const handle = joinRoom('room:a')
-      const errorHandler = vi.fn(() => { throw new Error('test error') })
+      const errorHandler = vi.fn(() => {
+        throw new Error('test error')
+      })
       const goodHandler = vi.fn()
       handle.on('evt' as any, errorHandler)
       handle.on('evt' as any, goodHandler)
@@ -275,7 +303,12 @@ describe('RoomManager binary frame handling', () => {
       handle.on('counter:updated' as any, eventHandler)
 
       // Binary event
-      binaryHandler!(buildTestFrame(BINARY_ROOM_EVENT, 'comp-test-1', 'counter:global', 'counter:updated', { count: 1, updatedBy: 'Alice' }))
+      binaryHandler!(
+        buildTestFrame(BINARY_ROOM_EVENT, 'comp-test-1', 'counter:global', 'counter:updated', {
+          count: 1,
+          updatedBy: 'Alice',
+        }),
+      )
 
       // JSON event
       for (const handler of jsonHandlers) {
@@ -318,7 +351,12 @@ describe('RoomManager binary frame handling', () => {
 
       const stateUpdate = {
         state: {
-          board: { cells: [[1, 0], [0, 2]] },
+          board: {
+            cells: [
+              [1, 0],
+              [0, 2],
+            ],
+          },
           players: {
             p1: { name: 'Alice', score: 100, items: ['sword'] },
           },
@@ -326,7 +364,10 @@ describe('RoomManager binary frame handling', () => {
       }
       binaryHandler!(buildTestFrame(BINARY_ROOM_STATE, 'comp-test-1', 'game:complex', '$state:update', stateUpdate))
 
-      expect((handle.state as GameState).board.cells).toEqual([[1, 0], [0, 2]])
+      expect((handle.state as GameState).board.cells).toEqual([
+        [1, 0],
+        [0, 2],
+      ])
       expect((handle.state as GameState).players.p1.name).toBe('Alice')
       expect((handle.state as GameState).players.p1.items).toEqual(['sword'])
     })
@@ -336,13 +377,15 @@ describe('RoomManager binary frame handling', () => {
       const handler = vi.fn()
       handle.on('data:typed' as any, handler)
 
-      binaryHandler!(buildTestFrame(BINARY_ROOM_EVENT, 'comp-test-1', 'room:types', 'data:typed', {
-        active: true,
-        deleted: false,
-        metadata: null,
-        count: 0,
-        name: '',
-      }))
+      binaryHandler!(
+        buildTestFrame(BINARY_ROOM_EVENT, 'comp-test-1', 'room:types', 'data:typed', {
+          active: true,
+          deleted: false,
+          metadata: null,
+          count: 0,
+          name: '',
+        }),
+      )
 
       expect(handler).toHaveBeenCalledWith({
         active: true,
@@ -367,10 +410,16 @@ describe('RoomManager binary frame handling', () => {
       const frame = new Uint8Array(total)
       let o = 0
       frame[o++] = 0x02
-      frame[o++] = compIdBytes.length; frame.set(compIdBytes, o); o += compIdBytes.length
-      frame[o++] = roomIdBytes.length; frame.set(roomIdBytes, o); o += roomIdBytes.length
-      frame[o++] = (eventBytes.length >> 8) & 0xff; frame[o++] = eventBytes.length & 0xff
-      frame.set(eventBytes, o); o += eventBytes.length
+      frame[o++] = compIdBytes.length
+      frame.set(compIdBytes, o)
+      o += compIdBytes.length
+      frame[o++] = roomIdBytes.length
+      frame.set(roomIdBytes, o)
+      o += roomIdBytes.length
+      frame[o++] = (eventBytes.length >> 8) & 0xff
+      frame[o++] = eventBytes.length & 0xff
+      frame.set(eventBytes, o)
+      o += eventBytes.length
       frame.set(payload, o)
       return frame
     }

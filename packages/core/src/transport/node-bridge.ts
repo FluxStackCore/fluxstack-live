@@ -45,17 +45,23 @@ function nodeBody(req: NodeRequestLike): Uint8Array | ReadableStream<Uint8Array>
   }
 
   let iterator: AsyncIterator<Uint8Array | string> | null = null
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      iterator ??= req[Symbol.asyncIterator]()
-      const { value, done } = await iterator.next()
-      if (done) { controller.close(); return }
-      controller.enqueue(typeof value === 'string' ? new TextEncoder().encode(value) : value)
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        iterator ??= req[Symbol.asyncIterator]()
+        const { value, done } = await iterator.next()
+        if (done) {
+          controller.close()
+          return
+        }
+        controller.enqueue(typeof value === 'string' ? new TextEncoder().encode(value) : value)
+      },
+      // cancel (404/413): só paramos de puxar. NÃO chamamos iterator.return():
+      // no Node isso destrói a IncomingMessage e o socket, e a resposta de erro
+      // poderia se perder antes de sair. O Node descarta/expira o resto sozinho.
     },
-    // cancel (404/413): só paramos de puxar. NÃO chamamos iterator.return():
-    // no Node isso destrói a IncomingMessage e o socket, e a resposta de erro
-    // poderia se perder antes de sair. O Node descarta/expira o resto sozinho.
-  }, { highWaterMark: 0 })
+    { highWaterMark: 0 },
+  )
 }
 
 /** Converte a request Node em `Request` padrão. */
@@ -86,7 +92,9 @@ export async function nodeToFetchRequest(req: NodeRequestLike, origin = 'http://
  */
 export async function writeFetchResponse(res: NodeResponseLike, response: Response): Promise<void> {
   const headers: Record<string, string> = {}
-  response.headers.forEach((value, key) => { headers[key] = value })
+  response.headers.forEach((value, key) => {
+    headers[key] = value
+  })
   res.writeHead(response.status, headers)
   res.flushHeaders?.()
 
@@ -101,18 +109,26 @@ export async function writeFetchResponse(res: NodeResponseLike, response: Respon
   // `maxBufferedBytes` do SSE não dispara e os bytes de um cliente lento
   // acumulam sem teto na memória do Node.
   let drained: (() => void) | null = null
-  res.on('drain', () => { drained?.(); drained = null })
+  res.on('drain', () => {
+    drained?.()
+    drained = null
+  })
   res.on('close', () => {
     clientGone = true
-    drained?.(); drained = null
-    reader.cancel().catch(() => { /* já encerrado */ })
+    drained?.()
+    drained = null
+    reader.cancel().catch(() => {
+      /* já encerrado */
+    })
   })
   try {
     for (;;) {
       const { value, done } = await reader.read()
       if (done || clientGone) break
       if (res.write(value) === false && !clientGone) {
-        await new Promise<void>((resolve) => { drained = resolve })
+        await new Promise<void>((resolve) => {
+          drained = resolve
+        })
       }
     }
   } catch {

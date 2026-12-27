@@ -36,7 +36,9 @@ const DEFAULT_GRACE_MS = 50
  * URL is the primary discriminator. We also include a hash of auth so two
  * Providers with different credentials get separate sockets.
  */
-export function poolKey(options: Pick<LiveConnectionOptions, 'url' | 'auth' | 'transport' | 'sseUrl' | 'httpUrl'>): string {
+export function poolKey(
+  options: Pick<LiveConnectionOptions, 'url' | 'auth' | 'transport' | 'sseUrl' | 'httpUrl'>,
+): string {
   const url = options.url ?? '<default>'
   // Transportes diferentes nunca compartilham conexão.
   const t = options.transport
@@ -44,7 +46,11 @@ export function poolKey(options: Pick<LiveConnectionOptions, 'url' | 'auth' | 't
   // Stable, cheap hash — JSON.stringify is fine: auth objects are small and
   // the order of keys is consistent within a single Provider's options.
   let authStr = ''
-  try { authStr = JSON.stringify(options.auth ?? null) } catch { authStr = '<unserializable>' }
+  try {
+    authStr = JSON.stringify(options.auth ?? null)
+  } catch {
+    authStr = '<unserializable>'
+  }
   return `${url}|${transport}|${options.sseUrl ?? ''}|${options.httpUrl ?? ''}|${authStr}`
 }
 
@@ -57,10 +63,7 @@ export function poolKey(options: Pick<LiveConnectionOptions, 'url' | 'auth' | 't
  *   free of a direct dependency on @fluxstack/live-client (which is a
  *   dynamic import in the Provider for SSR-safety).
  */
-export function acquire(
-  key: string,
-  factory: () => LiveConnection,
-): LiveConnection {
+export function acquire(key: string, factory: () => LiveConnection): LiveConnection {
   let entry = pool.get(key)
   if (entry) {
     // Cancel any pending disposal: someone is re-acquiring before the grace
@@ -96,7 +99,11 @@ export function release(key: string, graceMs = DEFAULT_GRACE_MS): () => void {
   entry.releaseTimer = setTimeout(() => {
     const cur = pool.get(key)
     if (!cur || cur.refcount > 0) return
-    try { cur.conn.disconnect() } catch { /* ignore */ }
+    try {
+      cur.conn.disconnect()
+    } catch {
+      /* ignore */
+    }
     pool.delete(key)
   }, graceMs)
 
@@ -113,13 +120,21 @@ export function release(key: string, graceMs = DEFAULT_GRACE_MS): () => void {
 export function _resetPool(): void {
   for (const entry of pool.values()) {
     if (entry.releaseTimer) clearTimeout(entry.releaseTimer)
-    try { entry.conn.disconnect() } catch { /* ignore */ }
+    try {
+      entry.conn.disconnect()
+    } catch {
+      /* ignore */
+    }
   }
   pool.clear()
 }
 
 /** @internal Test helper: inspect pool size. */
-export function _poolSize(): number { return pool.size }
+export function _poolSize(): number {
+  return pool.size
+}
 
 /** @internal Test helper: inspect refcount for a key. */
-export function _refcount(key: string): number { return pool.get(key)?.refcount ?? 0 }
+export function _refcount(key: string): number {
+  return pool.get(key)?.refcount ?? 0
+}

@@ -15,7 +15,9 @@ export class AuthenticatedContext implements LiveAuthContext {
   readonly authenticatedAt: number
 
   /** @deprecated Use `session` instead */
-  get user(): LiveAuthSession { return this.session }
+  get user(): LiveAuthSession {
+    return this.session
+  }
 
   constructor(session: LiveAuthSession, token?: string) {
     // Defensive deep-freeze of the session so handlers (or bugs in handlers)
@@ -26,8 +28,10 @@ export class AuthenticatedContext implements LiveAuthContext {
     // auth context and lets the caller keep its own mutable sources of truth.
     const frozenSession: LiveAuthSession = {
       ...session,
-      roles: session.roles ? Object.freeze([...session.roles]) as readonly string[] as string[] : session.roles,
-      permissions: session.permissions ? Object.freeze([...session.permissions]) as readonly string[] as string[] : session.permissions,
+      roles: session.roles ? (Object.freeze([...session.roles]) as readonly string[] as string[]) : session.roles,
+      permissions: session.permissions
+        ? (Object.freeze([...session.permissions]) as readonly string[] as string[])
+        : session.permissions,
     }
     this.session = Object.freeze(frozenSession)
     this.token = token
@@ -42,12 +46,12 @@ export class AuthenticatedContext implements LiveAuthContext {
 
   hasAnyRole(roles: string[]): boolean {
     if (!this.session.roles?.length) return false
-    return roles.some(role => this.session.roles!.includes(role))
+    return roles.some((role) => this.session.roles!.includes(role))
   }
 
   hasAllRoles(roles: string[]): boolean {
     if (!this.session.roles?.length) return roles.length === 0
-    return roles.every(role => this.session.roles!.includes(role))
+    return roles.every((role) => this.session.roles!.includes(role))
   }
 
   hasPermission(permission: string): boolean {
@@ -56,12 +60,12 @@ export class AuthenticatedContext implements LiveAuthContext {
 
   hasAllPermissions(permissions: string[]): boolean {
     if (!this.session.permissions?.length) return permissions.length === 0
-    return permissions.every(perm => this.session.permissions!.includes(perm))
+    return permissions.every((perm) => this.session.permissions!.includes(perm))
   }
 
   hasAnyPermission(permissions: string[]): boolean {
     if (!this.session.permissions?.length) return false
-    return permissions.some(perm => this.session.permissions!.includes(perm))
+    return permissions.some((perm) => this.session.permissions!.includes(perm))
   }
 }
 
@@ -76,12 +80,24 @@ export class AnonymousContext implements LiveAuthContext {
   readonly token = undefined
   readonly authenticatedAt = undefined
 
-  hasRole(): boolean { return false }
-  hasAnyRole(): boolean { return false }
-  hasAllRoles(): boolean { return false }
-  hasPermission(): boolean { return false }
-  hasAllPermissions(): boolean { return false }
-  hasAnyPermission(): boolean { return false }
+  hasRole(): boolean {
+    return false
+  }
+  hasAnyRole(): boolean {
+    return false
+  }
+  hasAllRoles(): boolean {
+    return false
+  }
+  hasPermission(): boolean {
+    return false
+  }
+  hasAllPermissions(): boolean {
+    return false
+  }
+  hasAnyPermission(): boolean {
+    return false
+  }
 }
 
 /** Singleton for anonymous contexts — frozen so callers cannot mutate the shared instance. */

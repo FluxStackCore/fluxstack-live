@@ -14,7 +14,9 @@
       "require": "./dist/index.cjs"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
@@ -42,7 +44,15 @@
     "directory": "packages/vue"
   },
   "license": "MIT",
-  "keywords": ["vue", "vue3", "composables", "realtime", "websocket", "live-components", "fluxstack"],
+  "keywords": [
+    "vue",
+    "vue3",
+    "composables",
+    "realtime",
+    "websocket",
+    "live-components",
+    "fluxstack"
+  ],
   "engines": {
     "node": ">=18.0.0"
   }

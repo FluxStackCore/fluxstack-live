@@ -61,7 +61,7 @@ export class PerformanceMonitor extends EventEmitter {
       renderTimes: [],
       stateChanges: 0,
       errorCount: 0,
-      lastActivity: Date.now()
+      lastActivity: Date.now(),
     })
   }
 
@@ -80,7 +80,7 @@ export class PerformanceMonitor extends EventEmitter {
         message: `Slow render: ${time}ms (threshold: ${this.config.slowRenderThreshold}ms)`,
         value: time,
         threshold: this.config.slowRenderThreshold,
-        timestamp: Date.now()
+        timestamp: Date.now(),
       })
     }
   }
@@ -105,7 +105,7 @@ export class PerformanceMonitor extends EventEmitter {
           message: `High error rate: ${metrics.errorCount} errors`,
           value: metrics.errorCount,
           threshold: this.config.highErrorRateThreshold,
-          timestamp: Date.now()
+          timestamp: Date.now(),
         })
       }
     }
@@ -118,7 +118,7 @@ export class PerformanceMonitor extends EventEmitter {
         message: `Slow action '${action}': ${time}ms (threshold: ${this.config.slowActionThreshold}ms)`,
         value: time,
         threshold: this.config.slowActionThreshold,
-        timestamp: Date.now()
+        timestamp: Date.now(),
       })
     }
   }
@@ -159,13 +159,11 @@ export class PerformanceMonitor extends EventEmitter {
         id,
         name: m.componentName,
         renderCount: m.renderTimes.length,
-        avgRenderTime: m.renderTimes.length > 0
-          ? m.renderTimes.reduce((a, b) => a + b, 0) / m.renderTimes.length
-          : 0,
+        avgRenderTime: m.renderTimes.length > 0 ? m.renderTimes.reduce((a, b) => a + b, 0) / m.renderTimes.length : 0,
         actionCount: Array.from(m.actionTimes.values()).reduce((sum, times) => sum + times.length, 0),
         stateChanges: m.stateChanges,
         errorCount: m.errorCount,
-      }))
+      })),
     }
   }
 

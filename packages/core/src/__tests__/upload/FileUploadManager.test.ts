@@ -17,8 +17,8 @@ vi.mock('../../debug/LiveLogger', () => ({
 }))
 
 // ── Magic bytes for fixtures ───────────────────────────────────────────
-const PNG_HEADER = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
-const JPEG_HEADER = [0xFF, 0xD8, 0xFF]
+const PNG_HEADER = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+const JPEG_HEADER = [0xff, 0xd8, 0xff]
 const PDF_HEADER = [0x25, 0x50, 0x44, 0x46] // "%PDF"
 
 function makeChunk(prefix: number[], padBytes = 100): string {
@@ -45,8 +45,12 @@ function makeMgr(config?: ConstructorParameters<typeof FileUploadManager>[0]): M
 }
 
 let mgr: FileUploadManager
-beforeEach(() => { /* fresh per-test */ })
-afterEach(() => { mgr?.shutdown() })
+beforeEach(() => {
+  /* fresh per-test */
+})
+afterEach(() => {
+  mgr?.shutdown()
+})
 
 // ─────────────────────────────────────────────────────────────────────────
 // Size + quota
@@ -57,8 +61,12 @@ describe('FileUploadManager — size & quota', () => {
     const setup = makeMgr({ maxUploadSize: 1024 })
     mgr = setup.mgr
     const r = await mgr.startUpload({
-      uploadId: 'u1', componentId: 'c1', filename: 'x.png', fileType: 'image/png',
-      fileSize: 2048, chunkSize: 1024,
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'x.png',
+      fileType: 'image/png',
+      fileSize: 2048,
+      chunkSize: 1024,
     } as any)
     expect(r.success).toBe(false)
     expect(r.error).toMatch(/too large/i)
@@ -78,8 +86,14 @@ describe('FileUploadManager — size & quota', () => {
   it('accumulates quota across multiple uploads from same user', async () => {
     const setup = makeMgr({ maxBytesPerUser: 1000 })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 600 } as any, 'alice')
-    const second = await mgr.startUpload({ uploadId: 'u2', componentId: 'c1', filename: 'b.png', fileType: 'image/png', fileSize: 500 } as any, 'alice')
+    await mgr.startUpload(
+      { uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 600 } as any,
+      'alice',
+    )
+    const second = await mgr.startUpload(
+      { uploadId: 'u2', componentId: 'c1', filename: 'b.png', fileType: 'image/png', fileSize: 500 } as any,
+      'alice',
+    )
     expect(second.success).toBe(false)
     expect(second.error).toMatch(/quota/i)
   })
@@ -87,22 +101,37 @@ describe('FileUploadManager — size & quota', () => {
   it('isolates quota between different users', async () => {
     const setup = makeMgr({ maxBytesPerUser: 1000 })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 900 } as any, 'alice')
-    const bob = await mgr.startUpload({ uploadId: 'u2', componentId: 'c2', filename: 'b.png', fileType: 'image/png', fileSize: 900 } as any, 'bob')
+    await mgr.startUpload(
+      { uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 900 } as any,
+      'alice',
+    )
+    const bob = await mgr.startUpload(
+      { uploadId: 'u2', componentId: 'c2', filename: 'b.png', fileType: 'image/png', fileSize: 900 } as any,
+      'bob',
+    )
     expect(bob.success).toBe(true)
   })
 
   it('getUserUploadUsage reports current usage and remaining', async () => {
     const setup = makeMgr({ maxBytesPerUser: 1000 })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 400 } as any, 'alice')
+    await mgr.startUpload(
+      { uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 400 } as any,
+      'alice',
+    )
     expect(mgr.getUserUploadUsage('alice')).toEqual({ used: 400, limit: 1000, remaining: 600 })
   })
 
   it('anonymous uploads (no userId) skip quota check', async () => {
     const setup = makeMgr({ maxBytesPerUser: 10 })
     mgr = setup.mgr
-    const r = await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 999999 } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize: 999999,
+    } as any)
     expect(r.success).toBe(true)
   })
 })
@@ -115,7 +144,13 @@ describe('FileUploadManager — type allowlist', () => {
   it('rejects MIME types not in allowedTypes', async () => {
     const setup = makeMgr({ allowedTypes: ['image/png'] })
     mgr = setup.mgr
-    const r = await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'x.exe', fileType: 'application/x-msdownload', fileSize: 100 } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'x.exe',
+      fileType: 'application/x-msdownload',
+      fileSize: 100,
+    } as any)
     expect(r.success).toBe(false)
     expect(r.error).toMatch(/not allowed/i)
   })
@@ -123,7 +158,13 @@ describe('FileUploadManager — type allowlist', () => {
   it('empty allowedTypes acts as wildcard (default off-the-shelf is restrictive)', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    const r = await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'x.png', fileType: 'image/png', fileSize: 100 } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'x.png',
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
     expect(r.success).toBe(true)
   })
 })
@@ -136,7 +177,13 @@ describe('FileUploadManager — extension blocking', () => {
   it('rejects executable extension (.exe)', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    const r = await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'malware.exe', fileType: 'application/octet-stream', fileSize: 100 } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'malware.exe',
+      fileType: 'application/octet-stream',
+      fileSize: 100,
+    } as any)
     expect(r.success).toBe(false)
     expect(r.error).toMatch(/extension not allowed/i)
   })
@@ -144,7 +191,13 @@ describe('FileUploadManager — extension blocking', () => {
   it('detects double-extension (malware.exe.png)', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    const r = await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'innocent.exe.png', fileType: 'image/png', fileSize: 100 } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'innocent.exe.png',
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
     expect(r.success).toBe(false)
     expect(r.error).toMatch(/double extension/i)
   })
@@ -152,7 +205,13 @@ describe('FileUploadManager — extension blocking', () => {
   it('detects double-extension with bash (file.sh.txt)', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    const r = await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'innocent.sh.txt', fileType: 'text/plain', fileSize: 100 } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'innocent.sh.txt',
+      fileType: 'text/plain',
+      fileSize: 100,
+    } as any)
     expect(r.success).toBe(false)
     expect(r.error).toMatch(/double extension/i)
   })
@@ -160,7 +219,13 @@ describe('FileUploadManager — extension blocking', () => {
   it('accepts single dot extension files normally', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    const r = await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'photo.png', fileType: 'image/png', fileSize: 100 } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'photo.png',
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
     expect(r.success).toBe(true)
   })
 
@@ -168,7 +233,13 @@ describe('FileUploadManager — extension blocking', () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
     const longName = 'a'.repeat(260) + '.png'
-    const r = await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: longName, fileType: 'image/png', fileSize: 100 } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: longName,
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
     expect(r.success).toBe(false)
     expect(r.error).toMatch(/too long/i)
   })
@@ -178,7 +249,13 @@ describe('FileUploadManager — extension blocking', () => {
     mgr = setup.mgr
     // Should succeed because basename strips the directory traversal,
     // leaving just "passwd" (no extension, no block).
-    const r = await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: '../../etc/passwd', fileType: 'text/plain', fileSize: 100 } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: '../../etc/passwd',
+      fileType: 'text/plain',
+      fileSize: 100,
+    } as any)
     expect(r.success).toBe(true)
     // Confirm the active upload kept the (raw) filename — the basename
     // strip only happens at validation. The actual disk path is generated
@@ -196,8 +273,20 @@ describe('FileUploadManager — uploadId collisions', () => {
   it('rejects starting an upload with an in-progress uploadId', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'dup', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 100 } as any)
-    const r = await mgr.startUpload({ uploadId: 'dup', componentId: 'c1', filename: 'b.png', fileType: 'image/png', fileSize: 100 } as any)
+    await mgr.startUpload({
+      uploadId: 'dup',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
+    const r = await mgr.startUpload({
+      uploadId: 'dup',
+      componentId: 'c1',
+      filename: 'b.png',
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
     expect(r.success).toBe(false)
     expect(r.error).toMatch(/already in progress/i)
   })
@@ -211,7 +300,14 @@ describe('FileUploadManager — chunk handling', () => {
   it('rejects negative chunk index', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 100, chunkSize: 50 } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize: 100,
+      chunkSize: 50,
+    } as any)
     await expect(
       mgr.receiveChunk({ uploadId: 'u1', chunkIndex: -1, totalChunks: 2, data: '' } as any, null),
     ).rejects.toThrow(/invalid chunk index/i)
@@ -220,7 +316,14 @@ describe('FileUploadManager — chunk handling', () => {
   it('rejects chunk index >= totalChunks', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 100, chunkSize: 50 } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize: 100,
+      chunkSize: 50,
+    } as any)
     await expect(
       mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 99, totalChunks: 2, data: '' } as any, null),
     ).rejects.toThrow(/invalid chunk index/i)
@@ -237,7 +340,14 @@ describe('FileUploadManager — chunk handling', () => {
   it('duplicate chunk index is idempotent (does not double-count bytes)', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 200, chunkSize: 100 } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize: 200,
+      chunkSize: 100,
+    } as any)
     const chunk0 = Buffer.alloc(100).toString('base64')
     await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 2, data: chunk0 } as any, null)
     await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 2, data: chunk0 } as any, null)
@@ -254,7 +364,14 @@ describe('FileUploadManager — magic byte validation', () => {
     const setup = makeMgr({ allowedTypes: ['image/jpeg'] })
     mgr = setup.mgr
     const fileSize = 108
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'x.jpg', fileType: 'image/jpeg', fileSize, chunkSize: fileSize } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'x.jpg',
+      fileType: 'image/jpeg',
+      fileSize,
+      chunkSize: fileSize,
+    } as any)
     // Send a chunk with PNG magic bytes despite the declared type.
     await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 1, data: makeChunk(PNG_HEADER) } as any, null)
     const r = await mgr.completeUpload({ uploadId: 'u1' } as any)
@@ -266,7 +383,14 @@ describe('FileUploadManager — magic byte validation', () => {
     const setup = makeMgr({ allowedTypes: ['image/jpeg'] })
     mgr = setup.mgr
     const fileSize = 103
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'x.jpg', fileType: 'image/jpeg', fileSize, chunkSize: fileSize } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'x.jpg',
+      fileType: 'image/jpeg',
+      fileSize,
+      chunkSize: fileSize,
+    } as any)
     await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 1, data: makeChunk(JPEG_HEADER) } as any, null)
     const r = await mgr.completeUpload({ uploadId: 'u1' } as any)
     expect(r.success).toBe(true)
@@ -276,7 +400,14 @@ describe('FileUploadManager — magic byte validation', () => {
     const setup = makeMgr({ allowedTypes: ['application/pdf'] })
     mgr = setup.mgr
     const fileSize = 104
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'doc.pdf', fileType: 'application/pdf', fileSize, chunkSize: fileSize } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'doc.pdf',
+      fileType: 'application/pdf',
+      fileSize,
+      chunkSize: fileSize,
+    } as any)
     await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 1, data: makeChunk(PDF_HEADER) } as any, null)
     const r = await mgr.completeUpload({ uploadId: 'u1' } as any)
     expect(r.success).toBe(true)
@@ -286,7 +417,14 @@ describe('FileUploadManager — magic byte validation', () => {
     const setup = makeMgr({ allowedTypes: ['application/zip'] })
     mgr = setup.mgr
     const fileSize = 104
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'fake.zip', fileType: 'application/zip', fileSize, chunkSize: fileSize } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'fake.zip',
+      fileType: 'application/zip',
+      fileSize,
+      chunkSize: fileSize,
+    } as any)
     await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 1, data: makeChunk(PDF_HEADER) } as any, null)
     const r = await mgr.completeUpload({ uploadId: 'u1' } as any)
     expect(r.success).toBe(false)
@@ -297,7 +435,14 @@ describe('FileUploadManager — magic byte validation', () => {
     mgr = setup.mgr
     const data = Buffer.from('hello world', 'utf-8').toString('base64')
     const fileSize = 11
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'note.txt', fileType: 'text/plain', fileSize, chunkSize: fileSize } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'note.txt',
+      fileType: 'text/plain',
+      fileSize,
+      chunkSize: fileSize,
+    } as any)
     await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 1, data } as any, null)
     const r = await mgr.completeUpload({ uploadId: 'u1' } as any)
     expect(r.success).toBe(true)
@@ -313,9 +458,19 @@ describe('FileUploadManager — completeUpload integrity', () => {
     const setup = makeMgr({ allowedTypes: ['image/png'] })
     mgr = setup.mgr
     const declaredSize = 1000
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: declaredSize, chunkSize: declaredSize } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize: declaredSize,
+      chunkSize: declaredSize,
+    } as any)
     // Send only 100 bytes
-    await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 1, data: makeChunk(PNG_HEADER, 92) } as any, null)
+    await mgr.receiveChunk(
+      { uploadId: 'u1', chunkIndex: 0, totalChunks: 1, data: makeChunk(PNG_HEADER, 92) } as any,
+      null,
+    )
     const r = await mgr.completeUpload({ uploadId: 'u1' } as any)
     expect(r.success).toBe(false)
     expect(r.error).toMatch(/incomplete/i)
@@ -333,7 +488,14 @@ describe('FileUploadManager — completeUpload integrity', () => {
     const setup = makeMgr({ allowedTypes: ['image/png'] })
     mgr = setup.mgr
     const fileSize = 108
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize, chunkSize: fileSize } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize,
+      chunkSize: fileSize,
+    } as any)
     await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 1, data: makeChunk(PNG_HEADER) } as any, null)
     expect(mgr.getUploadStatus('u1')).toBeTruthy()
     await mgr.completeUpload({ uploadId: 'u1' } as any)
@@ -344,7 +506,14 @@ describe('FileUploadManager — completeUpload integrity', () => {
     const setup = makeMgr({ allowedTypes: ['image/png'] })
     mgr = setup.mgr
     const fileSize = 108
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize, chunkSize: fileSize } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize,
+      chunkSize: fileSize,
+    } as any)
     await mgr.receiveChunk({ uploadId: 'u1', chunkIndex: 0, totalChunks: 1, data: makeChunk(PNG_HEADER) } as any, null)
     const r = await mgr.completeUpload({ uploadId: 'u1' } as any)
     expect(r.success).toBe(true)
@@ -362,7 +531,13 @@ describe('FileUploadManager — cancellation', () => {
   it('cancelUpload removes the upload', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 100 } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
     expect(mgr.cancelUpload('u1')).toBe(true)
     expect(mgr.getUploadStatus('u1')).toBeNull()
   })
@@ -376,9 +551,27 @@ describe('FileUploadManager — cancellation', () => {
   it('cancelComponentUploads removes all uploads for the component', async () => {
     const setup = makeMgr({ allowedTypes: [] })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 100 } as any)
-    await mgr.startUpload({ uploadId: 'u2', componentId: 'c1', filename: 'b.png', fileType: 'image/png', fileSize: 100 } as any)
-    await mgr.startUpload({ uploadId: 'u3', componentId: 'c2', filename: 'c.png', fileType: 'image/png', fileSize: 100 } as any)
+    await mgr.startUpload({
+      uploadId: 'u1',
+      componentId: 'c1',
+      filename: 'a.png',
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
+    await mgr.startUpload({
+      uploadId: 'u2',
+      componentId: 'c1',
+      filename: 'b.png',
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
+    await mgr.startUpload({
+      uploadId: 'u3',
+      componentId: 'c2',
+      filename: 'c.png',
+      fileType: 'image/png',
+      fileSize: 100,
+    } as any)
     expect(mgr.cancelComponentUploads('c1')).toBe(2)
     expect(mgr.getUploadStatus('u1')).toBeNull()
     expect(mgr.getUploadStatus('u2')).toBeNull()
@@ -394,7 +587,10 @@ describe('FileUploadManager — known limitations (regression guards)', () => {
   it('quota is NOT refunded when an upload is cancelled (documents current behavior)', async () => {
     const setup = makeMgr({ maxBytesPerUser: 1000 })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 600 } as any, 'alice')
+    await mgr.startUpload(
+      { uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 600 } as any,
+      'alice',
+    )
     mgr.cancelUpload('u1')
     // Alice still shows 600 used because cancelUpload doesn't refund.
     // Documenting this so a future "fix" knows there's a known gap.
@@ -404,7 +600,17 @@ describe('FileUploadManager — known limitations (regression guards)', () => {
   it('quota is NOT refunded on failed/incomplete upload (documents current behavior)', async () => {
     const setup = makeMgr({ maxBytesPerUser: 1000, allowedTypes: ['image/png'] })
     mgr = setup.mgr
-    await mgr.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.png', fileType: 'image/png', fileSize: 500, chunkSize: 500 } as any, 'alice')
+    await mgr.startUpload(
+      {
+        uploadId: 'u1',
+        componentId: 'c1',
+        filename: 'a.png',
+        fileType: 'image/png',
+        fileSize: 500,
+        chunkSize: 500,
+      } as any,
+      'alice',
+    )
     // Complete fails (no chunk uploaded) — quota still counts.
     await mgr.completeUpload({ uploadId: 'u1' } as any)
     expect(mgr.getUserUploadUsage('alice').used).toBe(500)
@@ -417,9 +623,21 @@ describe('FileUploadManager — known limitations (regression guards)', () => {
 
 describe('FileUploadManager — posse e limites', () => {
   const start = (m: FileUploadManager, extra: Record<string, unknown> = {}, userId?: string, conn?: string) =>
-    m.startUpload({ uploadId: 'u1', componentId: 'c1', filename: 'a.txt', fileType: 'text/plain', fileSize: 100, chunkSize: 50, ...extra } as any, userId, conn)
+    m.startUpload(
+      {
+        uploadId: 'u1',
+        componentId: 'c1',
+        filename: 'a.txt',
+        fileType: 'text/plain',
+        fileSize: 100,
+        chunkSize: 50,
+        ...extra,
+      } as any,
+      userId,
+      conn,
+    )
   const chunk = (idx: number, bytes: number, totalChunks = 2) =>
-    ({ uploadId: 'u1', chunkIndex: idx, totalChunks, data: Buffer.alloc(bytes).toString('base64') } as any)
+    ({ uploadId: 'u1', chunkIndex: idx, totalChunks, data: Buffer.alloc(bytes).toString('base64') }) as any
 
   it('outra conexão não envia chunks nem completa upload alheio', async () => {
     mgr = makeMgr({ allowedTypes: [] }).mgr

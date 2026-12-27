@@ -167,7 +167,15 @@ describe('msgpackCodec', () => {
     })
 
     it('encodes/decodes nested arrays', () => {
-      expect(roundtrip([[1, 2], [3, 4]])).toEqual([[1, 2], [3, 4]])
+      expect(
+        roundtrip([
+          [1, 2],
+          [3, 4],
+        ]),
+      ).toEqual([
+        [1, 2],
+        [3, 4],
+      ])
     })
   })
 

@@ -17,16 +17,20 @@ const FLAGS = [
 ]
 
 const wanted = process.argv.slice(2)
-const packages = wanted.length > 0
-  ? wanted
-  : readdirSync(join(ROOT, 'packages')).filter((p) => existsSync(join(ROOT, 'packages', p, 'tsconfig.json')))
+const packages =
+  wanted.length > 0
+    ? wanted
+    : readdirSync(join(ROOT, 'packages')).filter((p) => existsSync(join(ROOT, 'packages', p, 'tsconfig.json')))
 
 async function check(pkg: string): Promise<string[]> {
-  const proc = Bun.spawn(['bunx', 'tsc', '-p', `packages/${pkg}/tsconfig.json`, '--noEmit', '--pretty', 'false', ...FLAGS], {
-    cwd: ROOT,
-    stdout: 'pipe',
-    stderr: 'inherit',
-  })
+  const proc = Bun.spawn(
+    ['bunx', 'tsc', '-p', `packages/${pkg}/tsconfig.json`, '--noEmit', '--pretty', 'false', ...FLAGS],
+    {
+      cwd: ROOT,
+      stdout: 'pipe',
+      stderr: 'inherit',
+    },
+  )
   const output = await new Response(proc.stdout).text()
   const exitCode = await proc.exited
   const errors = output.split(/\r?\n/).filter((line) => /error TS\d+/.test(line))
@@ -37,12 +41,14 @@ async function check(pkg: string): Promise<string[]> {
 
 let failed = false
 const queue = [...packages]
-await Promise.all(Array.from({ length: 4 }, async () => {
-  for (let pkg = queue.shift(); pkg !== undefined; pkg = queue.shift()) {
-    const errors = await check(pkg)
-    console.log(`${errors.length === 0 ? '✓' : '✗'} ${pkg.padEnd(14)} ${errors.length} erro(s)`)
-    for (const line of errors) console.log(`    ${line}`)
-    if (errors.length > 0) failed = true
-  }
-}))
+await Promise.all(
+  Array.from({ length: 4 }, async () => {
+    for (let pkg = queue.shift(); pkg !== undefined; pkg = queue.shift()) {
+      const errors = await check(pkg)
+      console.log(`${errors.length === 0 ? '✓' : '✗'} ${pkg.padEnd(14)} ${errors.length} erro(s)`)
+      for (const line of errors) console.log(`    ${line}`)
+      if (errors.length > 0) failed = true
+    }
+  }),
+)
 process.exit(failed ? 1 : 0)

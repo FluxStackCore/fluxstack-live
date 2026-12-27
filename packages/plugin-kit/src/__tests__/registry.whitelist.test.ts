@@ -15,15 +15,13 @@ function plugin(name: string, extra: Partial<FluxStackPlugin> = {}): FluxStackPl
 describe('PluginRegistry — npm whitelist enforcement', () => {
   it('blocks an npm plugin (scoped) that is not whitelisted', () => {
     const reg = new PluginRegistry({ settings: { allowedPlugins: [] } })
-    expect(() => reg.registerSync(plugin('@acme/fplugin-payments')))
-      .toThrowError(/not whitelisted/i)
+    expect(() => reg.registerSync(plugin('@acme/fplugin-payments'))).toThrowError(/not whitelisted/i)
     expect(reg.has('@acme/fplugin-payments')).toBe(false)
   })
 
   it('blocks an npm plugin (fluxstack-plugin-* prefix) that is not whitelisted', () => {
     const reg = new PluginRegistry({ settings: { allowedPlugins: ['something-else'] } })
-    expect(() => reg.registerSync(plugin('fluxstack-plugin-auth')))
-      .toThrowError(/not whitelisted/i)
+    expect(() => reg.registerSync(plugin('fluxstack-plugin-auth'))).toThrowError(/not whitelisted/i)
   })
 
   it('allows an npm plugin that IS whitelisted', () => {
@@ -40,8 +38,7 @@ describe('PluginRegistry — npm whitelist enforcement', () => {
 
   it('always trusts built-in plugins (category: built-in)', () => {
     const reg = new PluginRegistry({ settings: { allowedPlugins: [] } })
-    expect(() => reg.registerSync(plugin('@scope/whatever', { category: 'built-in' } as any)))
-      .not.toThrow()
+    expect(() => reg.registerSync(plugin('@scope/whatever', { category: 'built-in' } as any))).not.toThrow()
   })
 
   it('always trusts first-party @fluxstack/live* packages', () => {

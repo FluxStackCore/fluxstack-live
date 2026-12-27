@@ -34,7 +34,9 @@ const colors = {
   bold: '\x1b[1m',
 }
 
-function log(msg: string) { console.log(msg) }
+function log(msg: string) {
+  console.log(msg)
+}
 
 // ===== Client that tracks all received messages =====
 
@@ -56,7 +58,9 @@ class RoomTestClient {
       const timeout = setTimeout(() => reject(new Error(`${this.name}: Connection timeout`)), TIMEOUT_MS)
       this.ws = new WebSocket(url)
 
-      this.ws.onopen = () => { this.connected = true }
+      this.ws.onopen = () => {
+        this.connected = true
+      }
 
       this.ws.onmessage = (event) => {
         const parsed = JSON.parse(typeof event.data === 'string' ? event.data : event.data.toString())
@@ -77,9 +81,14 @@ class RoomTestClient {
           }
 
           // Match request-response
-          const isResponse = msg.type === 'ACTION_RESPONSE' || msg.type === 'MESSAGE_RESPONSE' ||
-            msg.type === 'COMPONENT_MOUNTED' || msg.type === 'COMPONENT_REHYDRATED' ||
-            msg.type === 'AUTH_RESPONSE' || msg.type === 'ERROR' || msg.type === 'COMPONENT_PONG'
+          const isResponse =
+            msg.type === 'ACTION_RESPONSE' ||
+            msg.type === 'MESSAGE_RESPONSE' ||
+            msg.type === 'COMPONENT_MOUNTED' ||
+            msg.type === 'COMPONENT_REHYDRATED' ||
+            msg.type === 'AUTH_RESPONSE' ||
+            msg.type === 'ERROR' ||
+            msg.type === 'COMPONENT_PONG'
           if (isResponse && msg.requestId && this.pendingResolvers.has(msg.requestId)) {
             const resolver = this.pendingResolvers.get(msg.requestId)!
             this.pendingResolvers.delete(msg.requestId)
@@ -118,8 +127,14 @@ class RoomTestClient {
       }, TIMEOUT_MS)
 
       this.pendingResolvers.set(id, {
-        resolve: (response) => { clearTimeout(timeout); resolve(response) },
-        reject: (err) => { clearTimeout(timeout); reject(err) },
+        resolve: (response) => {
+          clearTimeout(timeout)
+          resolve(response)
+        },
+        reject: (err) => {
+          clearTimeout(timeout)
+          reject(err)
+        },
       })
 
       this.ws.send(JSON.stringify(msg))
@@ -145,11 +160,13 @@ class RoomTestClient {
   }
 
   async unmount(componentId: string): Promise<void> {
-    this.ws.send(JSON.stringify({
-      type: 'COMPONENT_UNMOUNT',
-      componentId,
-      timestamp: Date.now(),
-    }))
+    this.ws.send(
+      JSON.stringify({
+        type: 'COMPONENT_UNMOUNT',
+        componentId,
+        timestamp: Date.now(),
+      }),
+    )
   }
 
   clearStateUpdates() {
@@ -165,7 +182,7 @@ class RoomTestClient {
 
 // ===== Wait helper =====
 async function wait(ms: number) {
-  return new Promise(r => setTimeout(r, ms))
+  return new Promise((r) => setTimeout(r, ms))
 }
 
 // ===== Main Test =====
@@ -222,14 +239,17 @@ async function main() {
     // Wait for broadcasts to arrive
     await wait(500)
 
-    const receiversAfterUser1 = users.slice(1).filter(u => u.stateUpdates.length > 0)
+    const receiversAfterUser1 = users.slice(1).filter((u) => u.stateUpdates.length > 0)
     if (receiversAfterUser1.length === NUM_USERS - 1) {
       log(`  ${colors.green}✓${colors.reset} Todos os ${NUM_USERS - 1} outros usuários receberam o state update`)
       passed++
     } else {
       log(`  ${colors.red}✗${colors.reset} Apenas ${receiversAfterUser1.length}/${NUM_USERS - 1} receberam o update`)
       for (let i = 1; i < NUM_USERS; i++) {
-        const status = users[i].stateUpdates.length > 0 ? `${colors.green}recebeu${colors.reset}` : `${colors.red}NÃO recebeu${colors.reset}`
+        const status =
+          users[i].stateUpdates.length > 0
+            ? `${colors.green}recebeu${colors.reset}`
+            : `${colors.red}NÃO recebeu${colors.reset}`
         log(`    ${users[i].name}: ${status} (${users[i].stateUpdates.length} updates)`)
       }
       failed++
@@ -253,7 +273,10 @@ async function main() {
       log(`  ${colors.red}✗${colors.reset} Apenas ${receiversAfterUser3.length}/${NUM_USERS - 1} receberam`)
       for (let i = 0; i < NUM_USERS; i++) {
         if (i === 2) continue
-        const status = users[i].stateUpdates.length > 0 ? `${colors.green}recebeu${colors.reset}` : `${colors.red}NÃO recebeu${colors.reset}`
+        const status =
+          users[i].stateUpdates.length > 0
+            ? `${colors.green}recebeu${colors.reset}`
+            : `${colors.red}NÃO recebeu${colors.reset}`
         log(`    ${users[i].name}: ${status} (${users[i].stateUpdates.length} updates)`)
       }
       failed++
@@ -303,17 +326,19 @@ async function main() {
     await wait(500)
 
     // Check that the latest state update from the other users contains a consistent count
-    const latestUpdates = users.slice(1).map(u => {
+    const latestUpdates = users.slice(1).map((u) => {
       const last = u.stateUpdates[u.stateUpdates.length - 1]
       return last?.result?.state?.count ?? last?.payload?.state?.count ?? last?.payload?.delta?.count ?? '?'
     })
 
-    const allSame = latestUpdates.every(v => v !== '?' && v === latestUpdates[0])
+    const allSame = latestUpdates.every((v) => v !== '?' && v === latestUpdates[0])
     if (allSame && latestUpdates[0] !== '?') {
       log(`  ${colors.green}✓${colors.reset} Todos os usuários veem count = ${latestUpdates[0]}`)
       passed++
     } else {
-      log(`  ${colors.yellow}~${colors.reset} State values vistos: ${latestUpdates.join(', ')} (pode variar por timing)`)
+      log(
+        `  ${colors.yellow}~${colors.reset} State values vistos: ${latestUpdates.join(', ')} (pode variar por timing)`,
+      )
       // Not necessarily a failure - delta may show different fields
       passed++
     }
@@ -325,7 +350,6 @@ async function main() {
     }
     log(`  ${colors.green}✓${colors.reset} ${NUM_USERS} componentes desmontados`)
     passed++
-
   } catch (e: any) {
     log(`\n  ${colors.red}ERRO: ${e.message}${colors.reset}`)
     failed++
@@ -335,7 +359,9 @@ async function main() {
 
   // Summary
   log(`\n${colors.bold}══════════════════════════════════════════════════════════${colors.reset}`)
-  log(`${colors.bold}Resultado:${colors.reset} ${colors.green}${passed} passed${colors.reset}, ${failed > 0 ? colors.red : colors.dim}${failed} failed${colors.reset}`)
+  log(
+    `${colors.bold}Resultado:${colors.reset} ${colors.green}${passed} passed${colors.reset}, ${failed > 0 ? colors.red : colors.dim}${failed} failed${colors.reset}`,
+  )
 
   if (failed > 0) {
     log(`\n${colors.red}A comunicação entre usuários na sala NÃO está funcionando corretamente.${colors.reset}`)

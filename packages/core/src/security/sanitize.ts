@@ -32,7 +32,10 @@ export function sanitizePayload<T>(value: T, depth = 0): T {
     for (let i = 0; i < value.length; i++) {
       const sanitized = sanitizePayload(value[i], depth + 1)
       if (sanitized !== value[i]) {
-        if (!cloned) { result = value.slice(); cloned = true }
+        if (!cloned) {
+          result = value.slice()
+          cloned = true
+        }
         result[i] = sanitized
       }
     }

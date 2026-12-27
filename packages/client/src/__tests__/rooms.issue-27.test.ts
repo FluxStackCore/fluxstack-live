@@ -32,29 +32,43 @@ function msgpackEncode(value: unknown): Uint8Array {
   for (const p of parts) total += p.length
   const result = new Uint8Array(total)
   let off = 0
-  for (const p of parts) { result.set(p, off); off += p.length }
+  for (const p of parts) {
+    result.set(p, off)
+    off += p.length
+  }
   return result
 }
 
 function _encode(value: unknown, parts: Uint8Array[]): void {
-  if (value === null || value === undefined) { parts.push(new Uint8Array([0xc0])); return }
-  if (typeof value === 'boolean') { parts.push(new Uint8Array([value ? 0xc3 : 0xc2])); return }
+  if (value === null || value === undefined) {
+    parts.push(new Uint8Array([0xc0]))
+    return
+  }
+  if (typeof value === 'boolean') {
+    parts.push(new Uint8Array([value ? 0xc3 : 0xc2]))
+    return
+  }
   if (typeof value === 'number') {
     if (Number.isInteger(value) && value >= 0 && value < 128) {
-      parts.push(new Uint8Array([value])); return
+      parts.push(new Uint8Array([value]))
+      return
     }
     if (Number.isInteger(value) && value >= -32 && value < 0) {
-      parts.push(new Uint8Array([value & 0xff])); return
+      parts.push(new Uint8Array([value & 0xff]))
+      return
     }
-    const buf = new Uint8Array(9); buf[0] = 0xcb
+    const buf = new Uint8Array(9)
+    buf[0] = 0xcb
     new DataView(buf.buffer).setFloat64(1, value, false)
-    parts.push(buf); return
+    parts.push(buf)
+    return
   }
   if (typeof value === 'string') {
     const bytes = encoder.encode(value)
     if (bytes.length < 32) parts.push(new Uint8Array([0xa0 | bytes.length]))
     else parts.push(new Uint8Array([0xd9, bytes.length]))
-    parts.push(bytes); return
+    parts.push(bytes)
+    return
   }
   if (Array.isArray(value)) {
     if (value.length < 16) parts.push(new Uint8Array([0x90 | value.length]))
@@ -66,19 +80,16 @@ function _encode(value: unknown, parts: Uint8Array[]): void {
     const keys = Object.keys(value as Record<string, unknown>)
     if (keys.length < 16) parts.push(new Uint8Array([0x80 | keys.length]))
     else parts.push(new Uint8Array([0xde, keys.length >> 8, keys.length & 0xff]))
-    for (const key of keys) { _encode(key, parts); _encode((value as any)[key], parts) }
+    for (const key of keys) {
+      _encode(key, parts)
+      _encode((value as any)[key], parts)
+    }
     return
   }
   parts.push(new Uint8Array([0xc0]))
 }
 
-function buildFrame(
-  frameType: number,
-  componentId: string,
-  roomId: string,
-  event: string,
-  data: unknown,
-): Uint8Array {
+function buildFrame(frameType: number, componentId: string, roomId: string, event: string, data: unknown): Uint8Array {
   const compIdBytes = encoder.encode(componentId)
   const roomIdBytes = encoder.encode(roomId)
   const eventBytes = encoder.encode(event)
@@ -88,12 +99,15 @@ function buildFrame(
   let offset = 0
   frame[offset++] = frameType
   frame[offset++] = compIdBytes.length
-  frame.set(compIdBytes, offset); offset += compIdBytes.length
+  frame.set(compIdBytes, offset)
+  offset += compIdBytes.length
   frame[offset++] = roomIdBytes.length
-  frame.set(roomIdBytes, offset); offset += roomIdBytes.length
+  frame.set(roomIdBytes, offset)
+  offset += roomIdBytes.length
   frame[offset++] = (eventBytes.length >> 8) & 0xff
   frame[offset++] = eventBytes.length & 0xff
-  frame.set(eventBytes, offset); offset += eventBytes.length
+  frame.set(eventBytes, offset)
+  offset += eventBytes.length
   frame.set(payload, offset)
   return frame
 }
@@ -122,12 +136,26 @@ function createTransport(): Transport {
         componentId,
         sendMessage: vi.fn(),
         sendMessageAndWait: vi.fn().mockResolvedValue({ success: true, state: {} }),
-        onMessage: (h) => { jsonHandlers.add(h); return () => { jsonHandlers.delete(h) } },
-        onBinaryMessage: (h) => { binaryHandlers.add(h); return () => { binaryHandlers.delete(h) } },
+        onMessage: (h) => {
+          jsonHandlers.add(h)
+          return () => {
+            jsonHandlers.delete(h)
+          }
+        },
+        onBinaryMessage: (h) => {
+          binaryHandlers.add(h)
+          return () => {
+            binaryHandlers.delete(h)
+          }
+        },
       })
     },
-    emitBinary(frame) { for (const h of binaryHandlers) h(frame) },
-    emitJson(msg) { for (const h of jsonHandlers) h(msg) },
+    emitBinary(frame) {
+      for (const h of binaryHandlers) h(frame)
+    },
+    emitJson(msg) {
+      for (const h of jsonHandlers) h(msg)
+    },
   }
 }
 
@@ -172,9 +200,14 @@ describe('Issue #27: room.on()/onSystem() silent handler loss after destroy+resu
       const handler = vi.fn()
       handle.on('chat:message' as any, handler)
 
-      transport.emitBinary(buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', {
-        playerId: 'p1', playerName: 'Alice', text: 'hi', timestamp: 1,
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', {
+          playerId: 'p1',
+          playerName: 'Alice',
+          text: 'hi',
+          timestamp: 1,
+        }),
+      )
 
       expect(handler).toHaveBeenCalledTimes(1)
     })
@@ -185,9 +218,11 @@ describe('Issue #27: room.on()/onSystem() silent handler loss after destroy+resu
       const stateHandler = vi.fn()
       handle.onSystem('state:change', stateHandler)
 
-      transport.emitBinary(buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
-        state: { messages: [{ text: 'hello' }] },
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
+          state: { messages: [{ text: 'hello' }] },
+        }),
+      )
 
       expect(stateHandler).toHaveBeenCalledTimes(1)
     })
@@ -215,9 +250,14 @@ describe('Issue #27: room.on()/onSystem() silent handler loss after destroy+resu
       handle.on('chat:message' as any, handler)
 
       // Server broadcasts a binary event targeting ROOM_ID.
-      transport.emitBinary(buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', {
-        playerId: 'p1', playerName: 'Alice', text: 'hi', timestamp: 1,
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', {
+          playerId: 'p1',
+          playerName: 'Alice',
+          text: 'hi',
+          timestamp: 1,
+        }),
+      )
 
       // With the fix: handle.on() writes to the CURRENT room object in
       // this.rooms, and handleBinaryFrame reads from the same Map — so the
@@ -233,9 +273,11 @@ describe('Issue #27: room.on()/onSystem() silent handler loss after destroy+resu
       mgr.resubscribe()
       joinRoom(mgr, transport, COMP_ID, ROOM_ID, { messages: [] })
 
-      transport.emitBinary(buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
-        state: { messages: [{ text: 'after-destroy' }] },
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
+          state: { messages: [{ text: 'after-destroy' }] },
+        }),
+      )
 
       // With the fix: handle.state dereferences the current room object via
       // getRoom() instead of a stale closure.
@@ -271,12 +313,19 @@ describe('Issue #27: room.on()/onSystem() silent handler loss after destroy+resu
       handleFromFirstMount.on('chat:message' as any, restoredHandler)
 
       // --- Server broadcasts ---
-      transport.emitBinary(buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', {
-        playerId: 'p1', playerName: 'Alice', text: 'after-remount', timestamp: 2,
-      }))
-      transport.emitBinary(buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
-        state: { messages: [{ text: 'after-remount' }] },
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', {
+          playerId: 'p1',
+          playerName: 'Alice',
+          text: 'after-remount',
+          timestamp: 2,
+        }),
+      )
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
+          state: { messages: [{ text: 'after-remount' }] },
+        }),
+      )
 
       // Since v0.9.0 (issue #28): destroy() preserves this.roomHandlers, so
       // firstHandler — registered before destroy — also fires on re-join.
@@ -310,9 +359,11 @@ describe('Issue #27: room.on()/onSystem() silent handler loss after destroy+resu
       const freshHandler = vi.fn()
       freshHandle.on('chat:message' as any, freshHandler)
 
-      transport.emitBinary(buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', {
-        text: 'after-reset',
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_EVENT, COMP_ID, ROOM_ID, 'chat:message', {
+          text: 'after-reset',
+        }),
+      )
 
       expect(disposedHandler).not.toHaveBeenCalled()
       expect(freshHandler).toHaveBeenCalledTimes(1)
@@ -366,9 +417,11 @@ describe('Issue #27: room.on()/onSystem() silent handler loss after destroy+resu
       handleFromFirstMount.onSystem('state:change', secondStateHandler)
 
       // Server pushes state delta
-      transport.emitBinary(buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
-        state: { messages: [{ playerId: 'p1', text: 'visible-in-state' }] },
-      }))
+      transport.emitBinary(
+        buildFrame(BINARY_ROOM_STATE, COMP_ID, ROOM_ID, '$state:update', {
+          state: { messages: [{ playerId: 'p1', text: 'visible-in-state' }] },
+        }),
+      )
 
       // state is visible on both handles (they resolve the same room lazily).
       expect(handleFromFirstMount.state).toEqual({

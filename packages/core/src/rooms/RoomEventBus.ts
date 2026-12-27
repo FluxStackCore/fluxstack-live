@@ -19,11 +19,9 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
   /** Reverse index: componentId -> Set of subscription keys for O(1) unsubscribeAll */
   const componentIndex = new Map<string, Set<string>>()
 
-  const getKey = (roomType: string, roomId: string, event: string) =>
-    `${roomType}:${roomId}:${event}`
+  const getKey = (roomType: string, roomId: string, event: string) => `${roomType}:${roomId}:${event}`
 
-  const getRoomKey = (roomType: string, roomId: string) =>
-    `${roomType}:${roomId}`
+  const getRoomKey = (roomType: string, roomId: string) => `${roomType}:${roomId}`
 
   return {
     on<K extends keyof TRoomEvents, E extends keyof TRoomEvents[K]>(
@@ -31,7 +29,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
       roomId: string,
       event: E,
       componentId: string,
-      handler: EventHandler<TRoomEvents[K][E]>
+      handler: EventHandler<TRoomEvents[K][E]>,
     ): () => void {
       const key = getKey(roomType as string, roomId, event as string)
 
@@ -44,7 +42,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
         roomId,
         event: event as string,
         handler: handler as EventHandler<unknown>,
-        componentId
+        componentId,
       }
 
       subscriptions.get(key)!.add(subscription)
@@ -76,7 +74,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
       roomId: string,
       event: E,
       data: TRoomEvents[K][E],
-      excludeComponentId?: string
+      excludeComponentId?: string,
     ): number {
       const key = getKey(roomType as string, roomId, event as string)
       const subs = subscriptions.get(key)
@@ -163,7 +161,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
       }
 
       return { totalSubscriptions: total, rooms }
-    }
+    },
   }
 }
 
@@ -177,14 +175,26 @@ export class RoomEventBus {
   }
 
   /** `T` é o payload esperado do evento (o barramento é indexado por string). */
-  on<T = unknown>(roomType: string, roomId: string, event: string, componentId: string, handler: EventHandler<T>): () => void {
+  on<T = unknown>(
+    roomType: string,
+    roomId: string,
+    event: string,
+    componentId: string,
+    handler: EventHandler<T>,
+  ): () => void {
     const key = this.getKey(roomType, roomId, event)
 
     if (!this.subscriptions.has(key)) {
       this.subscriptions.set(key, new Set())
     }
 
-    const subscription: RoomSubscription = { roomType, roomId, event, handler: handler as EventHandler<unknown>, componentId }
+    const subscription: RoomSubscription = {
+      roomType,
+      roomId,
+      event,
+      handler: handler as EventHandler<unknown>,
+      componentId,
+    }
     this.subscriptions.get(key)!.add(subscription)
 
     // Update reverse index

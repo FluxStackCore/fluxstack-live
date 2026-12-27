@@ -68,7 +68,9 @@ class SseSocket implements GenericWebSocket {
     this.data = { origin } as LiveWSData
   }
 
-  get readyState(): 0 | 1 | 2 | 3 { return this.state }
+  get readyState(): 0 | 1 | 2 | 3 {
+    return this.state
+  }
 
   /** Liga o socket ao stream e despeja o que ficou pendente. */
   attach(controller: ReadableStreamDefaultController<Uint8Array>): void {
@@ -98,9 +100,7 @@ class SseSocket implements GenericWebSocket {
   }
 
   send(data: string | ArrayBuffer | Uint8Array): void {
-    const frame = typeof data === 'string'
-      ? formatSseEvent('message', data)
-      : formatSseEvent('binary', toBase64(data))
+    const frame = typeof data === 'string' ? formatSseEvent('message', data) : formatSseEvent('binary', toBase64(data))
     this.write(encoder.encode(frame))
   }
 
@@ -116,7 +116,9 @@ class SseSocket implements GenericWebSocket {
         this.controller.enqueue(frame)
         this.controller.close()
       }
-    } catch { /* stream já encerrado pelo cliente */ }
+    } catch {
+      /* stream já encerrado pelo cliente */
+    }
     this.markClosed(code, reason)
   }
 
@@ -129,7 +131,9 @@ class SseSocket implements GenericWebSocket {
     this.onClosed(this, code, reason)
   }
 
-  get bufferLimit(): number { return this.maxBufferedBytes }
+  get bufferLimit(): number {
+    return this.maxBufferedBytes
+  }
 }
 
 /**
@@ -145,7 +149,10 @@ export class SseConnectionHub {
   private readonly getRemoteAddress: (request: Request) => string
   private heartbeat: ReturnType<typeof setInterval> | null = null
 
-  constructor(private readonly config: Omit<WebSocketConfig, 'path'>, options: SseTransportOptions = {}) {
+  constructor(
+    private readonly config: Omit<WebSocketConfig, 'path'>,
+    options: SseTransportOptions = {},
+  ) {
     this.path = options.path ?? DEFAULT_SSE_PATH
     this.heartbeatMs = options.heartbeatMs ?? 15000
     this.maxBufferedBytes = options.maxBufferedBytes ?? 4 * 1024 * 1024
@@ -162,17 +169,25 @@ export class SseConnectionHub {
   }
 
   /** Conexões SSE abertas. */
-  get size(): number { return this.sockets.size }
+  get size(): number {
+    return this.sockets.size
+  }
 
   /** GET: abre o stream de eventos. */
   handleStream(request: Request): Response {
     const token = randomToken()
     const origin = request.headers.get('origin') ?? undefined
-    const socket = new SseSocket(token, this.getRemoteAddress(request), origin, this.maxBufferedBytes, (s, code, reason) => {
-      this.sockets.delete(s.token)
-      if (this.sockets.size === 0) this.stopHeartbeat()
-      void this.config.onClose(s, code, reason)
-    })
+    const socket = new SseSocket(
+      token,
+      this.getRemoteAddress(request),
+      origin,
+      this.maxBufferedBytes,
+      (s, code, reason) => {
+        this.sockets.delete(s.token)
+        if (this.sockets.size === 0) this.stopHeartbeat()
+        void this.config.onClose(s, code, reason)
+      },
+    )
 
     this.sockets.set(token, socket)
     // O LiveServer valida origem, cria connectionId e envia CONNECTION_ESTABLISHED
@@ -183,10 +198,13 @@ export class SseConnectionHub {
       return new Response('Forbidden', { status: 403 })
     }
 
-    const stream = new ReadableStream<Uint8Array>({
-      start: (controller) => socket.attach(controller),
-      cancel: () => socket.markClosed(1001, 'client disconnected'),
-    }, new ByteLengthQueuingStrategy({ highWaterMark: socket.bufferLimit }))
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => socket.attach(controller),
+        cancel: () => socket.markClosed(1001, 'client disconnected'),
+      },
+      new ByteLengthQueuingStrategy({ highWaterMark: socket.bufferLimit }),
+    )
 
     this.startHeartbeat()
 

@@ -13,10 +13,7 @@ describe('LiveAuthManager - authorize()', () => {
     'token-admin',
   )
 
-  const userCtx = new AuthenticatedContext(
-    { id: 'user-2', roles: ['user'], permissions: ['read'] },
-    'token-user',
-  )
+  const userCtx = new AuthenticatedContext({ id: 'user-2', roles: ['user'], permissions: ['read'] }, 'token-user')
 
   beforeEach(() => {
     manager = new LiveAuthManager()
@@ -62,7 +59,7 @@ describe('LiveAuthManager - authorize()', () => {
     it('should work with async authorize', async () => {
       const config: LiveComponentAuth = {
         authorize: async () => {
-          await new Promise(resolve => setTimeout(resolve, 1))
+          await new Promise((resolve) => setTimeout(resolve, 1))
           return true
         },
       }
@@ -74,7 +71,7 @@ describe('LiveAuthManager - authorize()', () => {
     it('should deny with async authorize returning false', async () => {
       const config: LiveComponentAuth = {
         authorize: async () => {
-          await new Promise(resolve => setTimeout(resolve, 1))
+          await new Promise((resolve) => setTimeout(resolve, 1))
           return { allowed: false, reason: 'Async denial' }
         },
       }
@@ -85,7 +82,9 @@ describe('LiveAuthManager - authorize()', () => {
 
     it('should deny with error message when authorize throws', async () => {
       const config: LiveComponentAuth = {
-        authorize: () => { throw new Error('Something went wrong') },
+        authorize: () => {
+          throw new Error('Something went wrong')
+        },
       }
 
       const result = await manager.authorizeComponent(adminCtx, config)
@@ -212,7 +211,7 @@ describe('LiveAuthManager - authorize()', () => {
     it('should work with async authorize', async () => {
       const actionAuth: LiveActionAuth = {
         authorize: async () => {
-          await new Promise(resolve => setTimeout(resolve, 1))
+          await new Promise((resolve) => setTimeout(resolve, 1))
           return true
         },
       }
@@ -224,7 +223,7 @@ describe('LiveAuthManager - authorize()', () => {
     it('should deny when async authorize returns false', async () => {
       const actionAuth: LiveActionAuth = {
         authorize: async (_auth, _payload) => {
-          await new Promise(resolve => setTimeout(resolve, 1))
+          await new Promise((resolve) => setTimeout(resolve, 1))
           return false
         },
       }
@@ -235,7 +234,9 @@ describe('LiveAuthManager - authorize()', () => {
 
     it('should deny with error message when authorize throws', async () => {
       const actionAuth: LiveActionAuth = {
-        authorize: () => { throw new Error('DB timeout') },
+        authorize: () => {
+          throw new Error('DB timeout')
+        },
       }
 
       const result = await manager.authorizeAction(adminCtx, 'TestComponent', 'save', actionAuth)

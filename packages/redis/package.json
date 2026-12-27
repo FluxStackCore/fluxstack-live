@@ -14,7 +14,9 @@
       "require": "./dist/index.cjs"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
@@ -41,7 +43,14 @@
     "directory": "packages/redis"
   },
   "license": "MIT",
-  "keywords": ["redis", "cluster", "pubsub", "realtime", "live-components", "fluxstack"],
+  "keywords": [
+    "redis",
+    "cluster",
+    "pubsub",
+    "realtime",
+    "live-components",
+    "fluxstack"
+  ],
   "engines": {
     "node": ">=18.0.0"
   }

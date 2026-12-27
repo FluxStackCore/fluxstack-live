@@ -24,7 +24,10 @@ describe('CLI msgpack decoder', () => {
     const depth = 50
     const buf = new Uint8Array([...Array(depth).fill(0x91), 0x07])
     let v: any = decodeMsgpack(buf)
-    for (let i = 0; i < depth; i++) { expect(Array.isArray(v)).toBe(true); v = v[0] }
+    for (let i = 0; i < depth; i++) {
+      expect(Array.isArray(v)).toBe(true)
+      v = v[0]
+    }
     expect(v).toBe(7)
   })
 

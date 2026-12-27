@@ -12,7 +12,7 @@ import type { GenericWebSocket } from '../../transport/types'
 
 // ===== Helpers =====
 
-function createMockWSFast(id: string): GenericWebSocket & { _messages: string[], _bytes: number } {
+function createMockWSFast(id: string): GenericWebSocket & { _messages: string[]; _bytes: number } {
   const messages: string[] = []
   let bytes = 0
   return {
@@ -62,7 +62,10 @@ function measure(fn: () => void, iterations: number = 1): { totalMs: number; avg
   }
 }
 
-async function measureAsync(fn: () => Promise<void>, iterations: number = 1): Promise<{ totalMs: number; avgMs: number; opsPerSec: number }> {
+async function measureAsync(
+  fn: () => Promise<void>,
+  iterations: number = 1,
+): Promise<{ totalMs: number; avgMs: number; opsPerSec: number }> {
   const start = performance.now()
   for (let i = 0; i < iterations; i++) {
     await fn()
@@ -102,7 +105,9 @@ describe('Room Performance Benchmarks', () => {
         manager.emitToRoom('bench-10', 'test:event', { x: 1, y: 2, text: 'hello world' })
       }, 1000)
 
-      console.log(`[BENCH] emitToRoom 10 members x1000: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`)
+      console.log(
+        `[BENCH] emitToRoom 10 members x1000: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`,
+      )
       expect(result.totalMs).toBeLessThan(5000) // sanity guard
     })
 
@@ -113,7 +118,9 @@ describe('Room Performance Benchmarks', () => {
         manager.emitToRoom('bench-100', 'test:event', { x: 1, y: 2, text: 'hello world' })
       }, 1000)
 
-      console.log(`[BENCH] emitToRoom 100 members x1000: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`)
+      console.log(
+        `[BENCH] emitToRoom 100 members x1000: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`,
+      )
       expect(result.totalMs).toBeLessThan(10000)
     })
 
@@ -124,7 +131,9 @@ describe('Room Performance Benchmarks', () => {
         manager.emitToRoom('bench-500', 'test:event', { x: 1, y: 2, text: 'hello world' })
       }, 500)
 
-      console.log(`[BENCH] emitToRoom 500 members x500: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`)
+      console.log(
+        `[BENCH] emitToRoom 500 members x500: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`,
+      )
       expect(result.totalMs).toBeLessThan(30000)
     })
 
@@ -135,7 +144,9 @@ describe('Room Performance Benchmarks', () => {
         manager.emitToRoom('bench-1000', 'test:event', { x: 1, y: 2, text: 'hello world' })
       }, 100)
 
-      console.log(`[BENCH] emitToRoom 1000 members x100: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`)
+      console.log(
+        `[BENCH] emitToRoom 1000 members x100: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`,
+      )
       expect(result.totalMs).toBeLessThan(30000)
     })
   })
@@ -150,7 +161,9 @@ describe('Room Performance Benchmarks', () => {
         manager.setRoomState('state-bench', { count: Math.random(), label: 'updated' })
       }, 1000)
 
-      console.log(`[BENCH] setRoomState small x1000 (100m): ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`)
+      console.log(
+        `[BENCH] setRoomState small x1000 (100m): ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`,
+      )
       expect(result.totalMs).toBeLessThan(5000)
     })
 
@@ -167,7 +180,9 @@ describe('Room Performance Benchmarks', () => {
         manager.setRoomState('state-large', { field_0: `updated_${Math.random()}` })
       }, 100)
 
-      console.log(`[BENCH] setRoomState large x100 (100m): ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`)
+      console.log(
+        `[BENCH] setRoomState large x100 (100m): ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`,
+      )
       expect(result.totalMs).toBeLessThan(5000)
     })
   })
@@ -212,7 +227,9 @@ describe('Room Performance Benchmarks', () => {
         roomEvents.emit('room', 'bench-room', 'test:event', { x: 1 })
       }, 1000)
 
-      console.log(`[BENCH] RoomEventBus.emit 100 subs x1000: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`)
+      console.log(
+        `[BENCH] RoomEventBus.emit 100 subs x1000: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`,
+      )
       expect(result.totalMs).toBeLessThan(3000)
     })
 
@@ -225,7 +242,9 @@ describe('Room Performance Benchmarks', () => {
         roomEvents.emit('room', 'bench-500', 'test:event', { x: 1 })
       }, 500)
 
-      console.log(`[BENCH] RoomEventBus.emit 500 subs x500: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`)
+      console.log(
+        `[BENCH] RoomEventBus.emit 500 subs x500: ${result.totalMs}ms (${result.avgMs}ms/op, ${result.opsPerSec} ops/s)`,
+      )
       expect(result.totalMs).toBeLessThan(5000)
     })
 
@@ -308,9 +327,9 @@ describe('Room Performance Benchmarks', () => {
           user: 'TestUser',
           text: 'Hello, this is a test message for benchmarking purposes!',
           timestamp: Date.now(),
-          metadata: { color: '#ff0000', badge: 'premium' }
+          metadata: { color: '#ff0000', badge: 'premium' },
         },
-        timestamp: Date.now()
+        timestamp: Date.now(),
       }
 
       // Measure: stringify once vs N times
@@ -343,7 +362,7 @@ describe('Room Performance Benchmarks', () => {
         roomId: 'spread-bench',
         event: 'update',
         data: { x: 1, y: 2, z: 3 },
-        timestamp: Date.now()
+        timestamp: Date.now(),
       }
 
       const N = 1000
@@ -364,7 +383,9 @@ describe('Room Performance Benchmarks', () => {
 
       console.log(`[BENCH] spread + stringify x${N} (x100): ${resultSpread.totalMs}ms`)
       console.log(`[BENCH] pre-serialized reuse x${N} (x100): ${resultPreSerialized.totalMs}ms`)
-      console.log(`[BENCH] Spread+serialize overhead: ${(resultSpread.totalMs / resultPreSerialized.totalMs).toFixed(1)}x`)
+      console.log(
+        `[BENCH] Spread+serialize overhead: ${(resultSpread.totalMs / resultPreSerialized.totalMs).toFixed(1)}x`,
+      )
     })
   })
 
@@ -384,11 +405,13 @@ describe('Room Performance Benchmarks', () => {
           id: `msg-${Math.random()}`,
           user: 'BenchUser',
           text: 'This is a benchmark chat message',
-          timestamp: Date.now()
+          timestamp: Date.now(),
         })
       }, 100)
 
-      console.log(`[BENCH] Chat sim (200 users, 100 msgs): ${result.totalMs}ms (${result.avgMs}ms/msg, ${result.opsPerSec} msgs/s)`)
+      console.log(
+        `[BENCH] Chat sim (200 users, 100 msgs): ${result.totalMs}ms (${result.avgMs}ms/msg, ${result.opsPerSec} msgs/s)`,
+      )
       expect(result.totalMs).toBeLessThan(5000)
     })
 
@@ -406,11 +429,13 @@ describe('Room Performance Benchmarks', () => {
           y: Math.random() * 1000,
           rotation: Math.random() * 360,
           velocity: { x: Math.random(), y: Math.random() },
-          timestamp: Date.now()
+          timestamp: Date.now(),
         })
       }, 1000)
 
-      console.log(`[BENCH] Game sim (50 players, 1000 updates): ${result.totalMs}ms (${result.avgMs}ms/update, ${result.opsPerSec} updates/s)`)
+      console.log(
+        `[BENCH] Game sim (50 players, 1000 updates): ${result.totalMs}ms (${result.avgMs}ms/update, ${result.opsPerSec} updates/s)`,
+      )
       expect(result.totalMs).toBeLessThan(5000)
     })
 
@@ -421,7 +446,9 @@ describe('Room Performance Benchmarks', () => {
         await manager.joinRoom(id, 'storm-room', ws)
       }, 500)
 
-      console.log(`[BENCH] Join storm (500 joins): ${result.totalMs}ms (${result.avgMs}ms/join, ${result.opsPerSec} joins/s)`)
+      console.log(
+        `[BENCH] Join storm (500 joins): ${result.totalMs}ms (${result.avgMs}ms/join, ${result.opsPerSec} joins/s)`,
+      )
       expect(result.totalMs).toBeLessThan(5000)
     })
 

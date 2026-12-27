@@ -13,17 +13,33 @@ import type { LiveComponent } from '../component/LiveComponent'
 
 /** Todos os valores de `type` que trafegam no envelope `LiveMessage`. */
 export type LiveMessageType =
-  'COMPONENT_MOUNT' | 'COMPONENT_UNMOUNT' |
-  'COMPONENT_REHYDRATE' | 'COMPONENT_ACTION' | 'CALL_ACTION' |
-  'ACTION_RESPONSE' | 'PROPERTY_UPDATE' | 'STATE_UPDATE' | 'STATE_DELTA' | 'STATE_REHYDRATED' |
+  | 'COMPONENT_MOUNT'
+  | 'COMPONENT_UNMOUNT'
+  | 'COMPONENT_REHYDRATE'
+  | 'COMPONENT_ACTION'
+  | 'CALL_ACTION'
+  | 'ACTION_RESPONSE'
+  | 'PROPERTY_UPDATE'
+  | 'STATE_UPDATE'
+  | 'STATE_DELTA'
+  | 'STATE_REHYDRATED'
   // Renovação throttled do signedState (payload: { signedState })
-  'STATE_SIGNATURE' |
-  'ERROR' | 'BROADCAST' | 'FILE_UPLOAD_START' | 'FILE_UPLOAD_CHUNK' | 'FILE_UPLOAD_COMPLETE' |
-  'COMPONENT_PING' | 'COMPONENT_PONG' |
+  | 'STATE_SIGNATURE'
+  | 'ERROR'
+  | 'BROADCAST'
+  | 'FILE_UPLOAD_START'
+  | 'FILE_UPLOAD_CHUNK'
+  | 'FILE_UPLOAD_COMPLETE'
+  | 'COMPONENT_PING'
+  | 'COMPONENT_PONG'
   // Auth system message
-  'AUTH' |
+  | 'AUTH'
   // Room system messages
-  'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_STATE_SET' | 'ROOM_STATE_GET'
+  | 'ROOM_JOIN'
+  | 'ROOM_LEAVE'
+  | 'ROOM_EMIT'
+  | 'ROOM_STATE_SET'
+  | 'ROOM_STATE_GET'
 
 /**
  * Envelope genérico de mensagem (usado nos dois sentidos: o servidor também
@@ -117,9 +133,11 @@ type RoomVariant<K extends 'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_STAT
 export type ClientMessage =
   | (ClientMessageEnvelope & { type: 'COMPONENT_MOUNT'; payload: ClientMessagePayloads['COMPONENT_MOUNT'] })
   | (ClientMessageEnvelope & WithComponent & { type: 'COMPONENT_UNMOUNT'; payload?: unknown })
-  | (ClientMessageEnvelope & WithComponent & { type: 'COMPONENT_REHYDRATE'; payload: ClientMessagePayloads['COMPONENT_REHYDRATE'] })
+  | (ClientMessageEnvelope &
+      WithComponent & { type: 'COMPONENT_REHYDRATE'; payload: ClientMessagePayloads['COMPONENT_REHYDRATE'] })
   | (ClientMessageEnvelope & WithComponent & { type: 'CALL_ACTION'; action: string; payload?: unknown })
-  | (ClientMessageEnvelope & WithComponent & { type: 'PROPERTY_UPDATE'; property: string; payload: ClientMessagePayloads['PROPERTY_UPDATE'] })
+  | (ClientMessageEnvelope &
+      WithComponent & { type: 'PROPERTY_UPDATE'; property: string; payload: ClientMessagePayloads['PROPERTY_UPDATE'] })
   | (ClientMessageEnvelope & { type: 'AUTH'; payload: ClientMessagePayloads['AUTH'] })
   | RoomVariant<'ROOM_JOIN'>
   | RoomVariant<'ROOM_LEAVE'>
@@ -128,24 +146,58 @@ export type ClientMessage =
   | RoomVariant<'ROOM_STATE_GET'>
   // Uploads: os campos são validados um a um pelo FileUploadManager (que devolve
   // mensagens de erro específicas); aqui só o envelope é garantido.
-  | (ClientMessageEnvelope & UntrustedFields<Omit<FileUploadStartMessage, 'type' | 'componentId' | 'requestId'>> & { type: 'FILE_UPLOAD_START'; payload?: unknown })
-  | (ClientMessageEnvelope & UntrustedFields<Omit<FileUploadChunkMessage, 'type' | 'componentId' | 'requestId'>> & { type: 'FILE_UPLOAD_CHUNK'; payload?: unknown })
-  | (ClientMessageEnvelope & UntrustedFields<Omit<FileUploadCompleteMessage, 'type' | 'componentId' | 'requestId'>> & { type: 'FILE_UPLOAD_COMPLETE'; payload?: unknown })
+  | (ClientMessageEnvelope &
+      UntrustedFields<Omit<FileUploadStartMessage, 'type' | 'componentId' | 'requestId'>> & {
+        type: 'FILE_UPLOAD_START'
+        payload?: unknown
+      })
+  | (ClientMessageEnvelope &
+      UntrustedFields<Omit<FileUploadChunkMessage, 'type' | 'componentId' | 'requestId'>> & {
+        type: 'FILE_UPLOAD_CHUNK'
+        payload?: unknown
+      })
+  | (ClientMessageEnvelope &
+      UntrustedFields<Omit<FileUploadCompleteMessage, 'type' | 'componentId' | 'requestId'>> & {
+        type: 'FILE_UPLOAD_COMPLETE'
+        payload?: unknown
+      })
 
 /** Estreita `ClientMessage` para um `type` específico. */
 export type ClientMessageOf<K extends ClientMessageType> = Extract<ClientMessage, { type: K }>
 
 /** Mensagens que o `ComponentRegistry.handleMessage` processa. */
-export type RegistryClientMessage = ClientMessageOf<'COMPONENT_MOUNT' | 'COMPONENT_UNMOUNT' | 'CALL_ACTION' | 'PROPERTY_UPDATE'>
+export type RegistryClientMessage = ClientMessageOf<
+  'COMPONENT_MOUNT' | 'COMPONENT_UNMOUNT' | 'CALL_ACTION' | 'PROPERTY_UPDATE'
+>
 
 // ===== Server → Client Messages =====
 
 export interface WebSocketResponse {
-  type: 'MESSAGE_RESPONSE' | 'CONNECTION_ESTABLISHED' | 'ERROR' | 'BROADCAST' | 'ACTION_RESPONSE' | 'COMPONENT_MOUNTED' | 'COMPONENT_REHYDRATED' | 'STATE_UPDATE' | 'STATE_DELTA' | 'STATE_REHYDRATED' | 'STATE_SIGNATURE' | 'FILE_UPLOAD_PROGRESS' | 'FILE_UPLOAD_COMPLETE' | 'FILE_UPLOAD_ERROR' | 'FILE_UPLOAD_START_RESPONSE' | 'COMPONENT_PONG' |
-  // Auth system response
-  'AUTH_RESPONSE' |
-  // Room system responses
-  'ROOM_EVENT' | 'ROOM_STATE' | 'ROOM_SYSTEM' | 'ROOM_JOINED' | 'ROOM_LEFT'
+  type:
+    | 'MESSAGE_RESPONSE'
+    | 'CONNECTION_ESTABLISHED'
+    | 'ERROR'
+    | 'BROADCAST'
+    | 'ACTION_RESPONSE'
+    | 'COMPONENT_MOUNTED'
+    | 'COMPONENT_REHYDRATED'
+    | 'STATE_UPDATE'
+    | 'STATE_DELTA'
+    | 'STATE_REHYDRATED'
+    | 'STATE_SIGNATURE'
+    | 'FILE_UPLOAD_PROGRESS'
+    | 'FILE_UPLOAD_COMPLETE'
+    | 'FILE_UPLOAD_ERROR'
+    | 'FILE_UPLOAD_START_RESPONSE'
+    | 'COMPONENT_PONG'
+    // Auth system response
+    | 'AUTH_RESPONSE'
+    // Room system responses
+    | 'ROOM_EVENT'
+    | 'ROOM_STATE'
+    | 'ROOM_SYSTEM'
+    | 'ROOM_JOINED'
+    | 'ROOM_LEFT'
   originalType?: string | undefined
   componentId?: string | undefined
   success?: boolean | undefined
@@ -413,5 +465,9 @@ type LiveComponentLike = LiveComponent<object, object>
 export interface ComponentDefinition<TState = ComponentState> {
   name: string
   initialState: TState
-  component: new (initialState: TState, ws: GenericWebSocket, options?: { room?: string; userId?: string }) => LiveComponentLike
+  component: new (
+    initialState: TState,
+    ws: GenericWebSocket,
+    options?: { room?: string; userId?: string },
+  ) => LiveComponentLike
 }

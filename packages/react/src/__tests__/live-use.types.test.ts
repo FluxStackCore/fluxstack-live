@@ -11,12 +11,19 @@ import type { ActionCaller, AnyLiveErrorCode, LiveRoom } from '@fluxstack/live'
 import type { Live } from '../components/Live'
 import type { FieldBinding } from '../hooks/useLiveComponent'
 
-type Equal<A, B> = (<G>() => G extends A ? 1 : 2) extends (<G>() => G extends B ? 1 : 2) ? true : false
+type Equal<A, B> = (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false
 type Expect<T extends true> = T
 
-interface CounterState { count: number; label: string }
+interface CounterState {
+  count: number
+  label: string
+}
 
-declare class ChatRoom extends LiveRoom<{ topic: string }, Record<string, unknown>, { msg: { text: string }; typing: { user: string } }> {}
+declare class ChatRoom extends LiveRoom<
+  { topic: string },
+  Record<string, unknown>,
+  { msg: { text: string }; typing: { user: string } }
+> {}
 
 declare class Counter extends LiveComponent<CounterState> {
   static componentName: string
@@ -72,7 +79,9 @@ type MixedProxy = ReturnType<typeof Live.use<typeof Mixed>>
 type _sync = Expect<Equal<MixedProxy['bump'], () => Promise<void>>>
 type _syncReturn = Expect<Equal<MixedProxy['total'], (payload: { from: number }) => Promise<number>>>
 type _optional = Expect<Equal<MixedProxy['optional'], (payload?: { by: number }) => Promise<void>>>
-type _generic = Expect<Equal<MixedProxy['pick'], <K extends keyof CounterState>(payload: { key: K }) => Promise<CounterState[K]>>>
+type _generic = Expect<
+  Equal<MixedProxy['pick'], <K extends keyof CounterState>(payload: { key: K }) => Promise<CounterState[K]>>
+>
 type _caller = Expect<Equal<MixedProxy['byCaller'], (payload: { id: string }) => Promise<boolean>>>
 type _either = Expect<Equal<MixedProxy['either'], () => Promise<string>>>
 
@@ -121,7 +130,10 @@ function _byName(counter: CounterProxy, mixed: MixedProxy, ro: ReadOnlyProxy) {
 void _byName
 
 // ===== Broadcasts: nome e dados vêm do 3º genérico da classe =====
-interface ChatEvents { message: { text: string }; typing: { user: string } }
+interface ChatEvents {
+  message: { text: string }
+  typing: { user: string }
+}
 declare class Chat extends LiveComponent<CounterState, {}, ChatEvents> {
   static componentName: string
   static defaultState: CounterState
@@ -140,9 +152,16 @@ class Sender extends LiveComponent<CounterState, {}, ChatEvents> {
 class Untyped extends LiveComponent<CounterState> {
   static componentName = 'Untyped'
   static defaultState: CounterState = { count: 0, label: '' }
-  send() { this.broadcast('livre', 1) }
+  send() {
+    this.broadcast('livre', 1)
+  }
 }
-function _broadcasts(chat: ReturnType<typeof Live.use<typeof Chat>>, counter: CounterProxy, sender: typeof Sender, untyped: typeof Untyped) {
+function _broadcasts(
+  chat: ReturnType<typeof Live.use<typeof Chat>>,
+  counter: CounterProxy,
+  sender: typeof Sender,
+  untyped: typeof Untyped,
+) {
   chat.$onBroadcast((event) => {
     if (event.type === 'message') {
       type _data = Expect<Equal<typeof event.data, { text: string }>>

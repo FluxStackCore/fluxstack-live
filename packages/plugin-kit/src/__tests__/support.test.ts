@@ -43,7 +43,10 @@ describe('createPluginUtils', () => {
   it('validateSchema checa campos obrigatórios', () => {
     const schema = { type: 'object' as const, properties: {}, required: ['url', 'token'] }
     expect(utils.validateSchema({ url: 'x', token: 'y' }, schema)).toEqual({ valid: true, errors: [] })
-    expect(utils.validateSchema({ url: 'x' }, schema)).toEqual({ valid: false, errors: ['Missing required field: token'] })
+    expect(utils.validateSchema({ url: 'x' }, schema)).toEqual({
+      valid: false,
+      errors: ['Missing required field: token'],
+    })
     expect(utils.validateSchema({}, { type: 'object', properties: {} }).valid).toBe(true)
   })
 
@@ -81,7 +84,9 @@ describe('PluginModuleResolver', () => {
     const r = new PluginModuleResolver({ projectRoot: join(dir.root, 'project') })
     const pluginPath = join(dir.root, 'plugin')
     expect(r.resolveModule('both', pluginPath)).toBe(join(pluginPath, 'node_modules', 'both', 'esm.js'))
-    expect(r.resolveModule('shared', pluginPath)).toBe(join(dir.root, 'project', 'node_modules', 'shared', 'lib', 'main.js'))
+    expect(r.resolveModule('shared', pluginPath)).toBe(
+      join(dir.root, 'project', 'node_modules', 'shared', 'lib', 'main.js'),
+    )
   })
 
   it('fallbacks: index.js, index.ts e o próprio diretório', () => {
@@ -115,7 +120,9 @@ describe('PluginModuleResolver', () => {
     })
     const r = new PluginModuleResolver({ projectRoot: join(dir.root, 'proj') })
     const p = join(dir.root, 'p')
-    expect(r.resolveSubpath('@noble/curves', 'ed25519', p)).toBe(join(p, 'node_modules', '@noble/curves/ed25519') + '.js')
+    expect(r.resolveSubpath('@noble/curves', 'ed25519', p)).toBe(
+      join(p, 'node_modules', '@noble/curves/ed25519') + '.js',
+    )
     expect(r.resolveSubpath('lib', 'sub', p)).toBe(join(dir.root, 'proj', 'node_modules', 'lib/sub'))
     expect(r.resolveSubpath('lib', 'nada', p)).toBeNull()
   })
@@ -164,7 +171,12 @@ describe('PluginDependencyManager', () => {
   it('sem package.json → resolvido sem dependências', async () => {
     dir = tempDir()
     const dm = new PluginDependencyManager({ workspaceRoot: dir.root })
-    expect(await dm.resolvePluginDependencies(join(dir.root, 'x'))).toEqual({ plugin: 'x', dependencies: [], conflicts: [], resolved: true })
+    expect(await dm.resolvePluginDependencies(join(dir.root, 'x'))).toEqual({
+      plugin: 'x',
+      dependencies: [],
+      conflicts: [],
+      resolved: true,
+    })
   })
 
   it('package.json corrompido → resolved:false', async () => {
@@ -183,7 +195,15 @@ describe('PluginDependencyManager', () => {
     await dm.resolvePluginDependencies(join(dir.root, 'a'))
     const b = await dm.resolvePluginDependencies(join(dir.root, 'b'))
     expect(b.resolved).toBe(false)
-    expect(b.conflicts).toEqual([{ package: 'lib', versions: [{ plugin: 'a', version: '2.0.0' }, { plugin: 'b', version: '1.0.0' }] }])
+    expect(b.conflicts).toEqual([
+      {
+        package: 'lib',
+        versions: [
+          { plugin: 'a', version: '2.0.0' },
+          { plugin: 'b', version: '1.0.0' },
+        ],
+      },
+    ])
     // ^1.0.0 aceita 2.0.0 e 1.0.0 (comparação simples >=)
     expect((await dm.resolvePluginDependencies(join(dir.root, 'c'))).resolved).toBe(true)
   })
@@ -192,7 +212,9 @@ describe('PluginDependencyManager', () => {
     const logger = memoryLogger()
     const dm = new PluginDependencyManager({ workspaceRoot: '/x', autoInstall: false, logger })
     await dm.installDependenciesInPath('/qualquer', { lib: '1.0.0' })
-    await dm.installPluginDependencies([{ plugin: 'p', dependencies: [{ name: 'lib', version: '1', type: 'dependency' }], conflicts: [], resolved: true }])
+    await dm.installPluginDependencies([
+      { plugin: 'p', dependencies: [{ name: 'lib', version: '1', type: 'dependency' }], conflicts: [], resolved: true },
+    ])
     expect(logger.messages('debug').filter((m) => m.includes('Auto-install disabled'))).toHaveLength(2)
   })
 
@@ -210,8 +232,16 @@ describe('PluginDependencyManager', () => {
   it('getStats reflete o package.json do workspace e as dependências registradas', () => {
     dir = tempDir({ 'package.json': JSON.stringify({ dependencies: { a: '1' }, devDependencies: { b: '1' } }) })
     const dm = new PluginDependencyManager({ workspaceRoot: dir.root, packageManager: 'npm' })
-    dm.registerPluginDependencies('p', [{ name: 'x', version: '1', type: 'dependency' }, { name: 'y', version: '1', type: 'dependency' }])
-    expect(dm.getStats()).toEqual({ totalPlugins: 1, totalDependencies: 2, installedDependencies: 2, packageManager: 'npm' })
+    dm.registerPluginDependencies('p', [
+      { name: 'x', version: '1', type: 'dependency' },
+      { name: 'y', version: '1', type: 'dependency' },
+    ])
+    expect(dm.getStats()).toEqual({
+      totalPlugins: 1,
+      totalDependencies: 2,
+      installedDependencies: 2,
+      packageManager: 'npm',
+    })
   })
 })
 
@@ -225,7 +255,18 @@ describe('PluginError e barrel', () => {
 
   it('index exporta o runtime e a versão', () => {
     expect(barrel.VERSION).toMatch(/^\d+\.\d+\.\d+$/)
-    for (const name of ['PluginManager', 'PluginRegistry', 'PluginDiscovery', 'PluginExecutor', 'PluginModuleResolver', 'PluginDependencyManager', 'PluginError', 'createPluginUtils', 'calculateExecutionStats', 'createRequestContext']) {
+    for (const name of [
+      'PluginManager',
+      'PluginRegistry',
+      'PluginDiscovery',
+      'PluginExecutor',
+      'PluginModuleResolver',
+      'PluginDependencyManager',
+      'PluginError',
+      'createPluginUtils',
+      'calculateExecutionStats',
+      'createRequestContext',
+    ]) {
       expect(barrel).toHaveProperty(name)
     }
   })

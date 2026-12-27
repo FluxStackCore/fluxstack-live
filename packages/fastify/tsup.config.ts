@@ -5,5 +5,13 @@ export default defineConfig({
   format: ['esm', 'cjs'],
   dts: true,
   clean: true,
-  external: ['fastify', '@fastify/websocket', '@fastify/static', 'ws', '@fluxstack/live', '@fluxstack/live-client', 'fastify-plugin'],
+  external: [
+    'fastify',
+    '@fastify/websocket',
+    '@fastify/static',
+    'ws',
+    '@fluxstack/live',
+    '@fluxstack/live-client',
+    'fastify-plugin',
+  ],
 })

@@ -6,8 +6,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ConnectionRateLimiter, RateLimiterRegistry } from '../../connection/RateLimiter'
 
-beforeEach(() => { vi.useFakeTimers() })
-afterEach(() => { vi.useRealTimers() })
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('ConnectionRateLimiter — adversarial tryConsume() inputs', () => {
   it('negative count is rejected (does not refund tokens)', () => {

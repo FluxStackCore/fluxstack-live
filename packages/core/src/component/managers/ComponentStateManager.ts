@@ -60,13 +60,13 @@ export class ComponentStateManager<TState = ComponentState> {
     this._recursiveProxy = opts.recursiveProxy ?? false
     // When deepDiff is enabled, deep-clone initialState so deepAssign
     // doesn't mutate shared references (e.g. static defaultState).
-    this._state = this._deepDiff
-      ? structuredClone(opts.initialState)
-      : opts.initialState
+    this._state = this._deepDiff ? structuredClone(opts.initialState) : opts.initialState
     this._proxyState = this.createStateProxy(this._state)
   }
 
-  get rawState(): TState { return this._state }
+  get rawState(): TState {
+    return this._state
+  }
 
   /**
    * Visão do state como dicionário. TState é genérico (pode ser uma interface
@@ -76,10 +76,14 @@ export class ComponentStateManager<TState = ComponentState> {
   private get bag(): Record<PropertyKey, unknown> {
     return this._state as Record<PropertyKey, unknown>
   }
-  get proxyState(): TState { return this._proxyState }
+  get proxyState(): TState {
+    return this._proxyState
+  }
 
   /** Guard flag — prevents infinite recursion in onStateChange */
-  get inStateChange(): boolean { return this._inStateChange }
+  get inStateChange(): boolean {
+    return this._inStateChange
+  }
 
   private createStateProxy(state: TState): TState {
     const self = this
@@ -92,8 +96,14 @@ export class ComponentStateManager<TState = ComponentState> {
           // Objeto inteiro trocado: o cliente aplica o delta com merge profundo,
           // então mandar o objeto novo cru deixaria chaves antigas vivas lá.
           // Com deepDiff, emite o diff (remoções viram null), como o setState.
-          if (self._deepDiff && typeof prop === 'string' && isPlainObjectOrArray(oldValue) && isPlainObjectOrArray(value)
-            && !Array.isArray(oldValue) && !Array.isArray(value)) {
+          if (
+            self._deepDiff &&
+            typeof prop === 'string' &&
+            isPlainObjectOrArray(oldValue) &&
+            isPlainObjectOrArray(value) &&
+            !Array.isArray(oldValue) &&
+            !Array.isArray(value)
+          ) {
             const diff = computeDeepDiff({ [prop]: oldValue }, { [prop]: value }, 0, self._deepDiffDepth)
             if (diff === null) return true // igual em valor: nada a sincronizar
             self.emitDelta(diff as Partial<TState>)
@@ -102,9 +112,13 @@ export class ComponentStateManager<TState = ComponentState> {
           }
           if (!self._inStateChange) {
             self._inStateChange = true
-            try { self.onStateChangeFn(changes) } catch (err) {
+            try {
+              self.onStateChangeFn(changes)
+            } catch (err) {
               console.error(`[${self.componentId}] onStateChange error:`, errorMessage(err))
-            } finally { self._inStateChange = false }
+            } finally {
+              self._inStateChange = false
+            }
           }
         }
         return true
@@ -118,7 +132,7 @@ export class ComponentStateManager<TState = ComponentState> {
           return self.wrapChild(value, prop as string)
         }
         return value
-      }
+      },
     }) as TState
   }
 
@@ -149,9 +163,13 @@ export class ComponentStateManager<TState = ComponentState> {
       self.emitDelta(subDiff)
       if (!self._inStateChange) {
         self._inStateChange = true
-        try { self.onStateChangeFn(subDiff as Partial<TState>) } catch (err) {
+        try {
+          self.onStateChangeFn(subDiff as Partial<TState>)
+        } catch (err) {
           console.error(`[${self.componentId}] onStateChange error:`, errorMessage(err))
-        } finally { self._inStateChange = false }
+        } finally {
+          self._inStateChange = false
+        }
       }
     }
     const proxy = new Proxy(obj as Record<PropertyKey, unknown>, {
@@ -162,12 +180,16 @@ export class ComponentStateManager<TState = ComponentState> {
       },
       set(target, prop, value) {
         if (target[prop] === value) return true
-        withDelta(() => { target[prop] = value })
+        withDelta(() => {
+          target[prop] = value
+        })
         return true
       },
       deleteProperty(target, prop) {
         if (!(prop in target)) return true
-        withDelta(() => { delete target[prop] })
+        withDelta(() => {
+          delete target[prop]
+        })
         return true
       },
     })
@@ -183,7 +205,9 @@ export class ComponentStateManager<TState = ComponentState> {
 
   private notifyDelta(): void {
     if (!this.onDeltaFn) return
-    try { this.onDeltaFn() } catch (err) {
+    try {
+      this.onDeltaFn()
+    } catch (err) {
       console.error(`[${this.componentId}] onDelta hook error:`, errorMessage(err))
     }
   }
@@ -211,10 +235,13 @@ export class ComponentStateManager<TState = ComponentState> {
             Object.getPrototypeOf(patchVal) === Object.prototype &&
             patchVal === stateVal
           ) {
-            liveWarn('state', this.componentId,
+            liveWarn(
+              'state',
+              this.componentId,
               `[${this.componentId}] setState: patch key "${key}" is the same reference as current state. ` +
-              `Nested updates will be silently dropped by deepDiff. ` +
-              `Use a shallow clone ({ ...this.state.${key}, ... }) or deep clone to avoid this. (issue #19)`)
+                `Nested updates will be silently dropped by deepDiff. ` +
+                `Use a shallow clone ({ ...this.state.${key}, ... }) or deep clone to avoid this. (issue #19)`,
+            )
           }
         }
       }
@@ -255,16 +282,17 @@ export class ComponentStateManager<TState = ComponentState> {
     this.emitDelta(actualChanges)
     if (!this._inStateChange) {
       this._inStateChange = true
-      try { this.onStateChangeFn(actualChanges) } catch (err) {
+      try {
+        this.onStateChangeFn(actualChanges)
+      } catch (err) {
         console.error(`[${this.componentId}] onStateChange error:`, errorMessage(err))
-      } finally { this._inStateChange = false }
+      } finally {
+        this._inStateChange = false
+      }
     }
   }
 
-  sendBinaryDelta(
-    delta: Partial<TState>,
-    encoder: (delta: Partial<TState>) => Uint8Array
-  ): void {
+  sendBinaryDelta(delta: Partial<TState>, encoder: (delta: Partial<TState>) => Uint8Array): void {
     const incoming = delta as Record<string, unknown>
     const changes: Record<string, unknown> = {}
     let hasChanges = false
@@ -293,14 +321,14 @@ export class ComponentStateManager<TState = ComponentState> {
         this._idBytes = null
         throw new Error(
           `[ComponentStateManager] componentId is ${new TextEncoder().encode(this.componentId).length} bytes after UTF-8 encoding, ` +
-          `which exceeds the 255-byte limit of the binary frame length prefix. ` +
-          `Use a shorter id (framework-generated ids are ~41 bytes).`
+            `which exceeds the 255-byte limit of the binary frame length prefix. ` +
+            `Use a shorter id (framework-generated ids are ~41 bytes).`,
         )
       }
     }
     const idBytes = this._idBytes
     const frame = new Uint8Array(1 + 1 + idBytes.length + payload.length)
-    frame[0] = 0x01  // BINARY_STATE_DELTA
+    frame[0] = 0x01 // BINARY_STATE_DELTA
     frame[1] = idBytes.length
     frame.set(idBytes, 2)
     frame.set(payload, 2 + idBytes.length)
@@ -341,11 +369,26 @@ export class ComponentStateManager<TState = ComponentState> {
       forbidden = new Set([
         ...Object.keys(target),
         ...inherited,
-        'state', '_state', 'ws', 'id', 'room', 'userId', 'broadcastToRoom',
-        '$private', '_privateState',
-        '$room', '$rooms', 'roomType', 'roomHandles', 'joinedRooms', 'roomEventUnsubscribers',
+        'state',
+        '_state',
+        'ws',
+        'id',
+        'room',
+        'userId',
+        'broadcastToRoom',
+        '$private',
+        '_privateState',
+        '$room',
+        '$rooms',
+        'roomType',
+        'roomHandles',
+        'joinedRooms',
+        'roomEventUnsubscribers',
         // Internal manager fields
-        '_stateManager', '_roomProxyManager', '_actionSecurity', '_messaging',
+        '_stateManager',
+        '_roomProxyManager',
+        '_actionSecurity',
+        '_messaging',
       ])
       _forbiddenSetCache.set(constructorFn, forbidden)
     }
@@ -355,9 +398,11 @@ export class ComponentStateManager<TState = ComponentState> {
       if (!forbidden.has(key)) {
         Object.defineProperty(target, key, {
           get: () => this.bag[key],
-          set: (value: unknown) => { (this._proxyState as Record<string, unknown>)[key] = value },
+          set: (value: unknown) => {
+            ;(this._proxyState as Record<string, unknown>)[key] = value
+          },
           enumerable: true,
-          configurable: true
+          configurable: true,
         })
       }
     }

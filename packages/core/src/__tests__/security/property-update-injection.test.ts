@@ -37,7 +37,9 @@ class Counter extends LiveComponent<{ count: number; label: string }> {
   static componentName = 'Counter'
   static defaultState = { count: 0, label: 'hits' }
   static publicActions = ['bump'] as const
-  bump() { this.setState({ count: (this.state as any).count + 1 }) }
+  bump() {
+    this.setState({ count: (this.state as any).count + 1 })
+  }
 }
 
 class CounterWithAllowlist extends LiveComponent<{ count: number; label: string; secret: string }> {
@@ -70,8 +72,13 @@ function createTestRegistry() {
 }
 
 let errSpy: ReturnType<typeof vi.spyOn>
-beforeEach(() => { errSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
-afterEach(() => { errSpy.mockRestore(); vi.clearAllMocks() })
+beforeEach(() => {
+  errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  errSpy.mockRestore()
+  vi.clearAllMocks()
+})
 
 describe('PROPERTY_UPDATE — injection defense', () => {
   it('allows updating a key declared in defaultState', async () => {
@@ -92,9 +99,9 @@ describe('PROPERTY_UPDATE — injection defense', () => {
     const { componentId } = await registry.mountComponent(ws, 'Counter')
 
     // 🎯 Attack: try to inject `session` (would otherwise pollute state.session.id).
-    expect(() =>
-      registry.updateProperty(componentId, 'session', { id: 'admin-1', roles: ['admin'] }),
-    ).toThrow(/not an updatable field/)
+    expect(() => registry.updateProperty(componentId, 'session', { id: 'admin-1', roles: ['admin'] })).toThrow(
+      /not an updatable field/,
+    )
     const comp = (registry as any).components.get(componentId)
     expect((comp.state as any).session).toBeUndefined()
   })
@@ -109,7 +116,7 @@ describe('PROPERTY_UPDATE — injection defense', () => {
     expect(() => registry.updateProperty(componentId, 'constructor', {} as any)).toThrow(/reserved key/)
     expect(() => registry.updateProperty(componentId, 'prototype', {} as any)).toThrow(/reserved key/)
 
-    expect((({} as any).polluted)).toBeUndefined()
+    expect(({} as any).polluted).toBeUndefined()
   })
 
   it('REJECTS $-prefixed keys (server-only convention)', async () => {
@@ -162,7 +169,9 @@ describe('PROPERTY_UPDATE — injection defense', () => {
       static componentName = 'WithDollar'
       static defaultState = { count: 0, $serverOnly: 'init' }
       static publicActions = ['serverWrite'] as const
-      serverWrite() { this.setState({ $serverOnly: 'updated-by-server' } as any) }
+      serverWrite() {
+        this.setState({ $serverOnly: 'updated-by-server' } as any)
+      }
     }
     registry.registerComponentClass('WithDollar', WithDollar as any)
     const ws = createMockWS()

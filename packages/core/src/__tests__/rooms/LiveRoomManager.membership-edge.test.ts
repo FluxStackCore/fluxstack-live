@@ -51,8 +51,13 @@ function makeManager() {
 }
 
 let errSpy: ReturnType<typeof vi.spyOn>
-beforeEach(() => { errSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
-afterEach(() => { errSpy.mockRestore(); vi.clearAllMocks() })
+beforeEach(() => {
+  errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  errSpy.mockRestore()
+  vi.clearAllMocks()
+})
 
 describe('membership — async hooks (#36)', () => {
   it('async onJoin mutations are visible in async onLeave', async () => {
@@ -92,7 +97,9 @@ describe('membership — async hooks (#36)', () => {
         ctx.membership.shouldNotPersist = true
         return false // reject
       }
-      onLeave(ctx: any) { leaves.push(ctx) }
+      onLeave(ctx: any) {
+        leaves.push(ctx)
+      }
     }
     registry.register(R as any)
 
@@ -116,7 +123,9 @@ describe('membership — async hooks (#36)', () => {
         ctx.membership.bad = true
         throw new Error('boom')
       }
-      onLeave(ctx: any) { leaves.push(ctx) }
+      onLeave(ctx: any) {
+        leaves.push(ctx)
+      }
     }
     registry.register(R as any)
 
@@ -136,14 +145,22 @@ describe('membership — multi-room cleanup (#36)', () => {
     class Lobby extends LiveRoom<{ x: number }> {
       static roomName = 'lobby'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { ctx.membership.role = 'lobby-' + ctx.payload.name }
-      onLeave(ctx: any) { leaves.push({ roomId: this.id, membership: ctx.membership }) }
+      onJoin(ctx: any) {
+        ctx.membership.role = 'lobby-' + ctx.payload.name
+      }
+      onLeave(ctx: any) {
+        leaves.push({ roomId: this.id, membership: ctx.membership })
+      }
     }
     class Game extends LiveRoom<{ y: number }> {
       static roomName = 'game'
       static defaultState = { y: 0 }
-      onJoin(ctx: any) { ctx.membership.role = 'game-' + ctx.payload.name }
-      onLeave(ctx: any) { leaves.push({ roomId: this.id, membership: ctx.membership }) }
+      onJoin(ctx: any) {
+        ctx.membership.role = 'game-' + ctx.payload.name
+      }
+      onLeave(ctx: any) {
+        leaves.push({ roomId: this.id, membership: ctx.membership })
+      }
     }
     registry.register(Lobby as any)
     registry.register(Game as any)
@@ -158,7 +175,7 @@ describe('membership — multi-room cleanup (#36)', () => {
     await mgr.cleanupComponent('c-1')
 
     expect(leaves).toHaveLength(2)
-    const byRoom = Object.fromEntries(leaves.map(l => [l.roomId, l.membership]))
+    const byRoom = Object.fromEntries(leaves.map((l) => [l.roomId, l.membership]))
     expect(byRoom['lobby:main']).toEqual({ role: 'lobby-Alice' })
     expect(byRoom['game:arena']).toEqual({ role: 'game-Alice' })
   })
@@ -170,14 +187,22 @@ describe('membership — multi-room cleanup (#36)', () => {
     class A extends LiveRoom<{ x: number }> {
       static roomName = 'a'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { ctx.membership.tag = 'A' }
-      onLeave(_ctx: any) { throw new Error('A failed') }
+      onJoin(ctx: any) {
+        ctx.membership.tag = 'A'
+      }
+      onLeave(_ctx: any) {
+        throw new Error('A failed')
+      }
     }
     class B extends LiveRoom<{ y: number }> {
       static roomName = 'b'
       static defaultState = { y: 0 }
-      onJoin(ctx: any) { ctx.membership.tag = 'B' }
-      onLeave(ctx: any) { leaves.push(ctx.membership) }
+      onJoin(ctx: any) {
+        ctx.membership.tag = 'B'
+      }
+      onLeave(ctx: any) {
+        leaves.push(ctx.membership)
+      }
     }
     registry.register(A as any)
     registry.register(B as any)
@@ -199,8 +224,13 @@ describe('membership — mutation patterns (#36)', () => {
     class R extends LiveRoom<{ score: number }> {
       static roomName = 'mut'
       static defaultState = { score: 0 }
-      onJoin(ctx: any) { ctx.membership.score = 0; ctx.membership.id = 'p-1' }
-      onLeave(ctx: any) { snapshot = { ...ctx.membership } }
+      onJoin(ctx: any) {
+        ctx.membership.score = 0
+        ctx.membership.id = 'p-1'
+      }
+      onLeave(ctx: any) {
+        snapshot = { ...ctx.membership }
+      }
     }
     registry.register(R as any)
 
@@ -223,8 +253,12 @@ describe('membership — mutation patterns (#36)', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'iso'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { ctx.membership.who = ctx.payload.who }
-      onLeave(ctx: any) { seen[ctx.componentId] = ctx.membership }
+      onJoin(ctx: any) {
+        ctx.membership.who = ctx.payload.who
+      }
+      onLeave(ctx: any) {
+        seen[ctx.componentId] = ctx.membership
+      }
     }
     registry.register(R as any)
 
@@ -250,8 +284,12 @@ describe('membership — leave reason variants (#36)', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'lr'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { ctx.membership.id = 'leave' }
-      onLeave(ctx: any) { r = ctx }
+      onJoin(ctx: any) {
+        ctx.membership.id = 'leave'
+      }
+      onLeave(ctx: any) {
+        r = ctx
+      }
     }
     registry.register(R as any)
     await mgr.joinRoom('c', 'lr:r', createMockWS())
@@ -266,8 +304,12 @@ describe('membership — leave reason variants (#36)', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'cr'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { ctx.membership.id = 'cleanup' }
-      onLeave(ctx: any) { r = ctx }
+      onJoin(ctx: any) {
+        ctx.membership.id = 'cleanup'
+      }
+      onLeave(ctx: any) {
+        r = ctx
+      }
     }
     registry.register(R as any)
     await mgr.joinRoom('c', 'cr:r', createMockWS())

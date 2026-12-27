@@ -14,7 +14,9 @@
       "require": "./dist/index.cjs"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
@@ -46,7 +48,14 @@
     "directory": "packages/express"
   },
   "license": "MIT",
-  "keywords": ["express", "websocket", "transport", "realtime", "live-components", "fluxstack"],
+  "keywords": [
+    "express",
+    "websocket",
+    "transport",
+    "realtime",
+    "live-components",
+    "fluxstack"
+  ],
   "engines": {
     "node": ">=18.0.0"
   }

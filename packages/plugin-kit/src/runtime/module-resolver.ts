@@ -183,7 +183,7 @@ export class PluginModuleResolver {
 
   private existsWithExtension(basePath: string): boolean {
     const extensions = ['', '.js', '.ts', '.mjs', '.cjs', '.jsx', '.tsx', '/index.js', '/index.ts']
-    return extensions.some(ext => existsSync(basePath + ext))
+    return extensions.some((ext) => existsSync(basePath + ext))
   }
 
   private findFileWithExtension(basePath: string): string | null {

@@ -125,9 +125,16 @@ describe('PluginDiscovery', () => {
     it('package.json#fluxstack serve de manifest; sem o bloco é ignorado', async () => {
       dir = tempDir({
         'node_modules/fluxstack-plugin-a/index.js': pluginModule('fluxstack-plugin-a', { version: '2.0.0' }),
-        'node_modules/fluxstack-plugin-a/package.json': JSON.stringify({ name: 'fluxstack-plugin-a', version: '2.0.0', fluxstack: { version: '1', hooks: [] } }),
+        'node_modules/fluxstack-plugin-a/package.json': JSON.stringify({
+          name: 'fluxstack-plugin-a',
+          version: '2.0.0',
+          fluxstack: { version: '1', hooks: [] },
+        }),
         'node_modules/fluxstack-plugin-b/index.js': pluginModule('fluxstack-plugin-b'),
-        'node_modules/fluxstack-plugin-b/package.json': JSON.stringify({ name: 'fluxstack-plugin-b', version: '1.0.0' }),
+        'node_modules/fluxstack-plugin-b/package.json': JSON.stringify({
+          name: 'fluxstack-plugin-b',
+          version: '1.0.0',
+        }),
       })
       const results = await new PluginDiscovery({ baseDir: dir.root }).discoverNpmPlugins()
       const byName = Object.fromEntries(results.map((r) => [r.plugin!.name, r.warnings]))

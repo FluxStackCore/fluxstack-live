@@ -33,7 +33,10 @@ describe('PluginRegistry — registro e validação', () => {
   it('recusa nome duplicado (sync e async)', async () => {
     const reg = new PluginRegistry()
     await reg.register(plugin('a'))
-    await expect(reg.register(plugin('a'))).rejects.toMatchObject({ code: 'PLUGIN_ALREADY_REGISTERED', statusCode: 400 })
+    await expect(reg.register(plugin('a'))).rejects.toMatchObject({
+      code: 'PLUGIN_ALREADY_REGISTERED',
+      statusCode: 400,
+    })
     expect(() => reg.registerSync(plugin('a'))).toThrow(/already registered/)
   })
 
@@ -115,7 +118,11 @@ describe('PluginRegistry — ordem de carga', () => {
   it('refreshLoadOrder cai para ordem de inserção se o sort falhar', () => {
     const reg = new PluginRegistry()
     reg.registerSync(plugin('a', { dependencies: ['b'] }))
-    try { reg.registerSync(plugin('b', { dependencies: ['a'] })) } catch { /* ciclo */ }
+    try {
+      reg.registerSync(plugin('b', { dependencies: ['a'] }))
+    } catch {
+      /* ciclo */
+    }
     // o plugin com ciclo ficou no mapa: refresh não lança e usa inserção
     expect(() => reg.refreshLoadOrder()).not.toThrow()
     expect(reg.getLoadOrder()).toEqual(['a', 'b'])
@@ -178,13 +185,23 @@ describe('PluginRegistry — hooks onPluginRegister / onPluginUnregister', () =>
     const logger = memoryLogger()
     const reg = new PluginRegistry({ logger })
     const seen: string[] = []
-    await reg.register(plugin('observer', {
-      onPluginRegister: (ctx: { pluginName: string; pluginVersion?: string }) => { seen.push(`reg:${ctx.pluginName}@${ctx.pluginVersion ?? '-'}`) },
-      onPluginUnregister: (ctx: { pluginName: string }) => { seen.push(`unreg:${ctx.pluginName}`) },
-    }))
-    await reg.register(plugin('broken', {
-      onPluginRegister: () => { throw new Error('hook quebrado') },
-    }))
+    await reg.register(
+      plugin('observer', {
+        onPluginRegister: (ctx: { pluginName: string; pluginVersion?: string }) => {
+          seen.push(`reg:${ctx.pluginName}@${ctx.pluginVersion ?? '-'}`)
+        },
+        onPluginUnregister: (ctx: { pluginName: string }) => {
+          seen.push(`unreg:${ctx.pluginName}`)
+        },
+      }),
+    )
+    await reg.register(
+      plugin('broken', {
+        onPluginRegister: () => {
+          throw new Error('hook quebrado')
+        },
+      }),
+    )
     await reg.register(plugin('late', { version: '2.0.0' }))
     await reg.unregister('late')
 
@@ -197,7 +214,13 @@ describe('PluginRegistry — hooks onPluginRegister / onPluginUnregister', () =>
   it('registerSync não dispara hooks de registro', () => {
     const reg = new PluginRegistry()
     const calls: string[] = []
-    reg.registerSync(plugin('obs', { onPluginRegister: (c: { pluginName: string }) => { calls.push(c.pluginName) } }))
+    reg.registerSync(
+      plugin('obs', {
+        onPluginRegister: (c: { pluginName: string }) => {
+          calls.push(c.pluginName)
+        },
+      }),
+    )
     reg.registerSync(plugin('x'))
     expect(calls).toEqual([])
   })
@@ -206,7 +229,10 @@ describe('PluginRegistry — hooks onPluginRegister / onPluginUnregister', () =>
 describe('PluginRegistry — whitelist npm também no register() async', () => {
   it('register() bloqueia plugin npm fora da whitelist (mesmo contrato do registerSync)', async () => {
     const reg = new PluginRegistry({ settings: { allowedPlugins: [] } })
-    await expect(reg.register(plugin('@acme/fplugin-evil'))).rejects.toMatchObject({ code: 'PLUGIN_NOT_WHITELISTED', statusCode: 403 })
+    await expect(reg.register(plugin('@acme/fplugin-evil'))).rejects.toMatchObject({
+      code: 'PLUGIN_NOT_WHITELISTED',
+      statusCode: 403,
+    })
     expect(reg.has('@acme/fplugin-evil')).toBe(false)
   })
 
@@ -222,7 +248,9 @@ describe('PluginRegistry — descoberta no filesystem', () => {
   let cwd: string
   let dir: ReturnType<typeof tempDir> | null = null
 
-  beforeEach(() => { cwd = process.cwd() })
+  beforeEach(() => {
+    cwd = process.cwd()
+  })
   afterEach(() => {
     process.chdir(cwd)
     dir?.cleanup()
@@ -232,7 +260,12 @@ describe('PluginRegistry — descoberta no filesystem', () => {
   it('loadPlugin importa o módulo, lê plugin.json e registra', async () => {
     dir = tempDir({
       'p/index.js': pluginModule('from-disk', { version: '1.2.3', hooks: ['setup'] }),
-      'p/plugin.json': JSON.stringify({ name: 'from-disk', version: '1.2.3', dependencies: {}, fluxstack: { version: '1', hooks: ['setup'] } }),
+      'p/plugin.json': JSON.stringify({
+        name: 'from-disk',
+        version: '1.2.3',
+        dependencies: {},
+        fluxstack: { version: '1', hooks: ['setup'] },
+      }),
     })
     const reg = new PluginRegistry()
     const res = await reg.loadPlugin(`${dir.root}/p`)
@@ -247,8 +280,14 @@ describe('PluginRegistry — descoberta no filesystem', () => {
       'bad/index.js': 'export default { version: "1" }\n',
     })
     const reg = new PluginRegistry()
-    expect(await reg.loadPlugin(`${dir.root}/ok`)).toMatchObject({ success: true, warnings: ['No plugin manifest found'] })
-    expect(await reg.loadPlugin(`${dir.root}/bad`)).toMatchObject({ success: false, error: expect.stringMatching(/must export a plugin object/) })
+    expect(await reg.loadPlugin(`${dir.root}/ok`)).toMatchObject({
+      success: true,
+      warnings: ['No plugin manifest found'],
+    })
+    expect(await reg.loadPlugin(`${dir.root}/bad`)).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/must export a plugin object/),
+    })
   })
 
   it('discoverPlugins respeita discoverProjectPlugins=false', async () => {
@@ -267,7 +306,12 @@ describe('PluginRegistry — descoberta no filesystem', () => {
     const reg = new PluginRegistry({ logger, settings: { discoverProjectPlugins: true } })
     const results = await reg.discoverPlugins({ directories: ['plugins', 'nao-existe'] })
 
-    expect(results.filter((r) => r.success).map((r) => r.plugin!.name).sort()).toEqual(['alpha', 'beta'])
+    expect(
+      results
+        .filter((r) => r.success)
+        .map((r) => r.plugin!.name)
+        .sort(),
+    ).toEqual(['alpha', 'beta'])
     expect(reg.getLoadOrder()).toEqual(['alpha', 'beta'])
     expect(logger.messages('warn').some((m) => m.includes('Directory does not exist: nao-existe'))).toBe(true)
   })
@@ -275,18 +319,37 @@ describe('PluginRegistry — descoberta no filesystem', () => {
   it('discoverNpmPlugins: exige manifest fluxstack + whitelist; ignora plugin-kit', async () => {
     dir = tempDir({
       // plugin legítimo e liberado
-      'node_modules/fluxstack-plugin-good/package.json': JSON.stringify({ name: 'fluxstack-plugin-good', version: '1.0.0', fluxstack: { version: '1', hooks: [] } }),
+      'node_modules/fluxstack-plugin-good/package.json': JSON.stringify({
+        name: 'fluxstack-plugin-good',
+        version: '1.0.0',
+        fluxstack: { version: '1', hooks: [] },
+      }),
       'node_modules/fluxstack-plugin-good/index.js': pluginModule('fluxstack-plugin-good'),
       // plugin com manifest mas fora da whitelist
-      'node_modules/fplugin-blocked/package.json': JSON.stringify({ name: 'fplugin-blocked', version: '1.0.0', fluxstack: { version: '1', hooks: [] } }),
+      'node_modules/fplugin-blocked/package.json': JSON.stringify({
+        name: 'fplugin-blocked',
+        version: '1.0.0',
+        fluxstack: { version: '1', hooks: [] },
+      }),
       'node_modules/fplugin-blocked/index.js': pluginModule('fplugin-blocked'),
       // biblioteca com o prefixo mas sem bloco fluxstack → ignorada em silêncio
-      'node_modules/@fluxstack/plugin-crypto-lib/package.json': JSON.stringify({ name: '@fluxstack/plugin-crypto-lib', version: '1.0.0' }),
+      'node_modules/@fluxstack/plugin-crypto-lib/package.json': JSON.stringify({
+        name: '@fluxstack/plugin-crypto-lib',
+        version: '1.0.0',
+      }),
       'node_modules/@fluxstack/plugin-crypto-lib/index.js': 'export const x = 1\n',
       // o próprio plugin-kit nunca é plugin
-      'node_modules/@fluxstack/plugin-kit/package.json': JSON.stringify({ name: '@fluxstack/plugin-kit', version: '0.4.0', fluxstack: { version: '1', hooks: [] } }),
+      'node_modules/@fluxstack/plugin-kit/package.json': JSON.stringify({
+        name: '@fluxstack/plugin-kit',
+        version: '0.4.0',
+        fluxstack: { version: '1', hooks: [] },
+      }),
       // scoped liberado
-      'node_modules/@acme/fluxstack-plugin-pay/package.json': JSON.stringify({ name: '@acme/fluxstack-plugin-pay', version: '1.0.0', fluxstack: { version: '1', hooks: [] } }),
+      'node_modules/@acme/fluxstack-plugin-pay/package.json': JSON.stringify({
+        name: '@acme/fluxstack-plugin-pay',
+        version: '1.0.0',
+        fluxstack: { version: '1', hooks: [] },
+      }),
       'node_modules/@acme/fluxstack-plugin-pay/index.js': pluginModule('@acme/fluxstack-plugin-pay'),
       // pacote qualquer
       'node_modules/lodash/package.json': JSON.stringify({ name: 'lodash' }),
@@ -299,7 +362,12 @@ describe('PluginRegistry — descoberta no filesystem', () => {
     })
     const results = await reg.discoverNpmPlugins()
 
-    expect(reg.getAll().map((p) => p.name).sort()).toEqual(['@acme/fluxstack-plugin-pay', 'fluxstack-plugin-good'])
+    expect(
+      reg
+        .getAll()
+        .map((p) => p.name)
+        .sort(),
+    ).toEqual(['@acme/fluxstack-plugin-pay', 'fluxstack-plugin-good'])
     const blocked = results.filter((r) => !r.success)
     expect(blocked).toHaveLength(1)
     expect(blocked[0].error).toMatch(/fplugin-blocked.*whitelist/)
@@ -309,7 +377,11 @@ describe('PluginRegistry — descoberta no filesystem', () => {
 
   it('discoverNpmPlugins com whitelist vazia bloqueia tudo', async () => {
     dir = tempDir({
-      'node_modules/fluxstack-plugin-x/package.json': JSON.stringify({ name: 'fluxstack-plugin-x', version: '1.0.0', fluxstack: { version: '1', hooks: [] } }),
+      'node_modules/fluxstack-plugin-x/package.json': JSON.stringify({
+        name: 'fluxstack-plugin-x',
+        version: '1.0.0',
+        fluxstack: { version: '1', hooks: [] },
+      }),
       'node_modules/fluxstack-plugin-x/index.js': pluginModule('fluxstack-plugin-x'),
     })
     process.chdir(dir.root)

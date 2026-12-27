@@ -188,9 +188,7 @@ describe('LiveRoomManager binary broadcast', () => {
       expect(sendBinaryImmediate).toHaveBeenCalledTimes(3)
 
       // All frames should have same roomId, event, and payload — only componentId differs
-      const parsedFrames = (sendBinaryImmediate as any).mock.calls.map(
-        (c: any) => parseRoomFrame(c[1])
-      )
+      const parsedFrames = (sendBinaryImmediate as any).mock.calls.map((c: any) => parseRoomFrame(c[1]))
 
       const compIds = parsedFrames.map((p: any) => p.componentId).sort()
       expect(compIds).toEqual(['comp-1', 'comp-2', 'comp-3'])
@@ -240,9 +238,7 @@ describe('LiveRoomManager binary broadcast', () => {
       }
 
       // Verify different componentIds
-      const ids = (queuePreSerialized as any).mock.calls.map(
-        (c: any) => JSON.parse(c[1]).componentId
-      )
+      const ids = (queuePreSerialized as any).mock.calls.map((c: any) => JSON.parse(c[1]).componentId)
       expect(ids.sort()).toEqual(['comp-1', 'comp-2'])
     })
   })

@@ -58,10 +58,17 @@ function makeManager() {
 }
 
 let errSpy: ReturnType<typeof vi.spyOn>
-beforeEach(() => { errSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
-afterEach(() => { errSpy.mockRestore(); vi.clearAllMocks() })
+beforeEach(() => {
+  errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  errSpy.mockRestore()
+  vi.clearAllMocks()
+})
 
-interface PlayerState { players: Record<string, { id: string; name: string }> }
+interface PlayerState {
+  players: Record<string, { id: string; name: string }>
+}
 
 describe('RoomLeaveContext.membership (#36)', () => {
   it('onLeave receives the membership bag populated by onJoin (explicit leave)', async () => {
@@ -92,9 +99,7 @@ describe('RoomLeaveContext.membership (#36)', () => {
 
     await mgr.leaveRoom('comp-1', 'trophy:lobby', 'leave')
 
-    expect(leaveCalls).toEqual([
-      { componentId: 'comp-1', membership: { playerId: 'p-42' } },
-    ])
+    expect(leaveCalls).toEqual([{ componentId: 'comp-1', membership: { playerId: 'p-42' } }])
     const after = (mgr as any).rooms.get('trophy:lobby')!.state.players
     expect(after['p-42']).toBeUndefined()
   })
@@ -110,7 +115,9 @@ describe('RoomLeaveContext.membership (#36)', () => {
         ctx.membership.playerId = ctx.payload.playerId
         this.state.players[ctx.payload.playerId] = { id: ctx.payload.playerId, name: 'x' }
       }
-      onLeave(ctx: any) { leaveCalls.push(ctx) }
+      onLeave(ctx: any) {
+        leaveCalls.push(ctx)
+      }
     }
     registry.register(TrophyRoom as any)
 
@@ -132,7 +139,9 @@ describe('RoomLeaveContext.membership (#36)', () => {
     class SimpleRoom extends LiveRoom<{ ok: boolean }> {
       static roomName = 'simple'
       static defaultState = { ok: true }
-      onLeave(ctx: any) { captured = ctx.membership }
+      onLeave(ctx: any) {
+        captured = ctx.membership
+      }
     }
     registry.register(SimpleRoom as any)
 
@@ -149,8 +158,12 @@ describe('RoomLeaveContext.membership (#36)', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'multi'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { ctx.membership.tag = ctx.payload.tag }
-      onLeave(ctx: any) { seen.push(ctx.membership.tag) }
+      onJoin(ctx: any) {
+        ctx.membership.tag = ctx.payload.tag
+      }
+      onLeave(ctx: any) {
+        seen.push(ctx.membership.tag)
+      }
     }
     registry.register(R as any)
 

@@ -1,12 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { LiveAuthManager } from '../../auth/LiveAuthManager'
 import { ANONYMOUS_CONTEXT } from '../../auth/LiveAuthContext'
-import {
-  createSuccessProvider,
-  createFailingProvider,
-  createReturnsNullProvider,
-  spyOnConsole,
-} from '../helpers'
+import { createSuccessProvider, createFailingProvider, createReturnsNullProvider, spyOnConsole } from '../helpers'
 
 describe('LiveAuthManager', () => {
   let manager: LiveAuthManager
@@ -33,14 +28,14 @@ describe('LiveAuthManager', () => {
 
       // Should have logged a per-provider warning
       const perProviderWarns = consoleSpy.calls.warn.filter(
-        args => typeof args[0] === 'string' && args[0].includes("'failing-db' threw"),
+        (args) => typeof args[0] === 'string' && args[0].includes("'failing-db' threw"),
       )
       expect(perProviderWarns.length).toBe(1)
       expect(perProviderWarns[0][1]).toBe('Database connection failed')
 
       // Should have logged a summary warning
       const summaryWarns = consoleSpy.calls.warn.filter(
-        args => typeof args[0] === 'string' && args[0].includes('All 1 provider(s) failed'),
+        (args) => typeof args[0] === 'string' && args[0].includes('All 1 provider(s) failed'),
       )
       expect(summaryWarns.length).toBe(1)
     })
@@ -59,7 +54,7 @@ describe('LiveAuthManager', () => {
 
       // No warnings should be logged for null returns
       const providerWarns = consoleSpy.calls.warn.filter(
-        args => typeof args[0] === 'string' && args[0].includes('threw'),
+        (args) => typeof args[0] === 'string' && args[0].includes('threw'),
       )
       expect(providerWarns.length).toBe(0)
     })
@@ -85,9 +80,7 @@ describe('LiveAuthManager', () => {
       expect(result.authenticated).toBe(false)
 
       // Both provider-level warnings + summary warning
-      const allWarns = consoleSpy.calls.warn.filter(
-        args => typeof args[0] === 'string' && args[0].includes('[Auth]'),
-      )
+      const allWarns = consoleSpy.calls.warn.filter((args) => typeof args[0] === 'string' && args[0].includes('[Auth]'))
       // 2 per-provider + 1 summary = 3
       expect(allWarns.length).toBe(3)
     })

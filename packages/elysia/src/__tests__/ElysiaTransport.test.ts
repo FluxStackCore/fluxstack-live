@@ -4,7 +4,7 @@
 // These tests are skipped when running under Node/vitest.
 // To run manually: cd packages/elysia && bun test
 
-import { describe, it, expect, } from 'vitest'
+import { describe, it, expect } from 'vitest'
 
 const isBun = typeof (globalThis as any).Bun !== 'undefined'
 

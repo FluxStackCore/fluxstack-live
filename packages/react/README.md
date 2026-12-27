@@ -17,11 +17,7 @@ import { LiveComponentsProvider } from '@fluxstack/live-react'
 
 function App() {
   return (
-    <LiveComponentsProvider
-      url="ws://localhost:3000/api/live/ws"
-      autoConnect={true}
-      reconnectInterval={1000}
-    >
+    <LiveComponentsProvider url="ws://localhost:3000/api/live/ws" autoConnect={true} reconnectInterval={1000}>
       <MyComponents />
     </LiveComponentsProvider>
   )
@@ -54,11 +50,11 @@ function CounterDemo() {
 
 Only the methods listed in `publicActions` show up on the proxy, already typed as the client sees them: always `async`, with a single payload, whether or not the server method is `async`.
 
-| Server method | On the client |
-|---|---|
-| `increment() { this.state.count++ }` | `() => Promise<void>` |
-| `total(p: { from: number }): number` | `(payload: { from: number }) => Promise<number>` |
-| `remove(p: { id: string }, caller: ActionCaller)` | `(payload: { id: string }) => Promise<void>` |
+| Server method                                     | On the client                                    |
+| ------------------------------------------------- | ------------------------------------------------ |
+| `increment() { this.state.count++ }`              | `() => Promise<void>`                            |
+| `total(p: { from: number }): number`              | `(payload: { from: number }) => Promise<number>` |
+| `remove(p: { id: string }, caller: ActionCaller)` | `(payload: { id: string }) => Promise<void>`     |
 
 Keep `as const` on `publicActions`: without it TypeScript forgets the names and every method of your class is suggested (the server still rejects the ones not listed).
 
@@ -100,7 +96,7 @@ chat.$onBroadcast((event) => {
 Wraps your app and manages the WebSocket connection:
 
 ```tsx
-<LiveComponentsProvider
+;<LiveComponentsProvider
   url="ws://localhost:3000/api/live/ws"
   autoConnect={true}
   reconnectInterval={1000}
@@ -125,10 +121,10 @@ const component = Live.use(MyComponent, {
 component.$state.count
 
 // Connection & loading status
-component.$connected   // WebSocket open?         (transport-level)
-component.$ready       // WebSocket open AND      (use this to gate actions)
-                       // server-side mount done
-component.$status      // detailed lifecycle phase
+component.$connected // WebSocket open?         (transport-level)
+component.$ready // WebSocket open AND      (use this to gate actions)
+// server-side mount done
+component.$status // detailed lifecycle phase
 component.$loading
 component.$error
 
@@ -150,7 +146,7 @@ will throw.
 // ❌ wrong — racy: actions fire during the "mounting" window
 useEffect(() => {
   if (!hunt.$connected) return
-  hunt.move({ lat, lng })   // → "component not mounted yet"
+  hunt.move({ lat, lng }) // → "component not mounted yet"
 }, [hunt.$connected])
 
 // ✅ correct — waits until the server-side mount completes
@@ -162,14 +158,14 @@ useEffect(() => {
 
 `$ready` is `true` iff `$status === 'synced'`. The full status progression:
 
-| `$status`        | meaning                                                |
-|------------------|--------------------------------------------------------|
-| `connecting`     | WebSocket still opening (or down)                      |
-| `reconnecting`   | WebSocket open; restoring state from before disconnect |
-| `loading`        | mount request in flight                                |
-| `mounting`       | WebSocket open, waiting for the server `componentId`   |
-| `error`          | mount failed                                           |
-| `synced`         | **`$ready === true`** — safe to call actions           |
+| `$status`      | meaning                                                |
+| -------------- | ------------------------------------------------------ |
+| `connecting`   | WebSocket still opening (or down)                      |
+| `reconnecting` | WebSocket open; restoring state from before disconnect |
+| `loading`      | mount request in flight                                |
+| `mounting`     | WebSocket open, waiting for the server `componentId`   |
+| `error`        | mount failed                                           |
+| `synced`       | **`$ready === true`** — safe to call actions           |
 
 If you call an action before `$ready`, the error message distinguishes the
 two failure modes (`WebSocket is not connected` vs `component '<name>' is

@@ -22,8 +22,7 @@ import { computeDeepDiff as computeDeepDiff_061, deepAssign as deepAssign_061 } 
 
 // ─── 0.6.0 reference implementations (inline, no key removal detection) ────
 function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v)
-    && Object.getPrototypeOf(v) === Object.prototype
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 }
 
 function computeDeepDiff_060(
@@ -115,7 +114,6 @@ function simulateStateUpdateCycle(
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
 describe('Deep Diff Regression: Player Position Sync', () => {
-
   describe('Basic position changes', () => {
     it('detects position.x change at depth 4 (maxDepth=3)', () => {
       const state = { players: { p1: makePlayer('p1', 5, -4) } }
@@ -155,13 +153,17 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       const state: any = { players: { p1: makePlayer('p1', 5, -4) } }
 
       // Move 1: p1 moves to (10, -3)
-      const update1 = { players: { p1: { ...state.players.p1, position: { x: 10, y: 0.5, z: -3 }, rotation: 1.0, speed: 0.5 } } }
+      const update1 = {
+        players: { p1: { ...state.players.p1, position: { x: 10, y: 0.5, z: -3 }, rotation: 1.0, speed: 0.5 } },
+      }
       const diff1 = computeDeepDiff_060(state, update1, 0, 3)
       expect(diff1).not.toBeNull()
       if (diff1) deepAssign_060(state, diff1)
 
       // Move 2: p1 moves to (20, -2)
-      const update2 = { players: { p1: { ...state.players.p1, position: { x: 20, y: 0.5, z: -2 }, rotation: 1.5, speed: 0.6 } } }
+      const update2 = {
+        players: { p1: { ...state.players.p1, position: { x: 20, y: 0.5, z: -2 }, rotation: 1.5, speed: 0.6 } },
+      }
       const diff2 = computeDeepDiff_060(state, update2, 0, 3)
 
       console.log('0.6.0 diff2:', JSON.stringify(diff2))
@@ -175,12 +177,16 @@ describe('Deep Diff Regression: Player Position Sync', () => {
     it('0.6.1: detects position after deepAssign mutated state', () => {
       const state: any = { players: { p1: makePlayer('p1', 5, -4) } }
 
-      const update1 = { players: { p1: { ...state.players.p1, position: { x: 10, y: 0.5, z: -3 }, rotation: 1.0, speed: 0.5 } } }
+      const update1 = {
+        players: { p1: { ...state.players.p1, position: { x: 10, y: 0.5, z: -3 }, rotation: 1.0, speed: 0.5 } },
+      }
       const diff1 = computeDeepDiff_061(state, update1, 0, 3)
       expect(diff1).not.toBeNull()
       if (diff1) deepAssign_061(state, diff1)
 
-      const update2 = { players: { p1: { ...state.players.p1, position: { x: 20, y: 0.5, z: -2 }, rotation: 1.5, speed: 0.6 } } }
+      const update2 = {
+        players: { p1: { ...state.players.p1, position: { x: 20, y: 0.5, z: -2 }, rotation: 1.5, speed: 0.6 } },
+      }
       const diff2 = computeDeepDiff_061(state, update2, 0, 3)
 
       console.log('0.6.1 diff2:', JSON.stringify(diff2))
@@ -210,8 +216,13 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       const eventData = { id: 'p1', position: newPos, rotation: 1.0, speed: 0.5 }
       const handlerUpdate = {
         players: {
-          p1: { ...state.players.p1, position: eventData.position, rotation: eventData.rotation, speed: eventData.speed }
-        }
+          p1: {
+            ...state.players.p1,
+            position: eventData.position,
+            rotation: eventData.rotation,
+            speed: eventData.speed,
+          },
+        },
       }
       const diff2 = computeDeepDiff_060(state, handlerUpdate as any, 0, 3)
       console.log('0.6.0 diff2 (shared ref):', JSON.stringify(diff2))
@@ -236,8 +247,13 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       const eventData = { id: 'p1', position: newPos, rotation: 1.0, speed: 0.5 }
       const handlerUpdate = {
         players: {
-          p1: { ...state.players.p1, position: eventData.position, rotation: eventData.rotation, speed: eventData.speed }
-        }
+          p1: {
+            ...state.players.p1,
+            position: eventData.position,
+            rotation: eventData.rotation,
+            speed: eventData.speed,
+          },
+        },
       }
       const diff2 = computeDeepDiff_061(state, handlerUpdate as any, 0, 3)
       console.log('0.6.1 diff2 (shared ref):', JSON.stringify(diff2))
@@ -253,8 +269,13 @@ describe('Deep Diff Regression: Player Position Sync', () => {
         const newZ = -4 + i * 0.5
         const update = {
           players: {
-            p1: { ...state.players.p1, position: { x: newX, y: 0.5, z: newZ }, rotation: i * 0.1, speed: 0.4 + i * 0.05 }
-          }
+            p1: {
+              ...state.players.p1,
+              position: { x: newX, y: 0.5, z: newZ },
+              rotation: i * 0.1,
+              speed: 0.4 + i * 0.05,
+            },
+          },
         }
         const diff = computeDeepDiff_060(state, update, 0, 3)
         if (diff) {
@@ -276,8 +297,13 @@ describe('Deep Diff Regression: Player Position Sync', () => {
         const newZ = -4 + i * 0.5
         const update = {
           players: {
-            p1: { ...state.players.p1, position: { x: newX, y: 0.5, z: newZ }, rotation: i * 0.1, speed: 0.4 + i * 0.05 }
-          }
+            p1: {
+              ...state.players.p1,
+              position: { x: newX, y: 0.5, z: newZ },
+              rotation: i * 0.1,
+              speed: 0.4 + i * 0.05,
+            },
+          },
         }
         const diff = computeDeepDiff_061(state, update, 0, 3)
         if (diff) {
@@ -311,7 +337,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       const moveSpeed = 0.5
 
       // Step 1: Room setState
-      const roomUpdate = { players: { p1: { ...roomState.players.p1, position: movePos, rotation: moveRot, speed: moveSpeed } } }
+      const roomUpdate = {
+        players: { p1: { ...roomState.players.p1, position: movePos, rotation: moveRot, speed: moveSpeed } },
+      }
       const roomDiff = computeDeepDiff_060(roomState, roomUpdate, 0, 3)
       expect(roomDiff).not.toBeNull()
       if (roomDiff) deepAssign_060(roomState, roomDiff)
@@ -323,8 +351,8 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       const player = compState.players.p1
       const compUpdate = {
         players: {
-          p1: { ...player, position: eventData.position, rotation: eventData.rotation, speed: eventData.speed }
-        }
+          p1: { ...player, position: eventData.position, rotation: eventData.rotation, speed: eventData.speed },
+        },
       }
       const compDiff = computeDeepDiff_060(compState, compUpdate as any, 0, 3)
       console.log('0.6.0 compDiff:', JSON.stringify(compDiff))
@@ -344,7 +372,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       const moveRot = 1.0
       const moveSpeed = 0.5
 
-      const roomUpdate = { players: { p1: { ...roomState.players.p1, position: movePos, rotation: moveRot, speed: moveSpeed } } }
+      const roomUpdate = {
+        players: { p1: { ...roomState.players.p1, position: movePos, rotation: moveRot, speed: moveSpeed } },
+      }
       const roomDiff = computeDeepDiff_061(roomState, roomUpdate, 0, 3)
       expect(roomDiff).not.toBeNull()
       if (roomDiff) deepAssign_061(roomState, roomDiff)
@@ -354,8 +384,8 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       const player = compState.players.p1
       const compUpdate = {
         players: {
-          p1: { ...player, position: eventData.position, rotation: eventData.rotation, speed: eventData.speed }
-        }
+          p1: { ...player, position: eventData.position, rotation: eventData.rotation, speed: eventData.speed },
+        },
       }
       const compDiff = computeDeepDiff_061(compState, compUpdate as any, 0, 3)
       console.log('0.6.1 compDiff:', JSON.stringify(compDiff))
@@ -384,7 +414,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
 
       // Now do SECOND move
       const movePos2 = { x: 20, y: 0.5, z: -2 }
-      const roomUpdate2 = { players: { p1: { ...roomState.players.p1, position: movePos2, rotation: 1.5, speed: 0.6 } } }
+      const roomUpdate2 = {
+        players: { p1: { ...roomState.players.p1, position: movePos2, rotation: 1.5, speed: 0.6 } },
+      }
       const roomDiff2 = computeDeepDiff_060(roomState, roomUpdate2, 0, 3)
       console.log('0.6.0 roomDiff2:', JSON.stringify(roomDiff2))
       if (roomDiff2) deepAssign_060(roomState, roomDiff2)
@@ -395,8 +427,13 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       // LiveKartGame handler for component state
       const compUpdate2 = {
         players: {
-          p1: { ...compState.players.p1, position: eventData2.position, rotation: eventData2.rotation, speed: eventData2.speed }
-        }
+          p1: {
+            ...compState.players.p1,
+            position: eventData2.position,
+            rotation: eventData2.rotation,
+            speed: eventData2.speed,
+          },
+        },
       }
       const compDiff2 = computeDeepDiff_060(compState, compUpdate2 as any, 0, 3)
       console.log('0.6.0 compDiff2:', JSON.stringify(compDiff2))
@@ -434,7 +471,7 @@ describe('Deep Diff Regression: Player Position Sync', () => {
         players: {
           p1: makePlayer('p1', 5, -4),
           p2: makePlayer('p2', 10, 4),
-        }
+        },
       }
 
       // Both move
@@ -442,7 +479,7 @@ describe('Deep Diff Regression: Player Position Sync', () => {
         players: {
           p1: { ...state.players.p1, position: { x: 15, y: 0.5, z: -3 }, rotation: 1.0 },
           p2: { ...state.players.p2, position: { x: 20, y: 0.5, z: 3 }, rotation: 2.0 },
-        }
+        },
       }
       const diff = computeDeepDiff_060(state, update, 0, 3)
       console.log('0.6.0 multi-player diff:', JSON.stringify(diff))
@@ -456,14 +493,14 @@ describe('Deep Diff Regression: Player Position Sync', () => {
         players: {
           p1: makePlayer('p1', 5, -4),
           p2: makePlayer('p2', 10, 4),
-        }
+        },
       }
 
       const update = {
         players: {
           p1: { ...state.players.p1, position: { x: 15, y: 0.5, z: -3 }, rotation: 1.0 },
           p2: { ...state.players.p2, position: { x: 20, y: 0.5, z: 3 }, rotation: 2.0 },
-        }
+        },
       }
       const diff = computeDeepDiff_061(state, update, 0, 3)
       console.log('0.6.1 multi-player diff:', JSON.stringify(diff))
@@ -501,8 +538,8 @@ describe('Deep Diff Regression: Player Position Sync', () => {
         const roomPlayer = roomState.players.p1
         const roomUpdate = {
           players: {
-            p1: { ...roomPlayer, position: { x: newX, y: 0.5, z: newZ }, rotation: newRot, speed: newSpeed }
-          }
+            p1: { ...roomPlayer, position: { x: newX, y: 0.5, z: newZ }, rotation: newRot, speed: newSpeed },
+          },
         }
         const roomDiff = computeDeepDiff(roomState, roomUpdate, 0, 3)
         if (roomDiff) deepAssignFn(roomState, roomDiff)
@@ -518,8 +555,8 @@ describe('Deep Diff Regression: Player Position Sync', () => {
 
         const compUpdate = {
           players: {
-            p1: { ...compPlayer, position: emittedPos, rotation: newRot, speed: newSpeed }
-          }
+            p1: { ...compPlayer, position: emittedPos, rotation: newRot, speed: newSpeed },
+          },
         }
 
         // === Step 4: LiveKartGame.setState → computeDeepDiff on component state ===
@@ -531,7 +568,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       }
 
       const detected = positionsDetected.filter(Boolean).length
-      console.log(`${label}: position detected in ${detected}/20 frames — [${positionsDetected.map(b => b ? '✓' : '✗').join('')}]`)
+      console.log(
+        `${label}: position detected in ${detected}/20 frames — [${positionsDetected.map((b) => (b ? '✓' : '✗')).join('')}]`,
+      )
       return { detected, positionsDetected }
     }
 
@@ -557,7 +596,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
         const newZ = -4 + frame * 0.3
 
         const roomUpdate = {
-          players: { p1: { ...roomState.players.p1, position: { x: newX, y: 0.5, z: newZ }, rotation: frame * 0.1, speed: 0.3 } }
+          players: {
+            p1: { ...roomState.players.p1, position: { x: newX, y: 0.5, z: newZ }, rotation: frame * 0.1, speed: 0.3 },
+          },
         }
         const roomDiff = computeDeepDiff_061(roomState, roomUpdate, 0, 3)
         if (roomDiff) deepAssign_061(roomState, roomDiff)
@@ -567,7 +608,7 @@ describe('Deep Diff Regression: Player Position Sync', () => {
         if (!compPlayer) continue
 
         const compUpdate = {
-          players: { p1: { ...compPlayer, position: emittedPos, rotation: frame * 0.1, speed: 0.3 } }
+          players: { p1: { ...compPlayer, position: emittedPos, rotation: frame * 0.1, speed: 0.3 } },
         }
         const compDiff = computeDeepDiff_060(compState, compUpdate as any, 0, 3)
         if ((compDiff?.players as any)?.p1?.position) detected++
@@ -781,8 +822,8 @@ describe('Deep Diff Regression: Player Position Sync', () => {
         if (compDiff2) deepAssign_061(compState2, compDiff2)
       }
 
-      console.log('0.6.0 positions detected:', results060.map(b => b ? '✓' : '✗').join(''))
-      console.log('0.6.1 positions detected:', results061.map(b => b ? '✓' : '✗').join(''))
+      console.log('0.6.0 positions detected:', results060.map((b) => (b ? '✓' : '✗')).join(''))
+      console.log('0.6.1 positions detected:', results061.map((b) => (b ? '✓' : '✗')).join(''))
 
       expect(results060.filter(Boolean).length).toBe(5)
       expect(results061.filter(Boolean).length).toBe(5)
@@ -811,7 +852,7 @@ describe('Deep Diff Regression: Player Position Sync', () => {
           // KartRaceRoom.movePlayer:
           const roomPlayer = roomState.players.p1
           const roomUpdate = {
-            players: { p1: { ...roomPlayer, position: clientPos, rotation: i * 0.1, speed: 0.5 } }
+            players: { p1: { ...roomPlayer, position: clientPos, rotation: i * 0.1, speed: 0.5 } },
           }
 
           // Room setState (diff + deepAssign on room.state)
@@ -822,7 +863,7 @@ describe('Deep Diff Regression: Player Position Sync', () => {
           // LiveKartGame handler receives it
           const compPlayer = compState.players.p1
           const compUpdate = {
-            players: { p1: { ...compPlayer, position: clientPos, rotation: i * 0.1, speed: 0.5 } }
+            players: { p1: { ...compPlayer, position: clientPos, rotation: i * 0.1, speed: 0.5 } },
           }
 
           // Component setState (diff + deepAssign on comp._state)
@@ -832,7 +873,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
           if (compDiff) (assignFn as any)(compState, compDiff)
         }
 
-        console.log(`${label} SAME-OBJ: [${results.map(b => b ? '✓' : '✗').join('')}] (${results.filter(Boolean).length}/10)`)
+        console.log(
+          `${label} SAME-OBJ: [${results.map((b) => (b ? '✓' : '✗')).join('')}] (${results.filter(Boolean).length}/10)`,
+        )
         // ALL 10 must detect position
         expect(results.filter(Boolean).length).toBe(10)
       }
@@ -845,46 +888,204 @@ describe('Deep Diff Regression: Player Position Sync', () => {
 
     const scenarios: { name: string; prev: any; next: any }[] = [
       // 1-5: Mudanças simples de position
-      { name: '1: position.x muda', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 10, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } } },
-      { name: '2: position.z muda', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 5, y: 0.5, z: 10 }, rotation: 0, speed: 0 } } } },
-      { name: '3: position.x e z mudam', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 99, y: 0.5, z: 99 }, rotation: 0, speed: 0 } } } },
-      { name: '4: position inteira muda (todos os eixos)', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 100, y: 10, z: 200 }, rotation: 0, speed: 0 } } } },
-      { name: '5: position igual (sem mudança)', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } } },
+      {
+        name: '1: position.x muda',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 10, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+      },
+      {
+        name: '2: position.z muda',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 5, y: 0.5, z: 10 }, rotation: 0, speed: 0 } } },
+      },
+      {
+        name: '3: position.x e z mudam',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 99, y: 0.5, z: 99 }, rotation: 0, speed: 0 } } },
+      },
+      {
+        name: '4: position inteira muda (todos os eixos)',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 100, y: 10, z: 200 }, rotation: 0, speed: 0 } } },
+      },
+      {
+        name: '5: position igual (sem mudança)',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+      },
 
       // 6-10: Position + outros campos
-      { name: '6: position + rotation mudam', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 20, y: 0.5, z: 3 }, rotation: 1.5, speed: 0 } } } },
-      { name: '7: position + speed mudam', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 15, y: 0.5, z: 2 }, rotation: 0, speed: 0.8 } } } },
-      { name: '8: position + rotation + speed mudam', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 30, y: 0.5, z: 10 }, rotation: 3.14, speed: 0.6 } } } },
-      { name: '9: só rotation muda', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 2.0, speed: 0 } } } },
-      { name: '10: só speed muda', prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } }, next: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0.5 } } } },
+      {
+        name: '6: position + rotation mudam',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 20, y: 0.5, z: 3 }, rotation: 1.5, speed: 0 } } },
+      },
+      {
+        name: '7: position + speed mudam',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 15, y: 0.5, z: 2 }, rotation: 0, speed: 0.8 } } },
+      },
+      {
+        name: '8: position + rotation + speed mudam',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 30, y: 0.5, z: 10 }, rotation: 3.14, speed: 0.6 } } },
+      },
+      {
+        name: '9: só rotation muda',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 2.0, speed: 0 } } },
+      },
+      {
+        name: '10: só speed muda',
+        prev: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0 } } },
+        next: { players: { p1: { position: { x: 5, y: 0.5, z: -4 }, rotation: 0, speed: 0.5 } } },
+      },
 
       // 11-15: Múltiplos players
-      { name: '11: 2 players, ambos mudam position', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 }, rotation: 0 }, p2: { position: { x: 10, y: 0, z: 4 }, rotation: 0 } } }, next: { players: { p1: { position: { x: 50, y: 0, z: -3 }, rotation: 0 }, p2: { position: { x: 60, y: 0, z: 3 }, rotation: 0 } } } },
-      { name: '12: 2 players, só p2 muda', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 }, rotation: 0 }, p2: { position: { x: 10, y: 0, z: 4 }, rotation: 0 } } }, next: { players: { p1: { position: { x: 5, y: 0, z: -4 }, rotation: 0 }, p2: { position: { x: 99, y: 0, z: 99 }, rotation: 0 } } } },
-      { name: '13: 3 players, todos mudam', prev: { players: { p1: { position: { x: 1, y: 0, z: 1 } }, p2: { position: { x: 2, y: 0, z: 2 } }, p3: { position: { x: 3, y: 0, z: 3 } } } }, next: { players: { p1: { position: { x: 10, y: 0, z: 10 } }, p2: { position: { x: 20, y: 0, z: 20 } }, p3: { position: { x: 30, y: 0, z: 30 } } } } },
-      { name: '14: player novo aparece', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } }, next: { players: { p1: { position: { x: 5, y: 0, z: -4 } }, p2: { position: { x: 10, y: 0, z: 4 } } } } },
-      { name: '15: player removido (0.6.1 only)', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } }, p2: { position: { x: 10, y: 0, z: 4 } } } }, next: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } } },
+      {
+        name: '11: 2 players, ambos mudam position',
+        prev: {
+          players: {
+            p1: { position: { x: 5, y: 0, z: -4 }, rotation: 0 },
+            p2: { position: { x: 10, y: 0, z: 4 }, rotation: 0 },
+          },
+        },
+        next: {
+          players: {
+            p1: { position: { x: 50, y: 0, z: -3 }, rotation: 0 },
+            p2: { position: { x: 60, y: 0, z: 3 }, rotation: 0 },
+          },
+        },
+      },
+      {
+        name: '12: 2 players, só p2 muda',
+        prev: {
+          players: {
+            p1: { position: { x: 5, y: 0, z: -4 }, rotation: 0 },
+            p2: { position: { x: 10, y: 0, z: 4 }, rotation: 0 },
+          },
+        },
+        next: {
+          players: {
+            p1: { position: { x: 5, y: 0, z: -4 }, rotation: 0 },
+            p2: { position: { x: 99, y: 0, z: 99 }, rotation: 0 },
+          },
+        },
+      },
+      {
+        name: '13: 3 players, todos mudam',
+        prev: {
+          players: {
+            p1: { position: { x: 1, y: 0, z: 1 } },
+            p2: { position: { x: 2, y: 0, z: 2 } },
+            p3: { position: { x: 3, y: 0, z: 3 } },
+          },
+        },
+        next: {
+          players: {
+            p1: { position: { x: 10, y: 0, z: 10 } },
+            p2: { position: { x: 20, y: 0, z: 20 } },
+            p3: { position: { x: 30, y: 0, z: 30 } },
+          },
+        },
+      },
+      {
+        name: '14: player novo aparece',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } },
+        next: { players: { p1: { position: { x: 5, y: 0, z: -4 } }, p2: { position: { x: 10, y: 0, z: 4 } } } },
+      },
+      {
+        name: '15: player removido (0.6.1 only)',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } }, p2: { position: { x: 10, y: 0, z: 4 } } } },
+        next: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } },
+      },
 
       // 16-20: Objetos nested mais profundos
-      { name: '16: position dentro de stats nested', prev: { players: { p1: { stats: { position: { x: 0, y: 0, z: 0 } } } } }, next: { players: { p1: { stats: { position: { x: 10, y: 0, z: 10 } } } } } },
-      { name: '17: campo extra no player', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 }, hp: 100 } } }, next: { players: { p1: { position: { x: 10, y: 0, z: 2 }, hp: 80 } } } },
-      { name: '18: null no position (substituição)', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } }, next: { players: { p1: { position: null } } } },
-      { name: '19: position era null, agora é objeto', prev: { players: { p1: { position: null, rotation: 0 } } }, next: { players: { p1: { position: { x: 10, y: 0, z: 5 }, rotation: 0 } } } },
-      { name: '20: position muda de objeto para número', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } }, next: { players: { p1: { position: 42 } } } },
+      {
+        name: '16: position dentro de stats nested',
+        prev: { players: { p1: { stats: { position: { x: 0, y: 0, z: 0 } } } } },
+        next: { players: { p1: { stats: { position: { x: 10, y: 0, z: 10 } } } } },
+      },
+      {
+        name: '17: campo extra no player',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4 }, hp: 100 } } },
+        next: { players: { p1: { position: { x: 10, y: 0, z: 2 }, hp: 80 } } },
+      },
+      {
+        name: '18: null no position (substituição)',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } },
+        next: { players: { p1: { position: null } } },
+      },
+      {
+        name: '19: position era null, agora é objeto',
+        prev: { players: { p1: { position: null, rotation: 0 } } },
+        next: { players: { p1: { position: { x: 10, y: 0, z: 5 }, rotation: 0 } } },
+      },
+      {
+        name: '20: position muda de objeto para número',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } },
+        next: { players: { p1: { position: 42 } } },
+      },
 
       // 21-25: Edge cases de referência
-      { name: '21: mesma referência de position (noop)', prev: (() => { const p = { x: 5, y: 0, z: -4 }; return { players: { p1: { position: p } } } })(), next: (() => { const p = { x: 5, y: 0, z: -4 }; return { players: { p1: { position: p } } } })() },
-      { name: '22: array no lugar de objeto', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } }, next: { players: { p1: { position: [10, 0, 5] } } } },
-      { name: '23: objeto vazio como position', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } }, next: { players: { p1: { position: {} } } } },
-      { name: '24: float precision change', prev: { players: { p1: { position: { x: 5.000000001, y: 0.5, z: -4.000000001 } } } }, next: { players: { p1: { position: { x: 5.000000002, y: 0.5, z: -4.000000002 } } } } },
-      { name: '25: valores muito grandes', prev: { players: { p1: { position: { x: 0, y: 0, z: 0 } } } }, next: { players: { p1: { position: { x: 999999.99, y: 999999.99, z: 999999.99 } } } } },
+      {
+        name: '21: mesma referência de position (noop)',
+        prev: (() => {
+          const p = { x: 5, y: 0, z: -4 }
+          return { players: { p1: { position: p } } }
+        })(),
+        next: (() => {
+          const p = { x: 5, y: 0, z: -4 }
+          return { players: { p1: { position: p } } }
+        })(),
+      },
+      {
+        name: '22: array no lugar de objeto',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } },
+        next: { players: { p1: { position: [10, 0, 5] } } },
+      },
+      {
+        name: '23: objeto vazio como position',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } },
+        next: { players: { p1: { position: {} } } },
+      },
+      {
+        name: '24: float precision change',
+        prev: { players: { p1: { position: { x: 5.000000001, y: 0.5, z: -4.000000001 } } } },
+        next: { players: { p1: { position: { x: 5.000000002, y: 0.5, z: -4.000000002 } } } },
+      },
+      {
+        name: '25: valores muito grandes',
+        prev: { players: { p1: { position: { x: 0, y: 0, z: 0 } } } },
+        next: { players: { p1: { position: { x: 999999.99, y: 999999.99, z: 999999.99 } } } },
+      },
 
       // 26-30: Cenários de ciclo completo (diff → assign → diff)
-      { name: '26: campo undefined no next', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 }, rotation: 1 } } }, next: { players: { p1: { position: { x: 10, y: 0, z: 2 }, rotation: undefined } } } },
-      { name: '27: key vazia como player id', prev: { players: { '': { position: { x: 0, y: 0, z: 0 } } } }, next: { players: { '': { position: { x: 10, y: 0, z: 10 } } } } },
-      { name: '28: campo extra no position', prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } }, next: { players: { p1: { position: { x: 10, y: 0, z: 2, w: 1 } } } } },
-      { name: '29: position com campo removido', prev: { players: { p1: { position: { x: 5, y: 0, z: -4, w: 1 } } } }, next: { players: { p1: { position: { x: 10, y: 0, z: 2 } } } } },
-      { name: '30: objeto profundo (5 níveis)', prev: { a: { b: { c: { d: { e: { x: 1 } } } } } }, next: { a: { b: { c: { d: { e: { x: 2 } } } } } } },
+      {
+        name: '26: campo undefined no next',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4 }, rotation: 1 } } },
+        next: { players: { p1: { position: { x: 10, y: 0, z: 2 }, rotation: undefined } } },
+      },
+      {
+        name: '27: key vazia como player id',
+        prev: { players: { '': { position: { x: 0, y: 0, z: 0 } } } },
+        next: { players: { '': { position: { x: 10, y: 0, z: 10 } } } },
+      },
+      {
+        name: '28: campo extra no position',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4 } } } },
+        next: { players: { p1: { position: { x: 10, y: 0, z: 2, w: 1 } } } },
+      },
+      {
+        name: '29: position com campo removido',
+        prev: { players: { p1: { position: { x: 5, y: 0, z: -4, w: 1 } } } },
+        next: { players: { p1: { position: { x: 10, y: 0, z: 2 } } } },
+      },
+      {
+        name: '30: objeto profundo (5 níveis)',
+        prev: { a: { b: { c: { d: { e: { x: 1 } } } } } },
+        next: { a: { b: { c: { d: { e: { x: 2 } } } } } },
+      },
     ]
 
     for (const maxDepth of [3, 4, 5]) {
@@ -927,7 +1128,7 @@ describe('Deep Diff Regression: Player Position Sync', () => {
             // - #26: campo undefined (0.6.1 trata como remoção, 0.6.0 ignora)
             // - #29: campo removido do position (0.6.1 emite w:null, 0.6.0 ignora)
             const knownDivergent = ['removido', 'null no position', 'objeto vazio', 'undefined', 'campo removido']
-            const isDivergent = knownDivergent.some(k => name.includes(k))
+            const isDivergent = knownDivergent.some((k) => name.includes(k))
             if (!isDivergent) {
               expect(state060).toBe(state061)
             }
@@ -966,7 +1167,19 @@ describe('Deep Diff Regression: Player Position Sync', () => {
       return {
         nickname: 'TestHost',
         screen: 'racing' as const,
-        availableRooms: [{ id: 'room-1', name: 'Test', host: 'TestHost', players: Object.keys(players).length, maxPlayers: 8, status: 'racing', track: 'speedway', trackName: 'Speedway', createdAt: 1000 }],
+        availableRooms: [
+          {
+            id: 'room-1',
+            name: 'Test',
+            host: 'TestHost',
+            players: Object.keys(players).length,
+            maxPlayers: 8,
+            status: 'racing',
+            track: 'speedway',
+            trackName: 'Speedway',
+            createdAt: 1000,
+          },
+        ],
         onlineCount: Object.keys(players).length,
         currentRoomId: 'room-1',
         currentRoomName: 'Test Room',
@@ -1095,7 +1308,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
           ['0.6.0', computeDeepDiff_060, deepAssign_060],
           ['0.6.1', computeDeepDiff_061, deepAssign_061],
         ] as const) {
-          const state = { players: { p1: fullPlayer('p1', 5, -4, { heldItem: { id: 'turbo', name: 'Turbo' } }) } } as any
+          const state = {
+            players: { p1: fullPlayer('p1', 5, -4, { heldItem: { id: 'turbo', name: 'Turbo' } }) },
+          } as any
           const s = clone(state)
           const update = clone(s)
           update.players.p1 = { ...s.players.p1, position: { x: 20, y: 0.5, z: 3 }, heldItem: null, speed: 0.8 }
@@ -1144,10 +1359,14 @@ describe('Deep Diff Regression: Player Position Sync', () => {
 
           const update = clone(s)
           update.players.p1 = { ...s.players.p1, position: { x: 20, y: 0.5, z: 3 } }
-          update.worldObjects = { 'bomb-1': { id: 'bomb-1', type: 'bomb', position: { x: 50, y: 0, z: 10 }, createdAt: Date.now() } }
+          update.worldObjects = {
+            'bomb-1': { id: 'bomb-1', type: 'bomb', position: { x: 50, y: 0, z: 10 }, createdAt: Date.now() },
+          }
 
           const diff = (diffFn as any)(s, update, 0, 3)
-          console.log(`${label} bomb+move: has position=${!!(diff?.players as any)?.p1?.position}, has worldObj=${!!diff?.worldObjects}`)
+          console.log(
+            `${label} bomb+move: has position=${!!(diff?.players as any)?.p1?.position}, has worldObj=${!!diff?.worldObjects}`,
+          )
           expect((diff?.players as any)?.p1?.position).toBeDefined()
           expect(diff?.worldObjects).toBeDefined()
         }
@@ -1169,7 +1388,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
           const diff = (diffFn as any)(s, update, 0, 3)
           if (diff) (assignFn as any)(s, diff)
 
-          console.log(`${label} bomb-remove: worldObjects=${JSON.stringify(s.worldObjects)}, hasBomb=${'bomb-1' in s.worldObjects}`)
+          console.log(
+            `${label} bomb-remove: worldObjects=${JSON.stringify(s.worldObjects)}, hasBomb=${'bomb-1' in s.worldObjects}`,
+          )
           // 0.6.0: worldObjects['bomb-1'] = null (kept)
           // 0.6.1: delete worldObjects['bomb-1']
         }
@@ -1242,7 +1463,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
             if ((diff?.players as any)?.p1?.driftStage !== undefined) driftDetected++
             if (diff) (assignFn as any)(state, diff)
           }
-          console.log(`${label} drift-sequence: pos=${posDetected}/${driftSequence.length}, drift=${driftDetected}/${driftSequence.length}`)
+          console.log(
+            `${label} drift-sequence: pos=${posDetected}/${driftSequence.length}, drift=${driftDetected}/${driftSequence.length}`,
+          )
           // First frame: x=5+0*3=5 same as initial spawn — no position change detected
           expect(posDetected).toBeGreaterThanOrEqual(driftSequence.length - 1)
         }
@@ -1258,7 +1481,12 @@ describe('Deep Diff Regression: Player Position Sync', () => {
 
           // Stun applied
           const update1 = clone(s)
-          update1.players.p1 = { ...s.players.p1, stunUntil: Date.now() + 3000, position: { x: 10, y: 0.5, z: -3 }, speed: 0 }
+          update1.players.p1 = {
+            ...s.players.p1,
+            stunUntil: Date.now() + 3000,
+            position: { x: 10, y: 0.5, z: -3 },
+            speed: 0,
+          }
           const diff1 = (diffFn as any)(s, update1, 0, 3)
           if (diff1) (assignFn as any)(s, diff1)
 
@@ -1267,7 +1495,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
           update2.players.p1 = { ...s.players.p1, stunUntil: null, position: { x: 12, y: 0.5, z: -2 }, speed: 0.3 }
           const diff2 = (diffFn as any)(s, update2, 0, 3)
 
-          console.log(`${label} stun-cycle: diff1 keys=${Object.keys((diff1?.players as any)?.p1 || {})}, diff2 keys=${Object.keys((diff2?.players as any)?.p1 || {})}`)
+          console.log(
+            `${label} stun-cycle: diff1 keys=${Object.keys((diff1?.players as any)?.p1 || {})}, diff2 keys=${Object.keys((diff2?.players as any)?.p1 || {})}`,
+          )
           expect((diff1?.players as any)?.p1?.stunUntil).toBeDefined()
           expect((diff2?.players as any)?.p1?.position).toBeDefined()
         }
@@ -1293,10 +1523,14 @@ describe('Deep Diff Regression: Player Position Sync', () => {
               const pid = `p${i}`
               update.players[pid] = {
                 ...state.players[pid],
-                position: { x: state.players[pid].position.x + Math.sin(frame * 0.1 + i) * 5, y: 0.5, z: state.players[pid].position.z + Math.cos(frame * 0.1 + i) * 5 },
+                position: {
+                  x: state.players[pid].position.x + Math.sin(frame * 0.1 + i) * 5,
+                  y: 0.5,
+                  z: state.players[pid].position.z + Math.cos(frame * 0.1 + i) * 5,
+                },
                 rotation: frame * 0.1 + i * 0.5,
                 speed: 0.3 + Math.sin(frame * 0.05) * 0.2,
-                driftStage: frame % 4 === 0 ? (i % 4) : 0,
+                driftStage: frame % 4 === 0 ? i % 4 : 0,
               }
             }
             const diff = (diffFn as any)(state, update, 0, 3)
@@ -1322,7 +1556,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
           ['0.6.0', computeDeepDiff_060, deepAssign_060],
           ['0.6.1', computeDeepDiff_061, deepAssign_061],
         ] as const) {
-          const state = { players: { p1: fullPlayer('p1', 5, -4, { heldItem: { id: 'banana', name: 'Banana' } }) } } as any
+          const state = {
+            players: { p1: fullPlayer('p1', 5, -4, { heldItem: { id: 'banana', name: 'Banana' } }) },
+          } as any
           const s = clone(state)
 
           // Simula um update que só tem position, rotation, speed
@@ -1335,14 +1571,16 @@ describe('Deep Diff Regression: Player Position Sync', () => {
                 position: { x: 20, y: 0.5, z: 3 },
                 rotation: 1.5,
                 speed: 0.6,
-              }
-            }
+              },
+            },
           }
 
           const diff = (diffFn as any)(s, partialUpdate, 0, 3)
           if (diff) (assignFn as any)(s, diff)
 
-          console.log(`${label} partial-update: heldItem=${JSON.stringify(s.players.p1.heldItem)}, pos=${JSON.stringify(s.players.p1.position)}`)
+          console.log(
+            `${label} partial-update: heldItem=${JSON.stringify(s.players.p1.heldItem)}, pos=${JSON.stringify(s.players.p1.position)}`,
+          )
           // heldItem should NOT be removed
           expect(s.players.p1.heldItem).toBeDefined()
           expect(s.players.p1.heldItem).not.toBeNull()
@@ -1450,8 +1688,8 @@ describe('Deep Diff Regression: Player Position Sync', () => {
             const roomUpdate = {
               players: {
                 ...roomState.players,
-                p2: { ...roomPlayer, position: newPos, rotation: frame * 0.1, speed: 0.5 }
-              }
+                p2: { ...roomPlayer, position: newPos, rotation: frame * 0.1, speed: 0.5 },
+              },
             }
             const roomDiff = (diffFn as any)(roomState, roomUpdate, 0, 3)
             if (roomDiff) (assignFn as any)(roomState, roomDiff)
@@ -1459,13 +1697,22 @@ describe('Deep Diff Regression: Player Position Sync', () => {
             // Step 2: emitToRoom — same newPos object
             // Step 3: LiveKartGame handler
             const compPlayer = compState.players.p2
-            if (!compPlayer) { posLost++; continue }
+            if (!compPlayer) {
+              posLost++
+              continue
+            }
 
             const compUpdate = {
               players: {
                 ...compState.players,
-                p2: { ...compPlayer, position: newPos, rotation: frame * 0.1, speed: 0.5, driftStage: frame % 4 === 0 ? 1 : 0 }
-              }
+                p2: {
+                  ...compPlayer,
+                  position: newPos,
+                  rotation: frame * 0.1,
+                  speed: 0.5,
+                  driftStage: frame % 4 === 0 ? 1 : 0,
+                },
+              },
             }
             const compDiff = (diffFn as any)(compState, compUpdate, 0, 3)
             const hasPos = !!(compDiff?.players as any)?.p2?.position
@@ -1478,7 +1725,9 @@ describe('Deep Diff Regression: Player Position Sync', () => {
             if (!p2 || !('lap' in p2) || !('nickname' in p2)) fieldsLost++
           }
 
-          console.log(`${label} double-diff 30f: posDetected=${posDetected}, posLost=${posLost}, fieldsLost=${fieldsLost}`)
+          console.log(
+            `${label} double-diff 30f: posDetected=${posDetected}, posLost=${posLost}, fieldsLost=${fieldsLost}`,
+          )
           expect(posDetected).toBe(30)
           expect(fieldsLost).toBe(0)
         }

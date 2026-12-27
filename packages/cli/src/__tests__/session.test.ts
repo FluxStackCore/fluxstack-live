@@ -19,7 +19,9 @@ function makeSession(overrides: Partial<InspectorConfig> = {}, fetchImpl?: typeo
       send: (text) => sent.push(JSON.parse(text) as Record<string, unknown>),
       log: (line) => lines.push(strip(line)),
       fetch: fetchImpl,
-      clear: () => { cleared++ },
+      clear: () => {
+        cleared++
+      },
     },
   )
   return { session, sent, lines, output: () => lines.join('\n'), cleared: () => cleared }
@@ -28,19 +30,24 @@ function makeSession(overrides: Partial<InspectorConfig> = {}, fetchImpl?: typeo
 /** Simula a resposta do servidor a um COMPONENT_MOUNT enviado pela sessão. */
 function answerMount(s: ReturnType<typeof makeSession>, componentId: string, initialState: Record<string, unknown>) {
   const req = s.sent.at(-1)!
-  s.session.handleMessage(JSON.stringify({
-    type: 'MESSAGE_RESPONSE',
-    requestId: req.requestId,
-    success: true,
-    result: { componentId, initialState, signedState: {} },
-  }))
+  s.session.handleMessage(
+    JSON.stringify({
+      type: 'MESSAGE_RESPONSE',
+      requestId: req.requestId,
+      success: true,
+      result: { componentId, initialState, signedState: {} },
+    }),
+  )
 }
 
 describe('parseArgs / resolveConfig', () => {
   it('lê --flag valor, --flag=valor e flags booleanas', () => {
     // posicional solto (sem flag antes) é ignorado
     expect(parseArgs(['solto', '--url', 'ws://x/api/live/ws', '--filter=STATE_DELTA', '--raw', '--quiet'])).toEqual({
-      url: 'ws://x/api/live/ws', filter: 'STATE_DELTA', raw: true, quiet: true,
+      url: 'ws://x/api/live/ws',
+      filter: 'STATE_DELTA',
+      raw: true,
+      quiet: true,
     })
   })
 
@@ -87,7 +94,11 @@ describe('InspectorSession — comandos', () => {
   it('mount envia COMPONENT_MOUNT com requestId e rastreia a resposta real do servidor', () => {
     const s = makeSession()
     s.session.execCommand('mount Counter {"count": 5}')
-    expect(s.sent[0]).toMatchObject({ type: 'COMPONENT_MOUNT', payload: { component: 'Counter', props: { count: 5 } }, expectResponse: true })
+    expect(s.sent[0]).toMatchObject({
+      type: 'COMPONENT_MOUNT',
+      payload: { component: 'Counter', props: { count: 5 } },
+      expectResponse: true,
+    })
     expect(typeof s.sent[0].requestId).toBe('string')
 
     answerMount(s, 'cmp-1', { count: 5 })
@@ -99,13 +110,21 @@ describe('InspectorSession — comandos', () => {
   it('mount que falha não vira componente ativo', () => {
     const s = makeSession()
     s.session.execCommand('mount Nope')
-    s.session.handleMessage(JSON.stringify({ type: 'MESSAGE_RESPONSE', requestId: s.sent[0].requestId, success: false, error: 'not found' }))
+    s.session.handleMessage(
+      JSON.stringify({ type: 'MESSAGE_RESPONSE', requestId: s.sent[0].requestId, success: false, error: 'not found' }),
+    )
     expect(s.session.activeComponentId).toBe('')
   })
 
   it('compat: MESSAGE_RESPONSE com originalType=COMPONENT_MOUNT', () => {
     const s = makeSession()
-    s.session.handleMessage(JSON.stringify({ type: 'MESSAGE_RESPONSE', originalType: 'COMPONENT_MOUNT', result: { componentId: 'c9', componentName: 'Old', state: { v: 1 } } }))
+    s.session.handleMessage(
+      JSON.stringify({
+        type: 'MESSAGE_RESPONSE',
+        originalType: 'COMPONENT_MOUNT',
+        result: { componentId: 'c9', componentName: 'Old', state: { v: 1 } },
+      }),
+    )
     expect(s.session.mountedComponents.get('c9')).toEqual({ name: 'Old', state: { v: 1 } })
   })
 
@@ -114,7 +133,13 @@ describe('InspectorSession — comandos', () => {
     s.session.execCommand('mount Counter')
     answerMount(s, 'cmp-1', {})
     s.session.execCommand('action increment {"by": 2}')
-    expect(s.sent.at(-1)).toMatchObject({ type: 'CALL_ACTION', componentId: 'cmp-1', action: 'increment', payload: { by: 2 }, expectResponse: true })
+    expect(s.sent.at(-1)).toMatchObject({
+      type: 'CALL_ACTION',
+      componentId: 'cmp-1',
+      action: 'increment',
+      payload: { by: 2 },
+      expectResponse: true,
+    })
     s.session.execCommand('call reset')
     expect(s.sent.at(-1)).toMatchObject({ action: 'reset', payload: {} })
   })
@@ -123,12 +148,14 @@ describe('InspectorSession — comandos', () => {
     const s = makeSession()
     s.session.execCommand('mount Counter')
     answerMount(s, 'cmp-1', { count: 0, meta: { a: 1 } })
-    s.session.handleMessage(JSON.stringify([
-      { type: 'STATE_DELTA', componentId: 'cmp-1', payload: { delta: { count: 3, meta: { b: 2 } } } },
-    ]))
+    s.session.handleMessage(
+      JSON.stringify([{ type: 'STATE_DELTA', componentId: 'cmp-1', payload: { delta: { count: 3, meta: { b: 2 } } } }]),
+    )
     expect(s.session.mountedComponents.get('cmp-1')!.state).toEqual({ count: 3, meta: { a: 1, b: 2 } })
 
-    s.session.handleMessage(JSON.stringify({ type: 'STATE_UPDATE', componentId: 'cmp-1', payload: { state: { count: 10 } } }))
+    s.session.handleMessage(
+      JSON.stringify({ type: 'STATE_UPDATE', componentId: 'cmp-1', payload: { state: { count: 10 } } }),
+    )
     expect(s.session.mountedComponents.get('cmp-1')!.state).toEqual({ count: 10 })
 
     s.lines.length = 0
@@ -144,7 +171,11 @@ describe('InspectorSession — comandos', () => {
     s.session.execCommand('room join sala-1')
     expect(s.sent.at(-1)).toMatchObject({ type: 'ROOM_JOIN', componentId: 'cmp-1', roomId: 'sala-1' })
     s.session.execCommand('room emit sala-1 msg {"text": "oi"}')
-    expect(s.sent.at(-1)).toMatchObject({ type: 'ROOM_EMIT', roomId: 'sala-1', payload: { event: 'msg', data: { text: 'oi' } } })
+    expect(s.sent.at(-1)).toMatchObject({
+      type: 'ROOM_EMIT',
+      roomId: 'sala-1',
+      payload: { event: 'msg', data: { text: 'oi' } },
+    })
     expect(s.sent.at(-1)).not.toHaveProperty('event')
     s.session.execCommand('room leave sala-1')
     expect(s.sent.at(-1)).toMatchObject({ type: 'ROOM_LEAVE', roomId: 'sala-1' })
@@ -261,10 +292,26 @@ describe('InspectorSession — comandos', () => {
 
 describe('frames binários', () => {
   it('0x02 / 0x03 (salas, msgpack) — frames gerados pelo core', () => {
-    const ev = decodeBinaryFrame(buildRoomFrame(0x02, 'cmp-1', 'sala', 'chat:msg', msgpackCodec.encode({ text: 'olá', n: -3, ok: true, f: 1.5 })))
-    expect(ev).toEqual({ frameType: 0x02, componentId: 'cmp-1', roomId: 'sala', event: 'chat:msg', data: { text: 'olá', n: -3, ok: true, f: 1.5 } })
+    const ev = decodeBinaryFrame(
+      buildRoomFrame(0x02, 'cmp-1', 'sala', 'chat:msg', msgpackCodec.encode({ text: 'olá', n: -3, ok: true, f: 1.5 })),
+    )
+    expect(ev).toEqual({
+      frameType: 0x02,
+      componentId: 'cmp-1',
+      roomId: 'sala',
+      event: 'chat:msg',
+      data: { text: 'olá', n: -3, ok: true, f: 1.5 },
+    })
 
-    const st = decodeBinaryFrame(buildRoomFrame(0x03, 'cmp-1', 'sala', '$state:update', msgpackCodec.encode({ users: { u1: null }, list: [1, 2] })))
+    const st = decodeBinaryFrame(
+      buildRoomFrame(
+        0x03,
+        'cmp-1',
+        'sala',
+        '$state:update',
+        msgpackCodec.encode({ users: { u1: null }, list: [1, 2] }),
+      ),
+    )
     expect(st).toMatchObject({ frameType: 0x03, event: '$state:update', data: { users: { u1: null }, list: [1, 2] } })
   })
 
@@ -314,7 +361,13 @@ describe('frames binários', () => {
 describe('formatMessage', () => {
   it('mostra caminhos do delta e limita a 15', () => {
     const delta = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`k${i}`, i]))
-    const out = strip(formatMessage({ type: 'STATE_DELTA', componentId: 'c', payload: { delta: { nested: { a: 1 }, ...delta } } }, 'IN', {})!)
+    const out = strip(
+      formatMessage(
+        { type: 'STATE_DELTA', componentId: 'c', payload: { delta: { nested: { a: 1 }, ...delta } } },
+        'IN',
+        {},
+      )!,
+    )
     expect(out).toContain('Δ nested.a = 1')
     expect(out).toContain('... +6 more')
   })

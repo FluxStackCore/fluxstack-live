@@ -17,25 +17,26 @@ import type { UseLiveComponentOptions, LiveProxyWithBroadcasts } from '../hooks/
 type Ctor<I = object> = new (...args: never[]) => I
 
 type ExtractDefaultState<T> = T extends { defaultState: infer S }
-  ? S extends object ? S : Record<string, unknown>
+  ? S extends object
+    ? S
+    : Record<string, unknown>
   : Record<string, unknown>
 
-type ExtractState<T> = T extends Ctor<{ state: infer S }>
-  ? S extends object ? S : Record<string, unknown>
-  : ExtractDefaultState<T>
+type ExtractState<T> =
+  T extends Ctor<{ state: infer S }> ? (S extends object ? S : Record<string, unknown>) : ExtractDefaultState<T>
 
 /** Extract TRoom from LiveComponent<TState, TPrivate, TRoom> via the $room getter */
-type ExtractRoomState<T> = T extends Ctor<{ $room: { state: infer S } }>
-  ? S : Record<string, unknown>
+type ExtractRoomState<T> = T extends Ctor<{ $room: { state: infer S } }> ? S : Record<string, unknown>
 
-type ExtractRoomEvents<T> = T extends Ctor<{ $room: ServerRoomProxy<infer _S, infer E> }>
-  ? E
-  : Record<string, unknown>
+type ExtractRoomEvents<T> = T extends Ctor<{ $room: ServerRoomProxy<infer _S, infer E> }> ? E : Record<string, unknown>
 
 /** Eventos de `broadcast()`: 3º genérico de LiveComponent<TState, TPrivate, TBroadcasts>. */
-type ExtractBroadcasts<T> = T extends Ctor<{ readonly $broadcasts: infer B }>
-  ? B extends object ? B : Record<string, unknown>
-  : Record<string, unknown>
+type ExtractBroadcasts<T> =
+  T extends Ctor<{ readonly $broadcasts: infer B }>
+    ? B extends object
+      ? B
+      : Record<string, unknown>
+    : Record<string, unknown>
 
 // ===== Options =====
 
@@ -52,10 +53,7 @@ type LiveComponentClassLike = Ctor & {
 
 // ===== Hook =====
 
-function useLive<
-  T extends LiveComponentClassLike,
-  TBroadcasts extends object = ExtractBroadcasts<T>
->(
+function useLive<T extends LiveComponentClassLike, TBroadcasts extends object = ExtractBroadcasts<T>>(
   ComponentClass: T,
   options?: LiveUseOptions<ExtractState<T>>,
 ): LiveProxyWithBroadcasts<ExtractState<T>, ClientActions<T>, TBroadcasts, ExtractRoomState<T>, ExtractRoomEvents<T>> {

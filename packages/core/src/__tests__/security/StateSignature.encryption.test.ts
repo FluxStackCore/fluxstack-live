@@ -4,14 +4,18 @@ import { StateSignatureManager } from '../../security/StateSignature'
 describe('StateSignatureManager - Encryption key derivation', () => {
   const instances: StateSignatureManager[] = []
 
-  function create(config: Parameters<typeof StateSignatureManager['prototype']['signState']> extends any[] ? ConstructorParameters<typeof StateSignatureManager>[0] : never) {
+  function create(
+    config: Parameters<(typeof StateSignatureManager)['prototype']['signState']> extends any[]
+      ? ConstructorParameters<typeof StateSignatureManager>[0]
+      : never,
+  ) {
     const m = new StateSignatureManager(config)
     instances.push(m)
     return m
   }
 
   afterEach(() => {
-    instances.forEach(m => m.shutdown())
+    instances.forEach((m) => m.shutdown())
     instances.length = 0
   })
 
@@ -132,7 +136,8 @@ describe('StateSignatureManager - Encryption key derivation', () => {
     })
     const signed = await manager.signState('comp-1', { x: 1 }, 1)
     const [iv, tag, ct] = signed.data.split(':')
-    const tagBuf = Buffer.from(tag, 'base64'); tagBuf[0] ^= 0xff
+    const tagBuf = Buffer.from(tag, 'base64')
+    tagBuf[0] ^= 0xff
     const tampered = { ...signed, data: `${iv}:${tagBuf.toString('base64')}:${ct}` }
     expect(() => manager.extractData(tampered)).toThrow()
   })

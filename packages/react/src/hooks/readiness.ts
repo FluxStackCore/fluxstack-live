@@ -5,14 +5,7 @@
 
 import { LiveError } from '@fluxstack/live-client'
 
-export type LiveStatus =
-  | 'synced'
-  | 'disconnected'
-  | 'connecting'
-  | 'reconnecting'
-  | 'loading'
-  | 'mounting'
-  | 'error'
+export type LiveStatus = 'synced' | 'disconnected' | 'connecting' | 'reconnecting' | 'loading' | 'mounting' | 'error'
 
 export interface StatusInputs {
   connected: boolean
@@ -53,22 +46,18 @@ export function isReady(s: StatusInputs): boolean {
  * component-not-mounted case so the developer knows which condition to wait
  * for. Replaces the old generic "Not connected" message from #35.
  */
-export function notReadyError(
-  action: string,
-  componentName: string,
-  s: StatusInputs,
-): LiveError {
+export function notReadyError(action: string, componentName: string, s: StatusInputs): LiveError {
   const status = computeStatus(s)
   if (!s.connected) {
     return new LiveError(
       'NOT_CONNECTED',
       `Cannot call '${action}': WebSocket is not connected (status=${status}). ` +
-      `Wait for proxy.$ready before firing actions.`,
+        `Wait for proxy.$ready before firing actions.`,
     )
   }
   return new LiveError(
     'NOT_MOUNTED',
     `Cannot call '${action}': component '${componentName}' is not mounted yet (status=${status}). ` +
-    `Wait for proxy.$ready before firing actions.`,
+      `Wait for proxy.$ready before firing actions.`,
   )
 }

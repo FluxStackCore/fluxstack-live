@@ -53,7 +53,7 @@ describe('StateSignatureManager - Hybrid nonce system', () => {
     const signed = manager.signState('comp-1', { count: 1 }, 1)
 
     // Wait for nonce to expire
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await new Promise((resolve) => setTimeout(resolve, 100))
 
     const result = manager.validateState(signed)
     expect(result.valid).toBe(false)

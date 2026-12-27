@@ -5,12 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ComponentStateManager } from '../../component/managers/ComponentStateManager'
-import {
-  queueWsMessage,
-  sendBinaryImmediate,
-  getBatcherStats,
-  resetBatcherStats,
-} from '../../transport/WsSendBatcher'
+import { queueWsMessage, sendBinaryImmediate, getBatcherStats, resetBatcherStats } from '../../transport/WsSendBatcher'
 import {
   msgpackCodec,
   buildRoomFrame,
@@ -67,9 +62,9 @@ describe('fixes #7 H1: oversized componentId in sendBinaryDelta', () => {
       onStateChangeFn: () => {},
     })
 
-    expect(() =>
-      sm.sendBinaryDelta({ x: 1 }, (d) => new TextEncoder().encode(JSON.stringify(d)))
-    ).toThrow(/exceeds the 255-byte limit/)
+    expect(() => sm.sendBinaryDelta({ x: 1 }, (d) => new TextEncoder().encode(JSON.stringify(d)))).toThrow(
+      /exceeds the 255-byte limit/,
+    )
     expect(ws.send).not.toHaveBeenCalled()
   })
 
@@ -96,37 +91,35 @@ describe('fixes #7 H1: oversized componentId in sendBinaryDelta', () => {
 describe('fixes #7 H2: oversized frame fields in RoomCodec', () => {
   it('buildRoomFrame rejects componentId > 255 bytes', () => {
     const longComp = 'c'.repeat(260)
-    expect(() =>
-      buildRoomFrame(BINARY_ROOM_EVENT, longComp, 'room', 'evt', new Uint8Array())
-    ).toThrow(/componentId.*exceeds the 255-byte limit/)
+    expect(() => buildRoomFrame(BINARY_ROOM_EVENT, longComp, 'room', 'evt', new Uint8Array())).toThrow(
+      /componentId.*exceeds the 255-byte limit/,
+    )
   })
 
   it('buildRoomFrame rejects roomId > 255 bytes', () => {
     const longRoom = 'r'.repeat(300)
-    expect(() =>
-      buildRoomFrame(BINARY_ROOM_EVENT, 'c', longRoom, 'evt', new Uint8Array())
-    ).toThrow(/roomId.*exceeds the 255-byte limit/)
+    expect(() => buildRoomFrame(BINARY_ROOM_EVENT, 'c', longRoom, 'evt', new Uint8Array())).toThrow(
+      /roomId.*exceeds the 255-byte limit/,
+    )
   })
 
   it('buildRoomFrame rejects event > 65535 bytes', () => {
     const longEvent = 'e'.repeat(70000)
-    expect(() =>
-      buildRoomFrame(BINARY_ROOM_EVENT, 'c', 'r', longEvent, new Uint8Array())
-    ).toThrow(/event.*exceeds the 65535-byte limit/)
+    expect(() => buildRoomFrame(BINARY_ROOM_EVENT, 'c', 'r', longEvent, new Uint8Array())).toThrow(
+      /event.*exceeds the 65535-byte limit/,
+    )
   })
 
   it('buildRoomFrameTail rejects roomId > 255 bytes', () => {
     const longRoom = 'r'.repeat(300)
-    expect(() =>
-      buildRoomFrameTail(longRoom, 'evt', new Uint8Array())
-    ).toThrow(/roomId.*exceeds the 255-byte limit/)
+    expect(() => buildRoomFrameTail(longRoom, 'evt', new Uint8Array())).toThrow(/roomId.*exceeds the 255-byte limit/)
   })
 
   it('prependMemberHeader rejects componentId > 255 bytes', () => {
     const longComp = 'c'.repeat(260)
-    expect(() =>
-      prependMemberHeader(BINARY_ROOM_EVENT, longComp, new Uint8Array([1, 2, 3]))
-    ).toThrow(/componentId.*exceeds the 255-byte limit/)
+    expect(() => prependMemberHeader(BINARY_ROOM_EVENT, longComp, new Uint8Array([1, 2, 3]))).toThrow(
+      /componentId.*exceeds the 255-byte limit/,
+    )
   })
 
   it('normal-sized fields roundtrip through buildRoomFrame / parseRoomFrame', () => {

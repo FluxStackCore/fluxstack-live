@@ -19,7 +19,10 @@ export interface RoomStorageStats {
 
 export interface IRoomStorageAdapter {
   /** Create or get a room. Returns current state and whether it was newly created. */
-  getOrCreateRoom(roomId: string, initialState?: Record<string, unknown>): Promise<{ state: Record<string, unknown>; created: boolean }>
+  getOrCreateRoom(
+    roomId: string,
+    initialState?: Record<string, unknown>,
+  ): Promise<{ state: Record<string, unknown>; created: boolean }>
 
   /** Get the state of a room. Returns empty object if room doesn't exist. */
   getState(roomId: string): Promise<Record<string, unknown>>

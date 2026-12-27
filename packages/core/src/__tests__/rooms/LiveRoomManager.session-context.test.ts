@@ -31,11 +31,11 @@ function authCtxFor(session: LiveAuthSession): LiveAuthContext {
     session,
     authenticatedAt: Date.now(),
     hasRole: (r) => session.roles?.includes(r) ?? false,
-    hasAnyRole: (rs) => rs.some(r => session.roles?.includes(r) ?? false),
-    hasAllRoles: (rs) => rs.every(r => session.roles?.includes(r) ?? false),
+    hasAnyRole: (rs) => rs.some((r) => session.roles?.includes(r) ?? false),
+    hasAllRoles: (rs) => rs.every((r) => session.roles?.includes(r) ?? false),
     hasPermission: (p) => session.permissions?.includes(p) ?? false,
-    hasAllPermissions: (ps) => ps.every(p => session.permissions?.includes(p) ?? false),
-    hasAnyPermission: (ps) => ps.some(p => session.permissions?.includes(p) ?? false),
+    hasAllPermissions: (ps) => ps.every((p) => session.permissions?.includes(p) ?? false),
+    hasAnyPermission: (ps) => ps.some((p) => session.permissions?.includes(p) ?? false),
   }
 }
 
@@ -66,8 +66,13 @@ function makeManager() {
 }
 
 let errSpy: ReturnType<typeof vi.spyOn>
-beforeEach(() => { errSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
-afterEach(() => { errSpy.mockRestore(); vi.clearAllMocks() })
+beforeEach(() => {
+  errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  errSpy.mockRestore()
+  vi.clearAllMocks()
+})
 
 describe('RoomJoinContext.session — generic auth payload', () => {
   it('auto-derives session from ws.data.authContext when joinContext omits it', async () => {
@@ -77,7 +82,9 @@ describe('RoomJoinContext.session — generic auth payload', () => {
     class R extends LiveRoom<{ ok: boolean }> {
       static roomName = 'auto'
       static defaultState = { ok: true }
-      onJoin(ctx: any) { captured = ctx.session }
+      onJoin(ctx: any) {
+        captured = ctx.session
+      }
     }
     registry.register(R as any)
 
@@ -94,16 +101,20 @@ describe('RoomJoinContext.session — generic auth payload', () => {
     class BotRoom extends LiveRoom<{ active: string[] }> {
       static roomName = 'bot'
       static defaultState = { active: [] as string[] }
-      onJoin(ctx: any) { captured = ctx.session }
+      onJoin(ctx: any) {
+        captured = ctx.session
+      }
     }
     registry.register(BotRoom as any)
 
-    const ws = wsWithAuth(authCtxFor({
-      id: 'bot-42',
-      kind: 'bot',
-      model: 'gpt-4',
-      allowedActions: ['summarize', 'reply'],
-    }))
+    const ws = wsWithAuth(
+      authCtxFor({
+        id: 'bot-42',
+        kind: 'bot',
+        model: 'gpt-4',
+        allowedActions: ['summarize', 'reply'],
+      }),
+    )
     await mgr.joinRoom('c-1', 'bot:room', ws)
 
     expect(captured).toEqual({
@@ -121,16 +132,20 @@ describe('RoomJoinContext.session — generic auth payload', () => {
     class DeviceRoom extends LiveRoom<{ devices: any[] }> {
       static roomName = 'iot'
       static defaultState = { devices: [] as any[] }
-      onJoin(ctx: any) { captured = ctx.session }
+      onJoin(ctx: any) {
+        captured = ctx.session
+      }
     }
     registry.register(DeviceRoom as any)
 
-    const ws = wsWithAuth(authCtxFor({
-      id: 'dev-xyz',
-      deviceType: 'sensor',
-      location: 'sala-2',
-      firmware: '1.4.0',
-    }))
+    const ws = wsWithAuth(
+      authCtxFor({
+        id: 'dev-xyz',
+        deviceType: 'sensor',
+        location: 'sala-2',
+        firmware: '1.4.0',
+      }),
+    )
     await mgr.joinRoom('c-1', 'iot:room', ws)
 
     expect(captured.deviceType).toBe('sensor')
@@ -145,7 +160,9 @@ describe('RoomJoinContext.session — generic auth payload', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'override'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { captured = ctx.session }
+      onJoin(ctx: any) {
+        captured = ctx.session
+      }
     }
     registry.register(R as any)
 
@@ -164,7 +181,9 @@ describe('RoomJoinContext.session — generic auth payload', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'anon-r'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { captured = ctx.session }
+      onJoin(ctx: any) {
+        captured = ctx.session
+      }
     }
     registry.register(R as any)
 
@@ -181,7 +200,9 @@ describe('RoomJoinContext.session — generic auth payload', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'dep'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { captured = { userId: ctx.userId, sessionId: ctx.session?.id } }
+      onJoin(ctx: any) {
+        captured = { userId: ctx.userId, sessionId: ctx.session?.id }
+      }
     }
     registry.register(R as any)
 
@@ -201,15 +222,19 @@ describe('RoomLeaveContext.session — survives to onLeave', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'sl'
       static defaultState = { x: 0 }
-      onLeave(ctx: any) { leaveCtx = ctx }
+      onLeave(ctx: any) {
+        leaveCtx = ctx
+      }
     }
     registry.register(R as any)
 
-    const ws = wsWithAuth(authCtxFor({
-      id: 'bot-1',
-      kind: 'bot',
-      model: 'claude-3',
-    }))
+    const ws = wsWithAuth(
+      authCtxFor({
+        id: 'bot-1',
+        kind: 'bot',
+        model: 'claude-3',
+      }),
+    )
     await mgr.joinRoom('c-1', 'sl:r', ws)
     await mgr.leaveRoom('c-1', 'sl:r', 'leave')
 
@@ -224,7 +249,9 @@ describe('RoomLeaveContext.session — survives to onLeave', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'sl2'
       static defaultState = { x: 0 }
-      onLeave(ctx: any) { leaveCtx = ctx }
+      onLeave(ctx: any) {
+        leaveCtx = ctx
+      }
     }
     registry.register(R as any)
 
@@ -253,10 +280,8 @@ describe('RoomLeaveContext.session — survives to onLeave', () => {
     }
     registry.register(R as any)
 
-    await mgr.joinRoom('c-a', 'direct:r',
-      wsWithAuth(authCtxFor({ id: 'b-1', kind: 'bot', model: 'gpt-4' })))
-    await mgr.joinRoom('c-b', 'direct:r',
-      wsWithAuth(authCtxFor({ id: 'u-1', kind: 'user' }))) // not a bot
+    await mgr.joinRoom('c-a', 'direct:r', wsWithAuth(authCtxFor({ id: 'b-1', kind: 'bot', model: 'gpt-4' })))
+    await mgr.joinRoom('c-b', 'direct:r', wsWithAuth(authCtxFor({ id: 'u-1', kind: 'user' }))) // not a bot
 
     await mgr.cleanupComponent('c-a')
     await mgr.cleanupComponent('c-b')

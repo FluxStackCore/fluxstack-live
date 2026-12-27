@@ -9,14 +9,22 @@ const ws = { send() {}, close() {}, readyState: 1, remoteAddress: 'x' } as unkno
 class Base extends LiveComponent<{ count: number }> {
   static componentName = 'Base'
   static defaultState = { count: 0 }
-  protected onAction(): void | false { return false }
-  guardIsOn() { return typeof this.onAction === 'function' }
+  protected onAction(): void | false {
+    return false
+  }
+  guardIsOn() {
+    return typeof this.onAction === 'function'
+  }
 }
 class Child extends Base {
   declare count: number
   declare secretFlag: boolean | undefined
-  whoAmI() { return this.$auth.session?.id }
-  readFlag() { return this.secretFlag }
+  whoAmI() {
+    return this.$auth.session?.id
+  }
+  readFlag() {
+    return this.secretFlag
+  }
 }
 
 const mount = (props: Record<string, unknown>) => new Child(props as Partial<{ count: number }>, ws)

@@ -45,7 +45,9 @@ describe('computeStatus (#35)', () => {
   })
 
   it('error precedence: disconnected beats everything', () => {
-    expect(computeStatus({ ...base, connected: false, rehydrating: true, loading: true, error: 'x', componentId: 'c-1' })).toBe('connecting')
+    expect(
+      computeStatus({ ...base, connected: false, rehydrating: true, loading: true, error: 'x', componentId: 'c-1' }),
+    ).toBe('connecting')
   })
 })
 
@@ -104,7 +106,13 @@ describe('notReadyError (#35)', () => {
 describe('notReadyError: código', () => {
   const base = { rehydrating: false, loading: false, error: null, componentId: null }
   it('distingue desconectado de não montado', () => {
-    expect(notReadyError('x', 'C', { ...base, connected: false })).toMatchObject({ name: 'LiveError', code: 'NOT_CONNECTED' })
-    expect(notReadyError('x', 'C', { ...base, connected: true })).toMatchObject({ name: 'LiveError', code: 'NOT_MOUNTED' })
+    expect(notReadyError('x', 'C', { ...base, connected: false })).toMatchObject({
+      name: 'LiveError',
+      code: 'NOT_CONNECTED',
+    })
+    expect(notReadyError('x', 'C', { ...base, connected: true })).toMatchObject({
+      name: 'LiveError',
+      code: 'NOT_MOUNTED',
+    })
   })
 })

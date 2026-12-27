@@ -45,15 +45,17 @@ export function toRecord(value: object | null | undefined): Record<string, unkno
 
 /** Forma mínima de um `SignedState` (mesma regra do validador do servidor). */
 export function isSignedState(value: unknown): value is SignedState {
-  return isRecord(value)
-    && typeof value.data === 'string'
-    && typeof value.signature === 'string'
-    && typeof value.timestamp === 'number'
-    && typeof value.version === 'number'
-    && typeof value.componentId === 'string'
-    && (value.nonce === undefined || typeof value.nonce === 'string')
-    && (value.compressed === undefined || typeof value.compressed === 'boolean')
-    && (value.encrypted === undefined || typeof value.encrypted === 'boolean')
+  return (
+    isRecord(value) &&
+    typeof value.data === 'string' &&
+    typeof value.signature === 'string' &&
+    typeof value.timestamp === 'number' &&
+    typeof value.version === 'number' &&
+    typeof value.componentId === 'string' &&
+    (value.nonce === undefined || typeof value.nonce === 'string') &&
+    (value.compressed === undefined || typeof value.compressed === 'boolean') &&
+    (value.encrypted === undefined || typeof value.encrypted === 'boolean')
+  )
 }
 
 // ===== Mensagens cliente → servidor =====
@@ -142,7 +144,12 @@ export const clientMessages = {
   },
 
   /** `expectResponse: false` = fire-and-forget. */
-  callAction(componentId: string, action: string, payload?: unknown, expectResponse?: boolean): OutgoingMessageOf<'CALL_ACTION'> {
+  callAction(
+    componentId: string,
+    action: string,
+    payload?: unknown,
+    expectResponse?: boolean,
+  ): OutgoingMessageOf<'CALL_ACTION'> {
     const msg: OutgoingMessageOf<'CALL_ACTION'> = { type: 'CALL_ACTION', componentId, action, payload }
     if (expectResponse !== undefined) msg.expectResponse = expectResponse
     return msg
@@ -158,7 +165,9 @@ export const clientMessages = {
 
   roomJoin(componentId: string, roomId: string, initialState?: unknown): OutgoingMessageOf<'ROOM_JOIN'> {
     return {
-      type: 'ROOM_JOIN', componentId, roomId,
+      type: 'ROOM_JOIN',
+      componentId,
+      roomId,
       payload: initialState === undefined ? undefined : { initialState },
       timestamp: Date.now(),
     }
@@ -178,7 +187,11 @@ export const clientMessages = {
   },
 
   /** O servidor lê `payload.state` (objeto). */
-  roomStateSet(componentId: string, roomId: string, state: Record<string, unknown>): OutgoingMessageOf<'ROOM_STATE_SET'> {
+  roomStateSet(
+    componentId: string,
+    roomId: string,
+    state: Record<string, unknown>,
+  ): OutgoingMessageOf<'ROOM_STATE_SET'> {
     return { type: 'ROOM_STATE_SET', componentId, roomId, payload: { state }, timestamp: Date.now() }
   },
 
@@ -214,7 +227,9 @@ export function readRehydrateResult(response: WebSocketResponse | undefined): { 
 }
 
 /** `payload` de `STATE_UPDATE`: `{ state, signedState? }`. */
-export function readStateUpdate(message: WebSocketResponse): { state: Record<string, unknown>; signedState?: SignedState | undefined } | null {
+export function readStateUpdate(
+  message: WebSocketResponse,
+): { state: Record<string, unknown>; signedState?: SignedState | undefined } | null {
   const payload = message.payload
   if (!isRecord(payload) || !isRecord(payload.state)) return null
   return { state: payload.state, signedState: isSignedState(payload.signedState) ? payload.signedState : undefined }
@@ -282,7 +297,10 @@ export function readErrorCode(message: WebSocketResponse): AnyLiveErrorCode {
 }
 
 /** `payload` de `AUTH_RESPONSE`. */
-export function readAuthPayload(message: WebSocketResponse): { authenticated: boolean; session: Record<string, unknown> | null } {
+export function readAuthPayload(message: WebSocketResponse): {
+  authenticated: boolean
+  session: Record<string, unknown> | null
+} {
   const payload = message.payload
   if (!isRecord(payload) || payload.authenticated !== true) return { authenticated: false, session: null }
   return { authenticated: true, session: isRecord(payload.session) ? payload.session : null }
@@ -292,7 +310,10 @@ export function readAuthPayload(message: WebSocketResponse): { authenticated: bo
  * Resposta de `ROOM_JOIN`. O servidor responde `ROOM_JOINED` com
  * `payload: { roomId, state }`; formas antigas (`{ success, state }`) seguem aceitas.
  */
-export function readRoomJoinResponse(response: WebSocketResponse | undefined): { joined: boolean; state?: Record<string, unknown> | undefined } {
+export function readRoomJoinResponse(response: WebSocketResponse | undefined): {
+  joined: boolean
+  state?: Record<string, unknown> | undefined
+} {
   if (!response) return { joined: false }
   const joined = response.type === 'ROOM_JOINED' || response.success === true
   if (!joined) return { joined: false }

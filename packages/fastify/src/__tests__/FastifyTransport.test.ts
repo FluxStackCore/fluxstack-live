@@ -30,7 +30,7 @@ class TestCounter extends LiveComponent<{ count: number }> {
 // ── Helpers ─────────────────────────────────────────
 
 function wait(ms: number) {
-  return new Promise(resolve => setTimeout(resolve, ms))
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /** Connect and wait for CONNECTION_ESTABLISHED in one step (avoids race). */
@@ -113,11 +113,15 @@ describe('FastifyTransport', () => {
   it('should mount a component and receive initial state', async () => {
     const { ws } = await connectAndWait(PORT)
 
-    const stateMsg = await sendAndWait(ws, {
-      type: 'COMPONENT_MOUNT',
-      payload: { component: 'TestCounter' },
-      timestamp: Date.now(),
-    }, 'STATE_UPDATE')
+    const stateMsg = await sendAndWait(
+      ws,
+      {
+        type: 'COMPONENT_MOUNT',
+        payload: { component: 'TestCounter' },
+        timestamp: Date.now(),
+      },
+      'STATE_UPDATE',
+    )
 
     expect(stateMsg.type).toBe('STATE_UPDATE')
     expect(stateMsg.payload.state).toEqual({ count: 0 })
@@ -129,23 +133,31 @@ describe('FastifyTransport', () => {
   it('should call an action and receive response', async () => {
     const { ws } = await connectAndWait(PORT)
 
-    const stateMsg = await sendAndWait(ws, {
-      type: 'COMPONENT_MOUNT',
-      payload: { component: 'TestCounter' },
-      timestamp: Date.now(),
-    }, 'STATE_UPDATE')
+    const stateMsg = await sendAndWait(
+      ws,
+      {
+        type: 'COMPONENT_MOUNT',
+        payload: { component: 'TestCounter' },
+        timestamp: Date.now(),
+      },
+      'STATE_UPDATE',
+    )
 
     const componentId = stateMsg.componentId
 
-    const actionResponse = await sendAndWait(ws, {
-      type: 'CALL_ACTION',
-      componentId,
-      action: 'increment',
-      payload: {},
-      expectResponse: true,
-      requestId: 'req-1',
-      timestamp: Date.now(),
-    }, 'ACTION_RESPONSE')
+    const actionResponse = await sendAndWait(
+      ws,
+      {
+        type: 'CALL_ACTION',
+        componentId,
+        action: 'increment',
+        payload: {},
+        expectResponse: true,
+        requestId: 'req-1',
+        timestamp: Date.now(),
+      },
+      'ACTION_RESPONSE',
+    )
 
     expect(actionResponse.success).toBe(true)
     expect(actionResponse.result.count).toBe(1)
@@ -156,17 +168,23 @@ describe('FastifyTransport', () => {
   it('should unmount a component', async () => {
     const { ws } = await connectAndWait(PORT)
 
-    const stateMsg = await sendAndWait(ws, {
-      type: 'COMPONENT_MOUNT',
-      payload: { component: 'TestCounter' },
-      timestamp: Date.now(),
-    }, 'STATE_UPDATE')
+    const stateMsg = await sendAndWait(
+      ws,
+      {
+        type: 'COMPONENT_MOUNT',
+        payload: { component: 'TestCounter' },
+        timestamp: Date.now(),
+      },
+      'STATE_UPDATE',
+    )
 
-    ws.send(JSON.stringify({
-      type: 'COMPONENT_UNMOUNT',
-      componentId: stateMsg.componentId,
-      timestamp: Date.now(),
-    }))
+    ws.send(
+      JSON.stringify({
+        type: 'COMPONENT_UNMOUNT',
+        componentId: stateMsg.componentId,
+        timestamp: Date.now(),
+      }),
+    )
 
     await wait(100)
 
@@ -179,21 +197,29 @@ describe('FastifyTransport', () => {
   it('should reject invalid action', async () => {
     const { ws } = await connectAndWait(PORT)
 
-    const stateMsg = await sendAndWait(ws, {
-      type: 'COMPONENT_MOUNT',
-      payload: { component: 'TestCounter' },
-      timestamp: Date.now(),
-    }, 'STATE_UPDATE')
+    const stateMsg = await sendAndWait(
+      ws,
+      {
+        type: 'COMPONENT_MOUNT',
+        payload: { component: 'TestCounter' },
+        timestamp: Date.now(),
+      },
+      'STATE_UPDATE',
+    )
 
-    const errorMsg = await sendAndWait(ws, {
-      type: 'CALL_ACTION',
-      componentId: stateMsg.componentId,
-      action: 'nonExistentAction',
-      payload: {},
-      expectResponse: true,
-      requestId: 'req-bad',
-      timestamp: Date.now(),
-    }, 'ACTION_RESPONSE')
+    const errorMsg = await sendAndWait(
+      ws,
+      {
+        type: 'CALL_ACTION',
+        componentId: stateMsg.componentId,
+        action: 'nonExistentAction',
+        payload: {},
+        expectResponse: true,
+        requestId: 'req-bad',
+        timestamp: Date.now(),
+      },
+      'ACTION_RESPONSE',
+    )
 
     expect(errorMsg.success).toBe(false)
 

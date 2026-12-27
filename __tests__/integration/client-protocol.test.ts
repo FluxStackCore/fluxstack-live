@@ -78,7 +78,7 @@ const until = async (cond: () => boolean, ms = 3000) => {
   const start = Date.now()
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout esperando condição')
-    await new Promise(r => setTimeout(r, 5))
+    await new Promise((r) => setTimeout(r, 5))
   }
 }
 
@@ -147,19 +147,28 @@ async function mountWithRooms(conn: LiveConnection, component: string) {
     componentId,
     sendMessage: (m) => conn.sendMessage(m),
     sendMessageAndWait: (m, t) => conn.sendMessageAndWait(m, t),
-    onMessage: (h) => { roomHandlers.add(h); return () => { roomHandlers.delete(h) } },
+    onMessage: (h) => {
+      roomHandlers.add(h)
+      return () => {
+        roomHandlers.delete(h)
+      }
+    },
     onBinaryMessage: (h) => conn.registerRoomBinaryHandler(h),
   })
   return { componentId, rooms, received }
 }
 
-const errorsOf = (received: WebSocketResponse[]) => received.filter(m => m.type === 'ERROR').map(m => m.error)
+const errorsOf = (received: WebSocketResponse[]) => received.filter((m) => m.type === 'ERROR').map((m) => m.error)
 
 // ===== Builders × validador real do servidor =====
 
 describe('clientMessages passam no validador do servidor', () => {
   const signedState = {
-    data: 'e30=', signature: 'x', timestamp: Date.now(), version: 1, componentId: 'c1',
+    data: 'e30=',
+    signature: 'x',
+    timestamp: Date.now(),
+    version: 1,
+    componentId: 'c1',
   }
   const cases: Array<[string, OutgoingClientMessage]> = [
     ['COMPONENT_MOUNT', clientMessages.mount('tmp', { component: 'Tally', props: { count: 1 }, room: 'r' })],
@@ -188,7 +197,11 @@ describe('clientMessages passam no validador do servidor', () => {
   it('a forma antiga das mensagens de sala é recusada (regressão)', () => {
     const oldEmit = { type: 'ROOM_EMIT', componentId: 'c1', roomId: 'lobby', event: 'chat', data: {} }
     const oldSet = { type: 'ROOM_STATE_SET', componentId: 'c1', roomId: 'lobby', data: { topic: 'y' } }
-    const oldRehydrate = { type: 'COMPONENT_REHYDRATE', componentId: 'c1', payload: { componentName: 'Tally', signedState } }
+    const oldRehydrate = {
+      type: 'COMPONENT_REHYDRATE',
+      componentId: 'c1',
+      payload: { componentName: 'Tally', signedState },
+    }
     expect(parseClientMessage(oldEmit)).toMatchObject({ ok: false, reason: 'invalid' })
     expect(parseClientMessage(oldSet)).toMatchObject({ ok: false, reason: 'invalid' })
     expect(parseClientMessage(oldRehydrate)).toMatchObject({ ok: false, reason: 'invalid' })
@@ -261,7 +274,9 @@ describe('COMPONENT_REHYDRATE (payload.component)', () => {
     const transport = await startServer()
     const conn = await connect(transport)
 
-    const mountRes = await conn.sendMessageAndWait(clientMessages.mount(undefined, { component: 'Tally', props: { count: 7 } }))
+    const mountRes = await conn.sendMessageAndWait(
+      clientMessages.mount(undefined, { component: 'Tally', props: { count: 7 } }),
+    )
     const mounted = readMountResult(mountRes)
     expect(mounted?.signedState).toBeDefined()
     const oldId = mounted!.componentId
@@ -294,10 +309,14 @@ describe('COMPONENT_REHYDRATE (payload.component)', () => {
   it('assinatura adulterada é recusada (cai para o mount)', async () => {
     const transport = await startServer()
     const conn = await connect(transport)
-    const mounted = readMountResult(await conn.sendMessageAndWait(clientMessages.mount(undefined, { component: 'Tally' })))
+    const mounted = readMountResult(
+      await conn.sendMessageAndWait(clientMessages.mount(undefined, { component: 'Tally' })),
+    )
     const forged = { ...mounted!.signedState!, signature: 'forjada' }
     await expect(
-      conn.sendMessageAndWait(clientMessages.rehydrate(mounted!.componentId, { component: 'Tally', signedState: forged })),
+      conn.sendMessageAndWait(
+        clientMessages.rehydrate(mounted!.componentId, { component: 'Tally', signedState: forged }),
+      ),
     ).rejects.toThrow()
   })
 })
@@ -312,7 +331,9 @@ describe('upload em chunks pelo ChunkedUploader real', () => {
     it(`completa o upload (${useBinaryProtocol ? 'binário' : 'JSON/base64'})`, async () => {
       const transport = await startServer()
       const conn = await connect(transport)
-      const mounted = readMountResult(await conn.sendMessageAndWait(clientMessages.mount(undefined, { component: 'Tally' })))
+      const mounted = readMountResult(
+        await conn.sendMessageAndWait(clientMessages.mount(undefined, { component: 'Tally' })),
+      )
 
       const progress: number[] = []
       const errors: string[] = []
@@ -325,7 +346,9 @@ describe('upload em chunks pelo ChunkedUploader real', () => {
         sendBinaryAndWait: (d, id) => conn.sendBinaryAndWait(d, id, 1000),
         onProgress: (p) => progress.push(p),
         onError: (e) => errors.push(e),
-        onComplete: (r) => { fileUrl = r.fileUrl },
+        onComplete: (r) => {
+          fileUrl = r.fileUrl
+        },
       })
 
       const name = `nota-${useBinaryProtocol ? 'bin' : 'json'}.txt`

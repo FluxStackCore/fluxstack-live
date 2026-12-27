@@ -62,13 +62,12 @@ export type ClientTransportMode = 'websocket' | 'sse' | 'http'
  *  - uma fábrica custom
  */
 export type ClientTransportOption =
-  | ClientTransportMode
-  | 'auto'
-  | readonly ClientTransportMode[]
-  | ClientTransportFactory
+  ClientTransportMode | 'auto' | readonly ClientTransportMode[] | ClientTransportFactory
 
 /** Normaliza a opção numa cadeia de fallback (fábrica custom = cadeia de 1). */
-export function resolveTransportChain(option: ClientTransportOption): ReadonlyArray<ClientTransportMode | ClientTransportFactory> {
+export function resolveTransportChain(
+  option: ClientTransportOption,
+): ReadonlyArray<ClientTransportMode | ClientTransportFactory> {
   if (typeof option === 'function') return [option]
   if (option === 'auto') return ['websocket', 'sse', 'http']
   if (typeof option === 'string') return [option]
@@ -87,11 +86,17 @@ export class WebSocketClientTransport implements ClientTransport {
 
   constructor(private readonly url: string) {}
 
-  get isOpen(): boolean { return this.ws?.readyState === WebSocket.OPEN }
-  get isConnecting(): boolean { return this.ws?.readyState === WebSocket.CONNECTING }
+  get isOpen(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN
+  }
+  get isConnecting(): boolean {
+    return this.ws?.readyState === WebSocket.CONNECTING
+  }
 
   /** WebSocket nativo (compat com `getWebSocket()`). */
-  get socket(): WebSocket | null { return this.ws }
+  get socket(): WebSocket | null {
+    return this.ws
+  }
 
   open(handlers: ClientTransportHandlers): void {
     const ws = new WebSocket(this.url)
@@ -139,7 +144,10 @@ export interface SseClientTransportOptions {
   openTimeoutMs?: number
 }
 
-interface SseEvent { event: string; data: string }
+interface SseEvent {
+  event: string
+  data: string
+}
 
 /**
  * Parser incremental de `text/event-stream` (WHATWG). Aceita \n, \r\n e \r;
@@ -209,14 +217,21 @@ export class SseClientTransport implements ClientTransport {
   private readonly openTimeoutMs: number
   private openTimer: ReturnType<typeof setTimeout> | null = null
 
-  constructor(private readonly sseUrl: string, options: SseClientTransportOptions = {}) {
+  constructor(
+    private readonly sseUrl: string,
+    options: SseClientTransportOptions = {},
+  ) {
     this.fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.credentials = options.credentials ?? 'same-origin'
     this.openTimeoutMs = options.openTimeoutMs ?? 10000
   }
 
-  get isOpen(): boolean { return this.state === 'open' }
-  get isConnecting(): boolean { return this.state === 'connecting' }
+  get isOpen(): boolean {
+    return this.state === 'open'
+  }
+  get isConnecting(): boolean {
+    return this.state === 'connecting'
+  }
 
   open(handlers: ClientTransportHandlers): void {
     this.handlers = handlers
@@ -257,12 +272,18 @@ export class SseClientTransport implements ClientTransport {
         if (done) break
         for (const ev of parser.push(decoder.decode(value, { stream: true }))) {
           const closed = this.dispatch(ev)
-          if (closed) { code = closed.code; reason = closed.reason; return }
+          if (closed) {
+            code = closed.code
+            reason = closed.reason
+            return
+          }
         }
       }
     } catch (err) {
-      if (signal.aborted) { code = 1000; reason = 'Client closed' }
-      else this.handlers?.onError(err instanceof Error ? err : new Error(String(err)))
+      if (signal.aborted) {
+        code = 1000
+        reason = 'Client closed'
+      } else this.handlers?.onError(err instanceof Error ? err : new Error(String(err)))
     } finally {
       this.finish(code, reason)
     }
@@ -275,7 +296,10 @@ export class SseClientTransport implements ClientTransport {
         const parsed = JSON.parse(ev.data) as { token?: unknown }
         if (typeof parsed.token !== 'string') throw new Error('Invalid SSE session event')
         this.token = parsed.token
-        if (this.openTimer) { clearTimeout(this.openTimer); this.openTimer = null }
+        if (this.openTimer) {
+          clearTimeout(this.openTimer)
+          this.openTimer = null
+        }
         this.state = 'open'
         this.handlers?.onOpen()
         return null
@@ -293,7 +317,9 @@ export class SseClientTransport implements ClientTransport {
           const info = JSON.parse(ev.data) as { code?: unknown; reason?: unknown }
           if (typeof info.code === 'number') code = info.code
           if (typeof info.reason === 'string') reason = info.reason
-        } catch { /* corpo inválido: mantém o padrão */ }
+        } catch {
+          /* corpo inválido: mantém o padrão */
+        }
         return { code, reason }
       }
       default:
@@ -334,14 +360,19 @@ export class SseClientTransport implements ClientTransport {
     this.controller?.abort()
     // cancelar o leitor também encerra o stream do lado do servidor
     // (alguns runtimes não propagam o abort do fetch para o corpo)
-    this.reader?.cancel().catch(() => { /* já encerrado */ })
+    this.reader?.cancel().catch(() => {
+      /* já encerrado */
+    })
     this.finish(code, reason)
   }
 
   private finish(code: number, reason: string): void {
     if (this.state === 'closed') return
     this.state = 'closed'
-    if (this.openTimer) { clearTimeout(this.openTimer); this.openTimer = null }
+    if (this.openTimer) {
+      clearTimeout(this.openTimer)
+      this.openTimer = null
+    }
     this.token = null
     this.controller = null
     this.reader = null
@@ -350,7 +381,6 @@ export class SseClientTransport implements ClientTransport {
     h?.onClose(code, reason)
   }
 }
-
 
 // ─────────────────────────────────────────────────────────────────────────────
 // HTTP puro (long-polling + POST)
@@ -401,13 +431,20 @@ export class HttpPollingClientTransport implements ClientTransport {
   private handlers: ClientTransportHandlers | null = null
   private sendChain: Promise<void> = Promise.resolve()
 
-  constructor(private readonly httpUrl: string, options: HttpPollingClientTransportOptions = {}) {
+  constructor(
+    private readonly httpUrl: string,
+    options: HttpPollingClientTransportOptions = {},
+  ) {
     this.fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.credentials = options.credentials ?? 'same-origin'
   }
 
-  get isOpen(): boolean { return this.state === 'open' }
-  get isConnecting(): boolean { return this.state === 'connecting' }
+  get isOpen(): boolean {
+    return this.state === 'open'
+  }
+  get isConnecting(): boolean {
+    return this.state === 'connecting'
+  }
 
   open(handlers: ClientTransportHandlers): void {
     this.handlers = handlers
@@ -461,11 +498,17 @@ export class HttpPollingClientTransport implements ClientTransport {
           if (this.state !== 'open') break
           this.handlers?.onMessage('t' in f ? f.t : base64ToArrayBuffer(f.b))
         }
-        if (closed) { code = closed.code; reason = closed.reason || 'Server closed'; return }
+        if (closed) {
+          code = closed.code
+          reason = closed.reason || 'Server closed'
+          return
+        }
       }
     } catch (err) {
-      if (signal.aborted) { code = 1000; reason = 'Client closed' }
-      else this.handlers?.onError(err instanceof Error ? err : new Error(String(err)))
+      if (signal.aborted) {
+        code = 1000
+        reason = 'Client closed'
+      } else this.handlers?.onError(err instanceof Error ? err : new Error(String(err)))
     } finally {
       this.finish(code, reason)
     }
@@ -509,7 +552,9 @@ export class HttpPollingClientTransport implements ClientTransport {
         headers: { [SSE_SESSION_HEADER]: token },
         credentials: this.credentials,
         keepalive: true,
-      }).catch(() => { /* servidor fora do ar: a sessão expira sozinha */ })
+      }).catch(() => {
+        /* servidor fora do ar: a sessão expira sozinha */
+      })
     }
     this.controller?.abort()
     this.finish(code, reason)
@@ -536,9 +581,11 @@ export class HttpPollingClientTransport implements ClientTransport {
  */
 export function resolveTransportEndpoints(url?: string, sseUrl?: string, httpUrl?: string): ClientTransportEndpoints {
   const hasWindow = typeof window !== 'undefined' && !!window.location
-  const wsUrl = url ?? (hasWindow
-    ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/live/ws`
-    : 'ws://localhost:3000/api/live/ws')
+  const wsUrl =
+    url ??
+    (hasWindow
+      ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/api/live/ws`
+      : 'ws://localhost:3000/api/live/ws')
   const derivedSse = wsUrl.replace(/^ws(s?):/, 'http$1:').replace(/\/ws\/?$/, '/sse')
   const derivedHttp = wsUrl.replace(/^ws(s?):/, 'http$1:').replace(/\/ws\/?$/, '/http')
   return { wsUrl, sseUrl: sseUrl ?? derivedSse, httpUrl: httpUrl ?? derivedHttp }

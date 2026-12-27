@@ -22,9 +22,11 @@ export interface MemoryLogger extends Logger {
 export function memoryLogger(): MemoryLogger {
   const entries: LogEntry[] = []
   const childContexts: Record<string, unknown>[] = []
-  const at = (level: LogEntry['level']) => (message: unknown, ...meta: unknown[]) => {
-    entries.push({ level, message: String(message), meta })
-  }
+  const at =
+    (level: LogEntry['level']) =>
+    (message: unknown, ...meta: unknown[]) => {
+      entries.push({ level, message: String(message), meta })
+    }
   const logger: MemoryLogger = {
     entries,
     childContexts,
@@ -52,7 +54,11 @@ export function plugin(name: string, extra: Partial<Plugin> = {}): Plugin {
 }
 
 /** Diretório temporário com arquivos; `cleanup()` apaga tudo. */
-export function tempDir(files: Record<string, string> = {}): { root: string; write: (rel: string, content: string) => string; cleanup: () => void } {
+export function tempDir(files: Record<string, string> = {}): {
+  root: string
+  write: (rel: string, content: string) => string
+  cleanup: () => void
+} {
   const root = mkdtempSync(join(tmpdir(), 'plugin-kit-test-'))
   const write = (rel: string, content: string) => {
     const full = join(root, rel)
@@ -65,7 +71,10 @@ export function tempDir(files: Record<string, string> = {}): { root: string; wri
 }
 
 /** Código ESM de um plugin que exporta `{ name, ...campos }` (hooks viram funções vazias). */
-export function pluginModule(name: string, opts: { version?: string; hooks?: string[]; dependencies?: string[]; extra?: string } = {}): string {
+export function pluginModule(
+  name: string,
+  opts: { version?: string; hooks?: string[]; dependencies?: string[]; extra?: string } = {},
+): string {
   const fields = [`name: ${JSON.stringify(name)}`]
   if (opts.version) fields.push(`version: ${JSON.stringify(opts.version)}`)
   if (opts.dependencies) fields.push(`dependencies: ${JSON.stringify(opts.dependencies)}`)

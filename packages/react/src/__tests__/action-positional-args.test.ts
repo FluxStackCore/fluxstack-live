@@ -6,10 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-const HOOK_SRC = readFileSync(
-  join(__dirname, '..', 'hooks', 'useLiveComponent.ts'),
-  'utf-8',
-)
+const HOOK_SRC = readFileSync(join(__dirname, '..', 'hooks', 'useLiveComponent.ts'), 'utf-8')
 
 describe('action positional-args footgun guard (#49)', () => {
   it('the action proxy collects args with a rest param (so length is observable)', () => {

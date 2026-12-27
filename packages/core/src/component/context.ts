@@ -31,7 +31,14 @@ export interface RoomJoinExtra {
 export type RoomJoinOutcome<TState> = { state: TState; rejected?: false } | { rejected: true; reason: string }
 
 export interface LiveRoomManagerInterface {
-  joinRoom<TState = Record<string, unknown>>(componentId: string, roomId: string, ws: GenericWebSocket, initialState?: TState, options?: RoomJoinOptions, joinContext?: RoomJoinExtra): Promise<RoomJoinOutcome<TState>>
+  joinRoom<TState = Record<string, unknown>>(
+    componentId: string,
+    roomId: string,
+    ws: GenericWebSocket,
+    initialState?: TState,
+    options?: RoomJoinOptions,
+    joinContext?: RoomJoinExtra,
+  ): Promise<RoomJoinOutcome<TState>>
   leaveRoom(componentId: string, roomId: string, leaveReason?: 'leave' | 'disconnect' | 'cleanup'): void | Promise<void>
   cleanupComponent(componentId: string): void | Promise<void>
   emitToRoom(roomId: string, event: string, data: unknown, excludeComponentId?: string): number

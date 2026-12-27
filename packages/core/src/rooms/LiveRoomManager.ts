@@ -256,8 +256,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     const membership: Record<string, unknown> = {}
     // Resolve session: prefer explicit joinContext.session, fall back to
     // ws.data.authContext.session for callers that haven't been updated yet.
-    const session: LiveAuthSession | undefined = joinContext?.session
-      ?? ws?.data?.authContext?.session
+    const session: LiveAuthSession | undefined = joinContext?.session ?? ws?.data?.authContext?.session
     const resolvedUserId = joinContext?.userId ?? session?.id
     if (room.instance) {
       let joinResult: void | false
@@ -313,17 +312,21 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     liveLog('rooms', componentId, `Component '${componentId}' joined room '${roomId}' (${memberCount} members)`)
 
     // Notify other members
-    this.broadcastToRoom(roomId, {
-      type: 'ROOM_SYSTEM',
-      componentId,
+    this.broadcastToRoom(
       roomId,
-      event: '$sub:join',
-      data: {
-        subscriberId: componentId,
-        count: memberCount
+      {
+        type: 'ROOM_SYSTEM',
+        componentId,
+        roomId,
+        event: '$sub:join',
+        data: {
+          subscriberId: componentId,
+          count: memberCount,
+        },
+        timestamp: now,
       },
-      timestamp: now
-    }, componentId)
+      componentId,
+    )
 
     // Propagate to other instances (fire-and-forget)
     this.pubsub?.publishMembership(roomId, 'join', componentId)?.catch(() => {})
@@ -336,7 +339,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * Component leaves a room
    * @param leaveReason - Why the component is leaving. Default: 'leave'
    */
-  async leaveRoom(componentId: string, roomId: string, leaveReason: 'leave' | 'disconnect' | 'cleanup' = 'leave'): Promise<void> {
+  async leaveRoom(
+    componentId: string,
+    roomId: string,
+    leaveReason: 'leave' | 'disconnect' | 'cleanup' = 'leave',
+  ): Promise<void> {
     const room = this.rooms.get(roomId)
     if (!room) return
 
@@ -379,9 +386,9 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       event: '$sub:leave',
       data: {
         subscriberId: componentId,
-        count: memberCount
+        count: memberCount,
       },
-      timestamp: now
+      timestamp: now,
     })
 
     // Propagate to other instances (fire-and-forget)
@@ -408,25 +415,28 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     const room = this.rooms.get(roomId)
     if (!room) return
     clearTimeout(room.emptyTimer)
-    room.emptyTimer = setTimeout(async () => {
-      const currentRoom = this.rooms.get(roomId)
-      if (currentRoom !== room || currentRoom.members.size !== 0) return
+    room.emptyTimer = setTimeout(
+      async () => {
+        const currentRoom = this.rooms.get(roomId)
+        if (currentRoom !== room || currentRoom.members.size !== 0) return
 
-      // Call onDestroy for LiveRoom-backed rooms. Await the result so
-      // Promise<false> is properly honoured, and isolate throws so a
-      // broken onDestroy cannot leave the room in a half-destroyed state.
-      if (currentRoom.instance) {
-        try {
-          const result = await currentRoom.instance.onDestroy()
-          if (result === false) return // Room wants to stay alive
-        } catch (err) {
-          liveWarn('rooms', null, `Room '${roomId}' onDestroy threw: ${errorMessage(err)}. Destroying anyway.`)
+        // Call onDestroy for LiveRoom-backed rooms. Await the result so
+        // Promise<false> is properly honoured, and isolate throws so a
+        // broken onDestroy cannot leave the room in a half-destroyed state.
+        if (currentRoom.instance) {
+          try {
+            const result = await currentRoom.instance.onDestroy()
+            if (result === false) return // Room wants to stay alive
+          } catch (err) {
+            liveWarn('rooms', null, `Room '${roomId}' onDestroy threw: ${errorMessage(err)}. Destroying anyway.`)
+          }
         }
-      }
 
-      this.rooms.delete(roomId)
-      liveLog('rooms', null, `Room '${roomId}' destroyed (empty)`)
-    }, 5 * 60 * 1000)
+        this.rooms.delete(roomId)
+        liveLog('rooms', null, `Room '${roomId}' destroyed (empty)`)
+      },
+      5 * 60 * 1000,
+    )
   }
 
   /**
@@ -465,7 +475,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
             membership: memberEntry.membership,
           })
         } catch (err) {
-          liveWarn('rooms', componentId, `Room '${roomId}' onLeave threw during cleanup: ${errorMessage(err)}. Continuing with remaining rooms.`)
+          liveWarn(
+            'rooms',
+            componentId,
+            `Room '${roomId}' onLeave threw during cleanup: ${errorMessage(err)}. Continuing with remaining rooms.`,
+          )
         }
       }
 
@@ -490,9 +504,9 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         event: '$sub:leave',
         data: {
           subscriberId: componentId,
-          count
+          count,
         },
-        timestamp: now
+        timestamp: now,
       })
     }
   }
@@ -540,14 +554,18 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     this.pubsub?.publish(roomId, event, data)?.catch(() => {})
 
     // 3. Broadcast via WebSocket to frontends
-    return this.broadcastToRoom(roomId, {
-      type: 'ROOM_EVENT',
-      componentId: '',
+    return this.broadcastToRoom(
       roomId,
-      event,
-      data,
-      timestamp: now
-    }, excludeComponentId)
+      {
+        type: 'ROOM_EVENT',
+        componentId: '',
+        roomId,
+        event,
+        data,
+        timestamp: now,
+      },
+      excludeComponentId,
+    )
   }
 
   /**
@@ -562,12 +580,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    *
    * @returns number of members the event was sent to
    */
-  emitToRoomMembers(
-    roomId: string,
-    members: Iterable<string>,
-    event: string,
-    data: unknown,
-  ): number {
+  emitToRoomMembers(roomId: string, members: Iterable<string>, event: string, data: unknown): number {
     const room = this.rooms.get(roomId)
     if (!room) return 0
     const now = Date.now()
@@ -647,12 +660,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
     if (room.deepDiff) {
       // Deep diff: only send fields that actually changed
-      const diff = computeDeepDiff(
-        room.state,
-        patch,
-        0,
-        room.deepDiffDepth,
-      )
+      const diff = computeDeepDiff(room.state, patch, 0, room.deepDiffDepth)
       if (diff === null) return // nothing changed
       actualChanges = diff
 
@@ -707,14 +715,18 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     // Propagate state change to other instances (fire-and-forget)
     this.pubsub?.publishStateChange(roomId, actualChanges)?.catch(() => {})
 
-    this.broadcastToRoom(roomId, {
-      type: 'ROOM_STATE',
-      componentId: '',
+    this.broadcastToRoom(
       roomId,
-      event: '$state:update',
-      data: { state: actualChanges },
-      timestamp: now
-    }, excludeComponentId)
+      {
+        type: 'ROOM_STATE',
+        componentId: '',
+        roomId,
+        event: '$state:update',
+        data: { state: actualChanges },
+        timestamp: now,
+      },
+      excludeComponentId,
+    )
   }
 
   /**
@@ -742,9 +754,8 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
     if (room.codec) {
       // Binary path: encode payload once, build shared tail, prepend per-member header
-      const frameType = message.type === 'ROOM_EVENT' || message.type === 'ROOM_SYSTEM'
-        ? BINARY_ROOM_EVENT
-        : BINARY_ROOM_STATE
+      const frameType =
+        message.type === 'ROOM_EVENT' || message.type === 'ROOM_SYSTEM' ? BINARY_ROOM_EVENT : BINARY_ROOM_STATE
       const event = message.event ?? ''
       const payload = room.codec.encode(message.data)
       const tail = buildRoomFrameTail(roomId, event, payload)
@@ -826,13 +837,13 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       rooms[id] = {
         members: room.members.size,
         createdAt: room.createdAt,
-        lastActivity: room.lastActivity
+        lastActivity: room.lastActivity,
       }
     }
 
     return {
       totalRooms: this.rooms.size,
-      rooms
+      rooms,
     }
   }
 }

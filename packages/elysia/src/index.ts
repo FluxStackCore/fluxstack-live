@@ -118,16 +118,17 @@ export class ElysiaTransport implements LiveTransport {
         // Pre-set on ws.data so handleOpen() can read it before overwriting.
         try {
           const routeData = getRawWs(elysiaWs).data as ElysiaWsRouteData | undefined
-          const origin = routeData?.headers?.get?.('origin')
-            || routeData?.server?.upgrade?.headers?.get?.('origin')
-            || undefined
+          const origin =
+            routeData?.headers?.get?.('origin') || routeData?.server?.upgrade?.headers?.get?.('origin') || undefined
           if (origin) {
             // Pré-preenchimento parcial: handleOpen() lê `origin` e depois
             // sobrescreve ws.data com o LiveWSData completo.
             const partial: Partial<LiveWSData> = { origin }
             ws.data = partial as LiveWSData
           }
-        } catch { /* origin extraction is best-effort */ }
+        } catch {
+          /* origin extraction is best-effort */
+        }
         config.onOpen(ws)
       },
       message(elysiaWs: ElysiaWsLike, rawMessage: unknown) {
@@ -135,9 +136,7 @@ export class ElysiaTransport implements LiveTransport {
         const isBinary = rawMessage instanceof ArrayBuffer || rawMessage instanceof Uint8Array
         // Elysia auto-parses JSON messages (objects, but also `1`, `true`, `null`).
         // LiveServer expects raw strings, so re-stringify everything else.
-        const message = isBinary || typeof rawMessage === 'string'
-          ? rawMessage
-          : JSON.stringify(rawMessage)
+        const message = isBinary || typeof rawMessage === 'string' ? rawMessage : JSON.stringify(rawMessage)
         config.onMessage(ws, message, isBinary)
       },
       close(elysiaWs: ElysiaWsLike, code?: number, reason?: string) {
@@ -274,7 +273,7 @@ function wrapElysiaWs(elysiaWs: ElysiaWsLike): GenericWebSocket {
     },
     get readyState(): 0 | 1 | 2 | 3 {
       return raw.readyState as 0 | 1 | 2 | 3
-    }
+    },
   }
 
   raw.__liveWs = ws

@@ -61,8 +61,12 @@ export class LiveError extends Error {
 /** `error` é um LiveError (e, se informado, com este `code`)? */
 export function isLiveError(error: unknown, code?: AnyLiveErrorCode): error is LiveError {
   // Pelo nome, e não só `instanceof`: servidor e cliente têm cópias próprias da classe.
-  return error instanceof Error && error.name === 'LiveError' && 'code' in error
-    && (code === undefined || error.code === code)
+  return (
+    error instanceof Error &&
+    error.name === 'LiveError' &&
+    'code' in error &&
+    (code === undefined || error.code === code)
+  )
 }
 
 /**

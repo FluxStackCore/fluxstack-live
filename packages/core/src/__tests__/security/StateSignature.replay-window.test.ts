@@ -15,7 +15,10 @@ describe('StateSignature — replay-protection window', () => {
     instances.push(m)
     return m
   }
-  afterEach(() => { instances.forEach(m => m.shutdown()); instances.length = 0 })
+  afterEach(() => {
+    instances.forEach((m) => m.shutdown())
+    instances.length = 0
+  })
 
   it('accepts a fresh signed state once', () => {
     const m = create()

@@ -11,7 +11,12 @@
 
 import type React from 'react'
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
-import type { LiveAuthOptions, LiveConnectionOptions, LiveClientAuth, LiveOutgoingMessage } from '@fluxstack/live-client'
+import type {
+  LiveAuthOptions,
+  LiveConnectionOptions,
+  LiveClientAuth,
+  LiveOutgoingMessage,
+} from '@fluxstack/live-client'
 import { LiveError } from '@fluxstack/live-client'
 import type { WebSocketResponse } from '@fluxstack/live'
 import { acquire as poolAcquire, release as poolRelease, poolKey } from './connectionPool'
@@ -104,18 +109,22 @@ export function LiveComponentsProvider({
       // handshakes (#34). The pool keeps the connection alive for a short
       // grace window after release(), which covers StrictMode's sequential
       // remount.
-      const conn = poolAcquire(key, () => new LiveConnection({
-        url,
-        auth,
-        transport,
-        sseUrl,
-        httpUrl,
-        autoConnect: false,
-        reconnectInterval,
-        maxReconnectAttempts,
-        heartbeatInterval,
-        debug,
-      }))
+      const conn = poolAcquire(
+        key,
+        () =>
+          new LiveConnection({
+            url,
+            auth,
+            transport,
+            sseUrl,
+            httpUrl,
+            autoConnect: false,
+            reconnectInterval,
+            maxReconnectAttempts,
+            heartbeatInterval,
+            debug,
+          }),
+      )
       acquired = true
 
       localConn = conn
@@ -278,11 +287,7 @@ export function LiveComponentsProvider({
     getWebSocket,
   }
 
-  return (
-    <LiveComponentsContext.Provider value={value}>
-      {children}
-    </LiveComponentsContext.Provider>
-  )
+  return <LiveComponentsContext.Provider value={value}>{children}</LiveComponentsContext.Provider>
 }
 
 /**

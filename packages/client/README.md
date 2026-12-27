@@ -34,7 +34,7 @@ import { useLive, onConnectionChange } from '@fluxstack/live-client'
 const counter = useLive('Counter', { count: 0 })
 
 // Listen for state changes
-counter.on(state => {
+counter.on((state) => {
   document.getElementById('count')!.textContent = String(state.count)
 })
 
@@ -42,7 +42,7 @@ counter.on(state => {
 document.getElementById('btn')!.onclick = () => counter.call('increment')
 
 // Connection status
-onConnectionChange(connected => {
+onConnectionChange((connected) => {
   console.log(connected ? 'Online' : 'Offline')
 })
 ```
@@ -62,7 +62,7 @@ const counter = new LiveComponentHandle(conn, 'Counter', {
   initialState: { count: 0 },
 })
 
-counter.onStateChange(state => console.log('Count:', state.count))
+counter.onStateChange((state) => console.log('Count:', state.count))
 await counter.call('increment') // the component must be mounted first
 ```
 
@@ -168,7 +168,7 @@ await uploader.uploadFile(file)
 ```typescript
 import { persistState, getPersistedState, clearPersistedState } from '@fluxstack/live-client'
 
-persistState(true, 'Counter', signedState)     // (enabled, componentName, signedState, room?, userId?)
+persistState(true, 'Counter', signedState) // (enabled, componentName, signedState, room?, userId?)
 const saved = getPersistedState(true, 'Counter')
 clearPersistedState(true, 'Counter')
 ```

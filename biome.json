@@ -7,15 +7,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": [
-      "packages/**",
-      "__tests__/**",
-      "scripts/**",
-      "*.ts",
-      "*.json",
-      "!**/*.yml",
-      "!**/bun.lock"
-    ],
+    "includes": ["packages/**", "__tests__/**", "scripts/**", "*.ts", "*.json", "!**/*.yml", "!**/bun.lock"],
     "ignoreUnknown": true
   },
   "formatter": {
@@ -85,12 +77,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "**/__tests__/**",
-        "**/*.test.ts",
-        "**/*.test.tsx",
-        "__tests__/**"
-      ],
+      "includes": ["**/__tests__/**", "**/*.test.ts", "**/*.test.tsx", "__tests__/**"],
       "linter": {
         "rules": {
           "complexity": {
@@ -115,10 +102,7 @@
       }
     },
     {
-      "includes": [
-        "packages/{core,elysia,express,fastify,redis}/**",
-        "packages/vue/**"
-      ],
+      "includes": ["packages/{core,elysia,express,fastify,redis}/**", "packages/vue/**"],
       "linter": {
         "rules": {
           "correctness": {
@@ -128,9 +112,7 @@
       }
     },
     {
-      "includes": [
-        "scripts/**"
-      ],
+      "includes": ["scripts/**"],
       "linter": {
         "rules": {
           "suspicious": {
@@ -140,10 +122,7 @@
       }
     },
     {
-      "includes": [
-        "packages/core/src/component/LiveComponent.ts",
-        "packages/client/src/state-validator.ts"
-      ],
+      "includes": ["packages/core/src/component/LiveComponent.ts", "packages/client/src/state-validator.ts"],
       "linter": {
         "rules": {
           "correctness": {

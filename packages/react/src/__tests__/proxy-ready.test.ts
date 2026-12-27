@@ -18,10 +18,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { _RESERVED_PROPS } from '../hooks/useLiveComponent'
 
-const HOOK_SRC = readFileSync(
-  join(__dirname, '..', 'hooks', 'useLiveComponent.ts'),
-  'utf-8',
-)
+const HOOK_SRC = readFileSync(join(__dirname, '..', 'hooks', 'useLiveComponent.ts'), 'utf-8')
 
 describe('$ready proxy contract (#35)', () => {
   it('is registered as a reserved prop', () => {

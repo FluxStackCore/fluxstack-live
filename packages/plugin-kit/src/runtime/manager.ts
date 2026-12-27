@@ -203,11 +203,11 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
     const results: PluginHookResult[] = []
     const loadOrder = this.registry.getLoadOrder()
     const enabledPlugins = this.getEnabledPlugins()
-    const enabledSet = new Set(enabledPlugins.map(p => p.name))
+    const enabledSet = new Set(enabledPlugins.map((p) => p.name))
 
     this.logger.debug(`Executing hook '${hook}' on ${enabledPlugins.length} plugins`, {
       hook,
-      plugins: enabledPlugins.map(p => p.name),
+      plugins: enabledPlugins.map((p) => p.name),
       parallel,
       timeout,
     })
@@ -228,9 +228,9 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
     try {
       if (parallel) {
         const promises = loadOrder
-          .map(name => this.registry.get(name))
+          .map((name) => this.registry.get(name))
           .filter(Boolean)
-          .map(plugin => executePlugin(plugin!))
+          .map((plugin) => executePlugin(plugin!))
 
         const settled = await Promise.allSettled(promises)
 
@@ -256,14 +256,11 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
           results.push(result)
 
           if (!result.success && stopOnError) {
-            this.logger.error(
-              `Hook execution stopped due to error in plugin '${plugin.name}'`,
-              {
-                hook,
-                plugin: plugin.name,
-                error: result.error,
-              },
-            )
+            this.logger.error(`Hook execution stopped due to error in plugin '${plugin.name}'`, {
+              hook,
+              plugin: plugin.name,
+              error: result.error,
+            })
             break
           }
         }
@@ -379,19 +376,16 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
         lastError = error instanceof Error ? error : new Error(String(error))
         attempt++
 
-        this.logger.warn(
-          `Plugin '${plugin.name}' hook '${hook}' failed (attempt ${attempt}/${retries + 1})`,
-          {
-            plugin: plugin.name,
-            hook,
-            error: lastError.message,
-            attempt,
-          },
-        )
+        this.logger.warn(`Plugin '${plugin.name}' hook '${hook}' failed (attempt ${attempt}/${retries + 1})`, {
+          plugin: plugin.name,
+          hook,
+          error: lastError.message,
+          attempt,
+        })
 
         if (attempt <= retries) {
           // Exponential backoff
-          await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt - 1) * 1000))
+          await new Promise((resolve) => setTimeout(resolve, Math.pow(2, attempt - 1) * 1000))
         }
       }
     }
@@ -433,7 +427,7 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
     const enabledNames = this.settings.enabled ?? []
     const disabledNames = this.settings.disabled ?? []
 
-    return allPlugins.filter(plugin => {
+    return allPlugins.filter((plugin) => {
       if (disabledNames.includes(plugin.name)) {
         return false
       }
@@ -478,21 +472,12 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
   private getPluginContext(pluginName: string): PluginContext<TConfig> {
     const context = this.contexts.get(pluginName)
     if (!context) {
-      throw new PluginError(
-        `Plugin context not found for '${pluginName}'`,
-        'PLUGIN_CONTEXT_NOT_FOUND',
-        500,
-      )
+      throw new PluginError(`Plugin context not found for '${pluginName}'`, 'PLUGIN_CONTEXT_NOT_FOUND', 500)
     }
     return context
   }
 
-  private updatePluginMetrics(
-    pluginName: string,
-    hook: PluginHook,
-    duration: number,
-    success: boolean,
-  ): void {
+  private updatePluginMetrics(pluginName: string, hook: PluginHook, duration: number, success: boolean): void {
     const metrics = this.metrics.get(pluginName)
     if (!metrics) return
 
@@ -516,10 +501,7 @@ export class PluginManager<TConfig = unknown> extends EventEmitter {
 /**
  * Create a RequestContext from an HTTP Request.
  */
-export function createRequestContext(
-  request: Request,
-  additionalData: Record<string, unknown> = {},
-): RequestContext {
+export function createRequestContext(request: Request, additionalData: Record<string, unknown> = {}): RequestContext {
   const url = parseRequestURL(request)
 
   return {

@@ -42,7 +42,14 @@
     "directory": "packages/client"
   },
   "license": "MIT",
-  "keywords": ["websocket", "client", "realtime", "state-sync", "live-components", "fluxstack"],
+  "keywords": [
+    "websocket",
+    "client",
+    "realtime",
+    "state-sync",
+    "live-components",
+    "fluxstack"
+  ],
   "engines": {
     "node": ">=18.0.0"
   }

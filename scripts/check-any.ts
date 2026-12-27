@@ -27,14 +27,13 @@ function walk(dir: string, out: string[]): void {
     const full = join(dir, name)
     const st = statSync(full)
     if (st.isDirectory()) walk(full, out)
-    else if (/\.(ts|tsx)$/.test(name) && !/\.(test|spec|bench)\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(full)
+    else if (/\.(ts|tsx)$/.test(name) && !/\.(test|spec|bench)\.tsx?$/.test(name) && !name.endsWith('.d.ts'))
+      out.push(full)
   }
 }
 
 function stripComments(src: string): string {
-  return src
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
-    .replace(/(^|[^:])\/\/.*$/gm, '$1')
+  return src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, '$1')
 }
 
 function countPackage(pkg: string): { total: number; hits: string[] } {
@@ -53,7 +52,9 @@ function countPackage(pkg: string): { total: number; hits: string[] } {
   return { total: hits.length, hits }
 }
 
-const pkgs = readdirSync(PACKAGES).filter((p) => statSync(join(PACKAGES, p)).isDirectory()).sort()
+const pkgs = readdirSync(PACKAGES)
+  .filter((p) => statSync(join(PACKAGES, p)).isDirectory())
+  .sort()
 const args = process.argv.slice(2)
 
 if (args[0] === '--list') {

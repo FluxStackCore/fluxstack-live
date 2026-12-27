@@ -95,27 +95,31 @@ Composable to use a Live Component. Returns reactive state that auto-syncs with 
 
 ```typescript
 const {
-  state,       // DeepReadonly<TState> - reactive, use in templates
-  mounted,     // Ref<boolean> - component mounted on server
-  mounting,    // Ref<boolean> - currently mounting
+  state, // DeepReadonly<TState> - reactive, use in templates
+  mounted, // Ref<boolean> - component mounted on server
+  mounting, // Ref<boolean> - currently mounting
   rehydrating, // Ref<boolean> - COMPONENT_REHYDRATE in flight
   signedState, // Ref<SignedState | null> - latest server-signed state
-  connected,   // Ref<boolean> - WebSocket connected
-  error,       // Ref<string | null> - last error
-  errorCode,   // Ref<AnyLiveErrorCode | null> - its code (e.g. 'AUTH_DENIED')
+  connected, // Ref<boolean> - WebSocket connected
+  error, // Ref<string | null> - last error
+  errorCode, // Ref<AnyLiveErrorCode | null> - its code (e.g. 'AUTH_DENIED')
   componentId, // Ref<string | null> - server-assigned ID
-  call,        // (action, payload?) => Promise<R> - call server action
-  mount,       // () => Promise<void> - manual mount
-  unmount,     // () => Promise<void> - manual unmount
-} = useLive('Counter', { count: 0 }, {
-  room: 'optional-room',
-  userId: 'user-123',
-  autoMount: true,    // Mount when connected (default: true)
-  debug: false,       // Log to console (default: false)
-  persistState: true, // Rehydrate after reconnect/reload (default: true)
-  persistKey: 'item-1', // Saved-state identity; default: room + user + initial state
-  onRehydrate: () => {},
-})
+  call, // (action, payload?) => Promise<R> - call server action
+  mount, // () => Promise<void> - manual mount
+  unmount, // () => Promise<void> - manual unmount
+} = useLive(
+  'Counter',
+  { count: 0 },
+  {
+    room: 'optional-room',
+    userId: 'user-123',
+    autoMount: true, // Mount when connected (default: true)
+    debug: false, // Log to console (default: false)
+    persistState: true, // Rehydrate after reconnect/reload (default: true)
+    persistKey: 'item-1', // Saved-state identity; default: room + user + initial state
+    onRehydrate: () => {},
+  },
+)
 ```
 
 After a reconnection the composable sends `COMPONENT_REHYDRATE` with the latest

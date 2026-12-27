@@ -11,13 +11,27 @@ import { RedisClusterAdapter } from '../RedisClusterAdapter'
 /** Minimal ioredis stub: just enough for the adapter constructor + publish. */
 function fakeRedis(): any {
   return {
-    duplicate() { return fakeRedis() },
-    on() { return this },
-    publish() { return Promise.resolve(1) },
-    set() { return Promise.resolve('OK') },
-    get() { return Promise.resolve(null) },
-    del() { return Promise.resolve(1) },
-    quit() { return Promise.resolve('OK') },
+    duplicate() {
+      return fakeRedis()
+    },
+    on() {
+      return this
+    },
+    publish() {
+      return Promise.resolve(1)
+    },
+    set() {
+      return Promise.resolve('OK')
+    },
+    get() {
+      return Promise.resolve(null)
+    },
+    del() {
+      return Promise.resolve(1)
+    },
+    quit() {
+      return Promise.resolve('OK')
+    },
   }
 }
 
@@ -28,26 +42,38 @@ function makeAdapter() {
 /** Capture published messages by spying on redis.publish. */
 function withCapturedPublish(adapter: any): any[] {
   const sent: any[] = []
-  adapter.redis.publish = (_ch: string, raw: string) => { sent.push(JSON.parse(raw)); return Promise.resolve(1) }
+  adapter.redis.publish = (_ch: string, raw: string) => {
+    sent.push(JSON.parse(raw))
+    return Promise.resolve(1)
+  }
   return sent
 }
 
 describe('RedisClusterAdapter — delta dedup + ordering', () => {
   let a: any
-  beforeEach(() => { a = makeAdapter() })
+  beforeEach(() => {
+    a = makeAdapter()
+  })
 
   it('publishDelta stamps a monotonic per-component seq', async () => {
     const sent = withCapturedPublish(a)
     await a.publishDelta('c1', 'Counter', { x: 1 })
     await a.publishDelta('c1', 'Counter', { x: 2 })
     await a.publishDelta('c2', 'Other', { y: 1 })
-    expect(sent.map(m => m.seq)).toEqual([1, 2, 1]) // per-component counters
+    expect(sent.map((m) => m.seq)).toEqual([1, 2, 1]) // per-component counters
   })
 
   it('relays a fresh delta exactly once', () => {
     const seen: any[] = []
     a.onDelta((id: string, _n: string, delta: any) => seen.push({ id, delta }))
-    a.handleDelta({ type: 'delta', origin: 'other', componentId: 'c1', componentName: 'Counter', delta: { x: 1 }, seq: 1 })
+    a.handleDelta({
+      type: 'delta',
+      origin: 'other',
+      componentId: 'c1',
+      componentName: 'Counter',
+      delta: { x: 1 },
+      seq: 1,
+    })
     expect(seen).toHaveLength(1)
   })
 

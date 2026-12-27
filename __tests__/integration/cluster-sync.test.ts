@@ -105,7 +105,7 @@ function createTestRegistryWithCluster(cluster: RedisClusterAdapter) {
 // ===== Utility =====
 
 function wait(ms: number) {
-  return new Promise(resolve => setTimeout(resolve, ms))
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /**
@@ -146,7 +146,7 @@ describe.skipIf(!REDIS_UP)('Cluster Sync - Integration (Real Redis)', () => {
     } catch {
       throw new Error(
         `Redis not available at ${REDIS_HOST}:${REDIS_PORT}. ` +
-        `Run: docker run -d --name fluxstack-test-redis -p ${REDIS_PORT}:6379 redis:7-alpine`
+          `Run: docker run -d --name fluxstack-test-redis -p ${REDIS_PORT}:6379 redis:7-alpine`,
       )
     }
   })
@@ -203,7 +203,9 @@ describe.skipIf(!REDIS_UP)('Cluster Sync - Integration (Real Redis)', () => {
     await clusterB.shutdown()
 
     // Flush and disconnect
-    try { await redisA.flushdb() } catch {}
+    try {
+      await redisA.flushdb()
+    } catch {}
     redisA.disconnect()
     redisB.disconnect()
 
@@ -327,12 +329,18 @@ describe.skipIf(!REDIS_UP)('Cluster Sync - Integration (Real Redis)', () => {
     await registryA.executeAction(resultA.componentId, 'increment', {})
 
     // Espera a propagação via Redis pub/sub
-    await waitFor(() => wsB._messages.some(m => m.includes('"STATE_DELTA"')))
+    await waitFor(() => wsB._messages.some((m) => m.includes('"STATE_DELTA"')))
 
     // Server B's WS should have received the STATE_DELTA
     const deltaMessages = wsB._messages
-      .map(m => { try { return JSON.parse(m) } catch { return null } })
-      .filter(m => m?.type === 'STATE_DELTA')
+      .map((m) => {
+        try {
+          return JSON.parse(m)
+        } catch {
+          return null
+        }
+      })
+      .filter((m) => m?.type === 'STATE_DELTA')
 
     expect(deltaMessages.length).toBeGreaterThanOrEqual(1)
     expect(deltaMessages[0].componentId).toBe(resultA.componentId)

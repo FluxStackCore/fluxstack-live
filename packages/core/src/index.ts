@@ -29,7 +29,13 @@ export { LIVE_SESSION_HEADER } from './transport/http-common'
 export type { SseTransportOptions } from './transport/sse'
 export { nodeToFetchRequest, writeFetchResponse, handleNodeWithFetch } from './transport/node-bridge'
 export type { NodeRequestLike, NodeResponseLike } from './transport/node-bridge'
-export { queueWsMessage, sendImmediate, sendBinaryImmediate, getBatcherStats, setResyncHandler } from './transport/WsSendBatcher'
+export {
+  queueWsMessage,
+  sendImmediate,
+  sendBinaryImmediate,
+  getBatcherStats,
+  setResyncHandler,
+} from './transport/WsSendBatcher'
 
 // ===== Protocol Messages =====
 export type {
@@ -138,7 +144,12 @@ export {
 } from './monitoring/PerformanceMonitor'
 
 // ===== Connection =====
-export { WebSocketConnectionManager, type ConnectionConfig, type ConnectionMetrics, type ConnectionHealth } from './connection/WebSocketConnectionManager'
+export {
+  WebSocketConnectionManager,
+  type ConnectionConfig,
+  type ConnectionMetrics,
+  type ConnectionHealth,
+} from './connection/WebSocketConnectionManager'
 export { ConnectionRateLimiter, RateLimiterRegistry } from './connection/RateLimiter'
 
 // ===== File Upload =====
@@ -153,7 +164,12 @@ export {
 } from './component/ComponentRegistry'
 
 // ===== DI Context =====
-export { setLiveComponentContext, getLiveComponentContext, type LiveComponentContext, type LiveRoomManagerInterface } from './component/context'
+export {
+  setLiveComponentContext,
+  getLiveComponentContext,
+  type LiveComponentContext,
+  type LiveRoomManagerInterface,
+} from './component/context'
 
 // ===== Cluster Adapter =====
 export type {

@@ -59,14 +59,17 @@ describe('generateId', () => {
         generateId()
       }
       const elapsed = performance.now() - start
-      console.log(`generateId: ${count} IDs in ${elapsed.toFixed(2)}ms (${(elapsed / count * 1000).toFixed(2)}µs/id)`)
+      console.log(`generateId: ${count} IDs in ${elapsed.toFixed(2)}ms (${((elapsed / count) * 1000).toFixed(2)}µs/id)`)
       expect(elapsed).toBeLessThan(200)
     })
 
     it('compares with crypto.randomUUID()', () => {
       const count = 100_000
       // warmup both
-      for (let i = 0; i < 1000; i++) { generateId(); crypto.randomUUID() }
+      for (let i = 0; i < 1000; i++) {
+        generateId()
+        crypto.randomUUID()
+      }
 
       const startUUID = performance.now()
       for (let i = 0; i < count; i++) {
@@ -80,8 +83,8 @@ describe('generateId', () => {
       }
       const elapsedId = performance.now() - startId
 
-      console.log(`crypto.randomUUID(): ${elapsedUUID.toFixed(2)}ms (${(36 * count / 1024).toFixed(0)}KB output)`)
-      console.log(`generateId():        ${elapsedId.toFixed(2)}ms (${(8 * count / 1024).toFixed(0)}KB output)`)
+      console.log(`crypto.randomUUID(): ${elapsedUUID.toFixed(2)}ms (${((36 * count) / 1024).toFixed(0)}KB output)`)
+      console.log(`generateId():        ${elapsedId.toFixed(2)}ms (${((8 * count) / 1024).toFixed(0)}KB output)`)
       console.log(`Speed ratio: ${(elapsedUUID / elapsedId).toFixed(2)}x`)
       console.log(`Size ratio:  ${(36 / 8).toFixed(1)}x smaller`)
     })

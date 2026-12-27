@@ -58,7 +58,6 @@ export class ExpressTransport implements LiveTransport {
   }
 
   registerWebSocket(config: WebSocketConfig): void {
-
     this.wss = new WebSocketServer({
       server: this.httpServer,
       path: config.path,
@@ -285,10 +284,7 @@ export interface ExpressLiveResult {
  * httpServer.listen(3000)
  * ```
  */
-export async function expressLive(
-  app: Express,
-  options: ExpressLiveOptions = {},
-): Promise<ExpressLiveResult> {
+export async function expressLive(app: Express, options: ExpressLiveOptions = {}): Promise<ExpressLiveResult> {
   const { LiveServer } = await import('@fluxstack/live')
   const { createServer } = await import('http')
 

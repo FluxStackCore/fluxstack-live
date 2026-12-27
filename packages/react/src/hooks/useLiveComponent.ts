@@ -35,17 +35,22 @@ import {
   toRecord,
 } from '@fluxstack/live-client'
 import type { RoomProxy, RoomServerMessage } from '@fluxstack/live-client'
-import type { ActionCallArgs, ActionCallResult, AnyLiveErrorCode, SignedState, WebSocketResponse } from '@fluxstack/live'
+import type {
+  ActionCallArgs,
+  ActionCallResult,
+  AnyLiveErrorCode,
+  SignedState,
+  WebSocketResponse,
+} from '@fluxstack/live'
 import { generateId } from '@fluxstack/live-client'
 import { computeStatus, notReadyError as makeNotReadyError } from './readiness'
 
-const errorMessage = (err: unknown): string => err instanceof Error ? err.message : String(err)
+const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 // ===== Deep Merge (always-on, retrocompatible) =====
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v)
-    && Object.getPrototypeOf(v) === Object.prototype
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 }
 
 /**
@@ -136,7 +141,7 @@ type DefaultEventMap = Record<string, unknown>
 export interface LiveComponentProxy<
   TState extends object,
   TRoomState = DefaultRoomState,
-  TRoomEvents extends object = DefaultEventMap
+  TRoomEvents extends object = DefaultEventMap,
 > {
   readonly $state: TState
   readonly $connected: boolean
@@ -187,11 +192,9 @@ export interface LiveComponentProxyWithBroadcasts<
   TState extends object,
   TBroadcasts extends object = DefaultEventMap,
   TRoomState = DefaultRoomState,
-  TRoomEvents extends object = DefaultEventMap
+  TRoomEvents extends object = DefaultEventMap,
 > extends Omit<LiveComponentProxy<TState, TRoomState, TRoomEvents>, '$onBroadcast'> {
-  $onBroadcast: <T extends TBroadcasts = TBroadcasts>(
-    handler: (event: BroadcastEvent<T>) => void
-  ) => void
+  $onBroadcast: <T extends TBroadcasts = TBroadcasts>(handler: (event: BroadcastEvent<T>) => void) => void
 }
 
 /** Resposta de uma action, com o `result` já tipado. */
@@ -221,16 +224,22 @@ export type LiveProxy<
   TState extends object,
   TActions = {},
   TRoomState = DefaultRoomState,
-  TRoomEvents extends object = DefaultEventMap
-> = TState & Omit<LiveComponentProxy<TState, TRoomState, TRoomEvents>, ByNameKeys> & LiveCallsByName<TActions> & TActions
+  TRoomEvents extends object = DefaultEventMap,
+> = TState &
+  Omit<LiveComponentProxy<TState, TRoomState, TRoomEvents>, ByNameKeys> &
+  LiveCallsByName<TActions> &
+  TActions
 
 export type LiveProxyWithBroadcasts<
   TState extends object,
   TActions = {},
   TBroadcasts extends object = DefaultEventMap,
   TRoomState = DefaultRoomState,
-  TRoomEvents extends object = DefaultEventMap
-> = TState & Omit<LiveComponentProxyWithBroadcasts<TState, TBroadcasts, TRoomState, TRoomEvents>, ByNameKeys> & LiveCallsByName<TActions> & TActions
+  TRoomEvents extends object = DefaultEventMap,
+> = TState &
+  Omit<LiveComponentProxyWithBroadcasts<TState, TBroadcasts, TRoomState, TRoomEvents>, ByNameKeys> &
+  LiveCallsByName<TActions> &
+  TActions
 
 export interface HybridComponentOptions<TState = Record<string, unknown>> {
   room?: string
@@ -266,11 +275,36 @@ export interface UseLiveComponentOptions<TState = Record<string, unknown>> exten
 // ===== Reserved Props =====
 
 const RESERVED_PROPS = new Set([
-  '$state', '$connected', '$ready', '$loading', '$error', '$errorCode', '$status', '$componentId', '$dirty', '$authenticated', '$auth',
-  '$call', '$callAndWait', '$fire', '$mount', '$unmount', '$refresh', '$set', '$onBroadcast', '$updateLocal',
-  '$room', '$rooms', '$field', '$sync',
-  'then', 'toJSON', 'valueOf', 'toString',
-  Symbol.toStringTag, Symbol.iterator,
+  '$state',
+  '$connected',
+  '$ready',
+  '$loading',
+  '$error',
+  '$errorCode',
+  '$status',
+  '$componentId',
+  '$dirty',
+  '$authenticated',
+  '$auth',
+  '$call',
+  '$callAndWait',
+  '$fire',
+  '$mount',
+  '$unmount',
+  '$refresh',
+  '$set',
+  '$onBroadcast',
+  '$updateLocal',
+  '$room',
+  '$rooms',
+  '$field',
+  '$sync',
+  'then',
+  'toJSON',
+  'valueOf',
+  'toString',
+  Symbol.toStringTag,
+  Symbol.iterator,
 ])
 
 /** @internal Exposed for tests. Subject to change without notice. */
@@ -290,7 +324,7 @@ function createStore<T>(initialState: T) {
       state: initialState,
       status: 'disconnected',
       updateState: (newState: T) => set({ state: newState, status: 'synced' }),
-    }))
+    })),
   )
 }
 
@@ -311,7 +345,7 @@ export function useLiveComponent<
   TActions = {},
   TBroadcasts extends object = DefaultEventMap,
   TRoomState = DefaultRoomState,
-  TRoomEvents extends object = DefaultEventMap
+  TRoomEvents extends object = DefaultEventMap,
 >(
   componentName: string,
   initialState: TState,
@@ -380,7 +414,10 @@ export function useLiveComponent<
     () => persistenceKey({ component: componentName, room, userId, props: mountProps, persistKey }),
     [componentName, room, userId, mountProps, persistKey],
   )
-  const propsDigest = useMemo(() => persistenceKey({ component: componentName, props: mountProps }), [componentName, mountProps])
+  const propsDigest = useMemo(
+    () => persistenceKey({ component: componentName, props: mountProps }),
+    [componentName, mountProps],
+  )
   // Assinatura mais recente desta instância: numa reconexão vale mais que o
   // localStorage, que componentes idênticos na mesma página compartilham.
   const latestSignedRef = useRef<SignedState | null>(null)
@@ -416,9 +453,12 @@ export function useLiveComponent<
     updateState(mountPropsRef.current)
   }, [propsDigest, updateState])
 
-  const log = useCallback((msg: string, data?: unknown) => {
-    if (debug) console.log(`[${componentName}] ${msg}`, data || '')
-  }, [debug, componentName])
+  const log = useCallback(
+    (msg: string, data?: unknown) => {
+      if (debug) console.log(`[${componentName}] ${msg}`, data || '')
+    },
+    [debug, componentName],
+  )
 
   // ===== Set Property =====
   // Lido por timers: o valor no fechamento seria o de quando a tecla foi digitada.
@@ -427,36 +467,47 @@ export function useLiveComponent<
   /** Campos alterados sem componente montado: saem assim que ele montar. */
   const deferredKeys = useRef<Set<keyof TState>>(new Set())
 
-  const sendPending = useCallback(async (key: keyof TState) => {
-    const change = pendingChanges.current.get(key)
-    if (!change || change.synced) return
-    const id = lastComponentIdRef.current
-    if (!id || !mountedRef.current || !connectedRef.current) {
-      deferredKeys.current.add(key)
-      return
-    }
-    try {
-      await sendMessageAndWait(clientMessages.callAction(id, 'setValue', { key, value: change.value }), 5000)
-      change.synced = true
-    } catch (err) {
-      // Só descarta o que falhou, não o que foi digitado enquanto isso.
-      if (pendingChanges.current.get(key) === change) pendingChanges.current.delete(key)
-      setFailure(toFailure(err))
-    }
-  }, [sendMessageAndWait])
+  const sendPending = useCallback(
+    async (key: keyof TState) => {
+      const change = pendingChanges.current.get(key)
+      if (!change || change.synced) return
+      const id = lastComponentIdRef.current
+      if (!id || !mountedRef.current || !connectedRef.current) {
+        deferredKeys.current.add(key)
+        return
+      }
+      try {
+        await sendMessageAndWait(clientMessages.callAction(id, 'setValue', { key, value: change.value }), 5000)
+        change.synced = true
+      } catch (err) {
+        // Só descarta o que falhou, não o que foi digitado enquanto isso.
+        if (pendingChanges.current.get(key) === change) pendingChanges.current.delete(key)
+        setFailure(toFailure(err))
+      }
+    },
+    [sendMessageAndWait],
+  )
 
-  const setProperty = useCallback(async <K extends keyof TState>(key: K, value: unknown) => {
-    const timer = debounceTimers.current.get(key)
-    if (timer) clearTimeout(timer)
+  const setProperty = useCallback(
+    async <K extends keyof TState>(key: K, value: unknown) => {
+      const timer = debounceTimers.current.get(key)
+      if (timer) clearTimeout(timer)
 
-    pendingChanges.current.set(key, { value, synced: false })
+      pendingChanges.current.set(key, { value, synced: false })
 
-    if (syncMode === 'immediate') {
-      await sendPending(key)
-    } else if (syncMode === 'debounced') {
-      debounceTimers.current.set(key, setTimeout(() => { void sendPending(key) }, debounce))
-    }
-  }, [sendPending, debounce, syncMode])
+      if (syncMode === 'immediate') {
+        await sendPending(key)
+      } else if (syncMode === 'debounced') {
+        debounceTimers.current.set(
+          key,
+          setTimeout(() => {
+            void sendPending(key)
+          }, debounce),
+        )
+      }
+    },
+    [sendPending, debounce, syncMode],
+  )
 
   useEffect(() => {
     if (!componentId || !connected) return
@@ -518,7 +569,20 @@ export function useLiveComponent<
       setLoading(false)
       mountingRef.current = false
     }
-  }, [connected, componentName, initialState, room, userId, sendMessageAndWait, updateState, log, onMount, onError, fallbackToLocal, mountFailed])
+  }, [
+    connected,
+    componentName,
+    initialState,
+    room,
+    userId,
+    sendMessageAndWait,
+    updateState,
+    log,
+    onMount,
+    onError,
+    fallbackToLocal,
+    mountFailed,
+  ])
 
   mountFnRef.current = mount
 
@@ -583,32 +647,41 @@ export function useLiveComponent<
     makeNotReadyError(action, componentName, { connected, rehydrating, loading, error, componentId })
 
   // ===== Call Action =====
-  const call = useCallback(async (action: string, payload?: unknown) => {
-    const id = componentId || lastComponentIdRef.current
-    if (!id || !connected) throw notReadyError(action)
+  const call = useCallback(
+    async (action: string, payload?: unknown) => {
+      const id = componentId || lastComponentIdRef.current
+      if (!id || !connected) throw notReadyError(action)
 
-    const response = await sendMessageAndWait(clientMessages.callAction(id, action, payload), 5000)
+      const response = await sendMessageAndWait(clientMessages.callAction(id, action, payload), 5000)
 
-    if (!response.success) throw responseError(response, 'Action failed')
-  }, [componentId, connected, sendMessageAndWait])
+      if (!response.success) throw responseError(response, 'Action failed')
+    },
+    [componentId, connected, sendMessageAndWait],
+  )
 
-  const callAndWait = useCallback(async <R = WebSocketResponse>(action: string, payload?: unknown, timeout = 10000): Promise<R> => {
-    const id = componentId || lastComponentIdRef.current
-    if (!id || !connected) throw notReadyError(action)
+  const callAndWait = useCallback(
+    async <R = WebSocketResponse>(action: string, payload?: unknown, timeout = 10000): Promise<R> => {
+      const id = componentId || lastComponentIdRef.current
+      if (!id || !connected) throw notReadyError(action)
 
-    const response = await sendMessageAndWait(clientMessages.callAction(id, action, payload), timeout)
+      const response = await sendMessageAndWait(clientMessages.callAction(id, action, payload), timeout)
 
-    // Contrato histórico: devolve a resposta inteira; o chamador escolhe R.
-    return response as R
-  }, [componentId, connected, sendMessageAndWait])
+      // Contrato histórico: devolve a resposta inteira; o chamador escolhe R.
+      return response as R
+    },
+    [componentId, connected, sendMessageAndWait],
+  )
 
   // ===== Fire (fire-and-forget, no response) =====
-  const fire = useCallback((action: string, payload?: unknown) => {
-    const id = componentId || lastComponentIdRef.current
-    if (!id || !connected) return
+  const fire = useCallback(
+    (action: string, payload?: unknown) => {
+      const id = componentId || lastComponentIdRef.current
+      if (!id || !connected) return
 
-    sendMessage(clientMessages.callAction(id, action, payload, false)).catch(() => {})
-  }, [componentId, connected, sendMessage])
+      sendMessage(clientMessages.callAction(id, action, payload, false)).catch(() => {})
+    },
+    [componentId, connected, sendMessage],
+  )
 
   // ===== Refresh =====
   const refresh = useCallback(async () => {
@@ -620,66 +693,73 @@ export function useLiveComponent<
   // ===== Sync =====
   // Envia já o que ainda não chegou ao servidor, sem esperar o debounce de cada campo.
   const sync = useCallback(async () => {
-    await Promise.all([...pendingChanges.current].map(async ([key, change]) => {
-      if (change.synced) return
-      const timer = debounceTimers.current.get(key)
-      if (timer) clearTimeout(timer)
-      await sendPending(key)
-      // O que foi digitado durante o envio continua valendo.
-      if (localFieldValues.current.get(key) === change.value) localFieldValues.current.delete(key)
-    }))
+    await Promise.all(
+      [...pendingChanges.current].map(async ([key, change]) => {
+        if (change.synced) return
+        const timer = debounceTimers.current.get(key)
+        if (timer) clearTimeout(timer)
+        await sendPending(key)
+        // O que foi digitado durante o envio continua valendo.
+        if (localFieldValues.current.get(key) === change.value) localFieldValues.current.delete(key)
+      }),
+    )
   }, [sendPending])
 
   // ===== Field Binding =====
-  const createFieldBinding = useCallback(<K extends keyof TState>(
-    key: K,
-    opts: FieldOptions = {},
-  ): FieldBinding => {
-    const { syncOn = 'change', debounce: fieldDebounce = debounce, transform } = opts
-    fieldOptionsRef.current.set(key, opts)
+  const createFieldBinding = useCallback(
+    <K extends keyof TState>(key: K, opts: FieldOptions = {}): FieldBinding => {
+      const { syncOn = 'change', debounce: fieldDebounce = debounce, transform } = opts
+      fieldOptionsRef.current.set(key, opts)
 
-    // Digitado e ainda não aceito pelo servidor vale mais que o estado: sem isto o
-    // texto sumia do campo quando o envio não podia sair (componente não montado).
-    const pending = pendingChanges.current.get(key)
-    const currentValue = localFieldValues.current.has(key)
-      ? localFieldValues.current.get(key)
-      : pending && !pending.synced ? pending.value : stateData[key]
+      // Digitado e ainda não aceito pelo servidor vale mais que o estado: sem isto o
+      // texto sumia do campo quando o envio não podia sair (componente não montado).
+      const pending = pendingChanges.current.get(key)
+      const currentValue = localFieldValues.current.has(key)
+        ? localFieldValues.current.get(key)
+        : pending && !pending.synced
+          ? pending.value
+          : stateData[key]
 
-    return {
-      name: String(key),
-      value: toInputValue(currentValue),
+      return {
+        name: String(key),
+        value: toInputValue(currentValue),
 
-      onChange: (e: FieldChangeEvent) => {
-        let value: unknown = e.target.value
-        if (e.target.type === 'checkbox') value = e.target.checked
-        if (transform) value = transform(value)
+        onChange: (e: FieldChangeEvent) => {
+          let value: unknown = e.target.value
+          if (e.target.type === 'checkbox') value = e.target.checked
+          if (transform) value = transform(value)
 
-        localFieldValues.current.set(key, value)
-        setLocalVersion(v => v + 1)
-        pendingChanges.current.set(key, { value, synced: false })
+          localFieldValues.current.set(key, value)
+          setLocalVersion((v) => v + 1)
+          pendingChanges.current.set(key, { value, synced: false })
 
-        if (syncOn === 'change') {
-          const timer = debounceTimers.current.get(key)
-          if (timer) clearTimeout(timer)
-          debounceTimers.current.set(key, setTimeout(async () => {
-            await setProperty(key, value)
-            localFieldValues.current.delete(key)
-          }, fieldDebounce))
-        }
-      },
-
-      onBlur: () => {
-        if (syncOn === 'blur') {
-          const value = localFieldValues.current.get(key)
-          if (value !== undefined && value !== stateData[key]) {
-            setProperty(key, value).then(() => {
-              localFieldValues.current.delete(key)
-            })
+          if (syncOn === 'change') {
+            const timer = debounceTimers.current.get(key)
+            if (timer) clearTimeout(timer)
+            debounceTimers.current.set(
+              key,
+              setTimeout(async () => {
+                await setProperty(key, value)
+                localFieldValues.current.delete(key)
+              }, fieldDebounce),
+            )
           }
-        }
-      },
-    }
-  }, [stateData, debounce, setProperty, localVersion])
+        },
+
+        onBlur: () => {
+          if (syncOn === 'blur') {
+            const value = localFieldValues.current.get(key)
+            if (value !== undefined && value !== stateData[key]) {
+              setProperty(key, value).then(() => {
+                localFieldValues.current.delete(key)
+              })
+            }
+          }
+        },
+      }
+    },
+    [stateData, debounce, setProperty, localVersion],
+  )
 
   // Tracks whether this hook instance is still mounted. Async callbacks
   // (rehydrate().then, setTimeout) and the message callback consult it, so a
@@ -691,7 +771,9 @@ export function useLiveComponent<
   const hookAliveRef = useRef(true)
   useEffect(() => {
     hookAliveRef.current = true
-    return () => { hookAliveRef.current = false }
+    return () => {
+      hookAliveRef.current = false
+    }
   }, [])
 
   // ===== Register with WebSocket =====
@@ -706,7 +788,9 @@ export function useLiveComponent<
       // unmount and unregister(). Dropping it avoids poisoning zustand with
       // state that will resurface on the next mount.
       if (!hookAliveRef.current) return
-      const persistSigned = (signedState: SignedState) => { rememberSignedRef.current(signedState) }
+      const persistSigned = (signedState: SignedState) => {
+        rememberSignedRef.current(signedState)
+      }
       switch (message.type) {
         case 'STATE_UPDATE': {
           const update = readStateUpdate(message)
@@ -804,8 +888,16 @@ export function useLiveComponent<
 
   // ===== Auto Mount =====
   useEffect(() => {
-    if (connected && autoMount && !mountedRef.current && !componentId && !mountingRef.current && !rehydrating && !mountFailed) {
-      rehydrate().then(ok => {
+    if (
+      connected &&
+      autoMount &&
+      !mountedRef.current &&
+      !componentId &&
+      !mountingRef.current &&
+      !rehydrating &&
+      !mountFailed
+    ) {
+      rehydrate().then((ok) => {
         if (!hookAliveRef.current) return
         if (!ok && !mountedRef.current && !mountFailed) mount()
       })
@@ -851,7 +943,7 @@ export function useLiveComponent<
           reconnectTimer = null
           if (!hookAliveRef.current) return
           // Sem estado salvo, ou re-hidratação recusada (assinatura vencida, componente mudou...) → mount normal.
-          rehydrate().then(ok => {
+          rehydrate().then((ok) => {
             if (!ok && hookAliveRef.current && !mountedRef.current) mount()
           })
         }, 100)
@@ -877,7 +969,9 @@ export function useLiveComponent<
       sendMessageAndWait,
       onMessage: (handler) => {
         roomMessageHandlers.current.add(handler)
-        return () => { roomMessageHandlers.current.delete(handler) }
+        return () => {
+          roomMessageHandlers.current.delete(handler)
+        }
       },
       onBinaryMessage: (handler) => {
         return registerRoomBinaryHandler(handler)
@@ -905,7 +999,9 @@ export function useLiveComponent<
   // envios ali perdia o que foi digitado pouco antes.
   useEffect(() => {
     const timers = debounceTimers.current
-    return () => { timers.forEach(t => clearTimeout(t)) }
+    return () => {
+      timers.forEach((t) => clearTimeout(t))
+    }
   }, [])
 
   // Defer unmount via microtask/timeout so React Strict Mode's
@@ -930,13 +1026,14 @@ export function useLiveComponent<
   }, [unmount])
 
   // ===== Status =====
-  const getStatus = () => computeStatus({
-    connected,
-    rehydrating,
-    loading,
-    error,
-    componentId,
-  })
+  const getStatus = () =>
+    computeStatus({
+      connected,
+      rehydrating,
+      loading,
+      error,
+      componentId,
+    })
 
   // ===== Proxy =====
   const proxy = useMemo(() => {
@@ -948,35 +1045,59 @@ export function useLiveComponent<
         }
 
         switch (prop) {
-          case '$state': return storeRef.current?.getState().state ?? stateData
-          case '$connected': return connected
-          case '$ready': return getStatus() === 'synced'
-          case '$loading': return loading
-          case '$error': return error
-          case '$errorCode': return failure?.code ?? null
-          case '$status': return getStatus()
-          case '$componentId': return componentId
-          case '$dirty': return pendingChanges.current.size > 0
-          case '$authenticated': return wsAuthenticated
-          case '$auth': return wsAuth
-          case '$call': return call
-          case '$callAndWait': return callAndWait
-          case '$fire': return fire
-          case '$mount': return mount
-          case '$unmount': return unmount
-          case '$refresh': return refresh
-          case '$set': return setProperty
-          case '$field': return createFieldBinding
-          case '$sync': return sync
-          case '$onBroadcast': return (handler: (event: LiveBroadcastEvent) => void) => {
-            broadcastHandlerRef.current = handler
-          }
-          case '$updateLocal': return (updates: Partial<TState>) => {
-            const currentState = storeRef.current?.getState().state
-            if (currentState) updateState({ ...currentState, ...updates } as TState)
-          }
-          case '$room': return roomManager.createProxy()
-          case '$rooms': return roomManager.getJoinedRooms()
+          case '$state':
+            return storeRef.current?.getState().state ?? stateData
+          case '$connected':
+            return connected
+          case '$ready':
+            return getStatus() === 'synced'
+          case '$loading':
+            return loading
+          case '$error':
+            return error
+          case '$errorCode':
+            return failure?.code ?? null
+          case '$status':
+            return getStatus()
+          case '$componentId':
+            return componentId
+          case '$dirty':
+            return pendingChanges.current.size > 0
+          case '$authenticated':
+            return wsAuthenticated
+          case '$auth':
+            return wsAuth
+          case '$call':
+            return call
+          case '$callAndWait':
+            return callAndWait
+          case '$fire':
+            return fire
+          case '$mount':
+            return mount
+          case '$unmount':
+            return unmount
+          case '$refresh':
+            return refresh
+          case '$set':
+            return setProperty
+          case '$field':
+            return createFieldBinding
+          case '$sync':
+            return sync
+          case '$onBroadcast':
+            return (handler: (event: LiveBroadcastEvent) => void) => {
+              broadcastHandlerRef.current = handler
+            }
+          case '$updateLocal':
+            return (updates: Partial<TState>) => {
+              const currentState = storeRef.current?.getState().state
+              if (currentState) updateState({ ...currentState, ...updates } as TState)
+            }
+          case '$room':
+            return roomManager.createProxy()
+          case '$rooms':
+            return roomManager.getJoinedRooms()
         }
 
         // State property
@@ -1000,8 +1121,8 @@ export function useLiveComponent<
           if (process.env.NODE_ENV !== 'production' && args.length > 1) {
             console.warn(
               `[live-react] action "${String(prop)}" was called with ${args.length} positional ` +
-              `arguments, but Live actions forward only ONE payload object — the rest are dropped. ` +
-              `Use a single object: ${String(prop)}({ ... }) and read it as the first parameter on the server.`,
+                `arguments, but Live actions forward only ONE payload object — the rest are dropped. ` +
+                `Use a single object: ${String(prop)}({ ... }) and read it as the first parameter on the server.`,
             )
           }
           const payload = args[0]
@@ -1029,13 +1150,55 @@ export function useLiveComponent<
       ownKeys() {
         return [
           ...Object.keys(stateData),
-          '$state', '$connected', '$ready', '$loading', '$error', '$errorCode', '$status', '$componentId', '$dirty', '$authenticated', '$auth',
-          '$call', '$callAndWait', '$fire', '$mount', '$unmount', '$refresh', '$set', '$field', '$sync',
-          '$onBroadcast', '$updateLocal', '$room', '$rooms',
+          '$state',
+          '$connected',
+          '$ready',
+          '$loading',
+          '$error',
+          '$errorCode',
+          '$status',
+          '$componentId',
+          '$dirty',
+          '$authenticated',
+          '$auth',
+          '$call',
+          '$callAndWait',
+          '$fire',
+          '$mount',
+          '$unmount',
+          '$refresh',
+          '$set',
+          '$field',
+          '$sync',
+          '$onBroadcast',
+          '$updateLocal',
+          '$room',
+          '$rooms',
         ]
       },
     })
-  }, [stateData, connected, wsAuthenticated, loading, error, failure, componentId, call, callAndWait, fire, mount, unmount, refresh, setProperty, optimistic, sendMessageAndWait, createFieldBinding, sync, localVersion, roomManager])
+  }, [
+    stateData,
+    connected,
+    wsAuthenticated,
+    loading,
+    error,
+    failure,
+    componentId,
+    call,
+    callAndWait,
+    fire,
+    mount,
+    unmount,
+    refresh,
+    setProperty,
+    optimistic,
+    sendMessageAndWait,
+    createFieldBinding,
+    sync,
+    localVersion,
+    roomManager,
+  ])
 
   return proxy
 }
@@ -1055,7 +1218,7 @@ export function createLiveComponent<
   TActions = {},
   TBroadcasts extends object = DefaultEventMap,
   TRoomState = DefaultRoomState,
-  TRoomEvents extends object = DefaultEventMap
+  TRoomEvents extends object = DefaultEventMap,
 >(
   componentName: string,
   defaultOptions: Omit<UseLiveComponentOptions<TState>, keyof HybridComponentOptions<TState>> = {},
@@ -1064,6 +1227,9 @@ export function createLiveComponent<
     initialState: TState,
     options: UseLiveComponentOptions<TState> = {},
   ): LiveProxyWithBroadcasts<TState, TActions, TBroadcasts, TRoomState, TRoomEvents> {
-    return useLiveComponent<TState, TActions, TBroadcasts, TRoomState, TRoomEvents>(componentName, initialState, { ...defaultOptions, ...options })
+    return useLiveComponent<TState, TActions, TBroadcasts, TRoomState, TRoomEvents>(componentName, initialState, {
+      ...defaultOptions,
+      ...options,
+    })
   }
 }

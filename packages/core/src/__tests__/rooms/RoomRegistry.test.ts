@@ -22,7 +22,9 @@ class HyphenatedRoom extends LiveRoom<{ x: number }> {
 }
 
 let reg: RoomRegistry
-beforeEach(() => { reg = new RoomRegistry() })
+beforeEach(() => {
+  reg = new RoomRegistry()
+})
 
 describe('RoomRegistry.register', () => {
   it('registers a valid LiveRoom subclass', () => {

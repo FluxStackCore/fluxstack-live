@@ -46,13 +46,17 @@ import {
   readStateUpdate,
   toRecord,
 } from '@fluxstack/live-client'
-import type { LiveConnectionOptions, LiveConnectionState, LiveAuthOptions, ClientTransportKind } from '@fluxstack/live-client'
+import type {
+  LiveConnectionOptions,
+  LiveConnectionState,
+  LiveAuthOptions,
+  ClientTransportKind,
+} from '@fluxstack/live-client'
 
 // ===== Deep Merge (handles null-as-deletion for STATE_DELTA) =====
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v)
-    && Object.getPrototypeOf(v) === Object.prototype
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 }
 
 /**
@@ -73,7 +77,12 @@ function deepMerge(target: object, source: Record<string, unknown>, seen?: Set<o
   deepMergeImpl(target as Record<string, unknown>, source, 0, seen)
 }
 
-function deepMergeImpl(target: Record<string, unknown>, source: Record<string, unknown>, depth: number, seen?: Set<object>): void {
+function deepMergeImpl(
+  target: Record<string, unknown>,
+  source: Record<string, unknown>,
+  depth: number,
+  seen?: Set<object>,
+): void {
   if (!seen) seen = new Set()
   if (seen.has(source)) return
   seen.add(source)
@@ -97,7 +106,14 @@ function deepMergeImpl(target: Record<string, unknown>, source: Record<string, u
     }
   }
 }
-import type { ActionCallArgs, ActionCallResult, AnyLiveErrorCode, ClientActions, SignedState, WebSocketResponse } from '@fluxstack/live'
+import type {
+  ActionCallArgs,
+  ActionCallResult,
+  AnyLiveErrorCode,
+  ClientActions,
+  SignedState,
+  WebSocketResponse,
+} from '@fluxstack/live'
 import { generateId } from '@fluxstack/live-client'
 
 // ===== Connection Provider (equivalent to React Context) =====
@@ -193,9 +209,7 @@ export function provideLiveConnection(options: LiveConnectionOptions = {}): Live
 export function useLiveConnection(): LiveConnectionContext {
   const ctx = inject(LIVE_CONNECTION_KEY)
   if (!ctx) {
-    throw new Error(
-      'useLiveConnection() requires provideLiveConnection() in a parent component.'
-    )
+    throw new Error('useLiveConnection() requires provideLiveConnection() in a parent component.')
   }
   return ctx
 }
@@ -233,7 +247,10 @@ export interface UseLiveComponentOptions {
 /** `call` por nome: tipado quando as actions são conhecidas; senão, o nome é uma string livre. */
 export type LiveCall<TActions> = [keyof TActions] extends [never]
   ? <R = unknown>(action: string, payload?: unknown) => Promise<R>
-  : <K extends keyof TActions & string>(action: K, ...args: ActionCallArgs<TActions, K>) => Promise<ActionCallResult<TActions, K>>
+  : <K extends keyof TActions & string>(
+      action: K,
+      ...args: ActionCallArgs<TActions, K>
+    ) => Promise<ActionCallResult<TActions, K>>
 
 /** `TClass`: classe do servidor (`typeof Counter`), só para tipar `call`. */
 export interface UseLiveComponentReturn<TState extends object, TClass = unknown> {

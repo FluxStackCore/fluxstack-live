@@ -142,9 +142,7 @@ describe('LiveServer components[] option', () => {
     })
 
     const names = server.registry.getRegisteredComponentNames()
-    expect(names).toEqual(
-      expect.arrayContaining(['Counter', 'Chat', 'FormWidget']),
-    )
+    expect(names).toEqual(expect.arrayContaining(['Counter', 'Chat', 'FormWidget']))
     expect(names).toHaveLength(3)
   })
 
@@ -157,8 +155,7 @@ describe('LiveServer components[] option', () => {
     })
 
     const ws = createMockWS()
-    await expect(server.registry.mountComponent(ws, 'NotRegistered'))
-      .rejects.toThrow()
+    await expect(server.registry.mountComponent(ws, 'NotRegistered')).rejects.toThrow()
   })
 })
 
@@ -169,7 +166,7 @@ describe('LiveServer — backpressure resync', () => {
   let consoleSpy: ReturnType<typeof spyOnConsole>
   afterEach(() => consoleSpy?.restore())
 
-  const flushMicrotasks = () => new Promise<void>(r => queueMicrotask(r))
+  const flushMicrotasks = () => new Promise<void>((r) => queueMicrotask(r))
 
   it('re-sends a STATE_UPDATE snapshot for mounted components after a drop', async () => {
     consoleSpy = spyOnConsole()
@@ -191,12 +188,15 @@ describe('LiveServer — backpressure resync', () => {
     await flushMicrotasks()
 
     // Collect every message frame (some are JSON objects, some JSON arrays).
-    const frames = ws._messages.flatMap(m => {
-      try { const v = JSON.parse(m); return Array.isArray(v) ? v : [v] } catch { return [] }
+    const frames = ws._messages.flatMap((m) => {
+      try {
+        const v = JSON.parse(m)
+        return Array.isArray(v) ? v : [v]
+      } catch {
+        return []
+      }
     })
-    const resyncs = frames.filter(
-      (f: any) => f && f.type === 'STATE_UPDATE' && f.componentId === componentId,
-    )
+    const resyncs = frames.filter((f: any) => f && f.type === 'STATE_UPDATE' && f.componentId === componentId)
 
     expect(resyncs.length).toBeGreaterThan(0)
     expect(resyncs[0].payload).toHaveProperty('signedState')

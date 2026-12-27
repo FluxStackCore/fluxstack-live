@@ -93,7 +93,7 @@ export type LiveActionSchema = ActionPayloadSchema
 export abstract class LiveComponent<
   TState = ComponentState,
   TPrivate extends object = Record<string, unknown>,
-  TBroadcasts extends object = Record<string, unknown>
+  TBroadcasts extends object = Record<string, unknown>,
 > {
   /** Component name for registry lookup - must be defined in subclasses */
   static componentName: string
@@ -361,14 +361,14 @@ export abstract class LiveComponent<
    * as a binary frame: [0x01][idLen:u8][id_bytes:utf8][payload_bytes].
    * Bypasses the JSON batcher — ideal for high-frequency updates.
    */
-  public sendBinaryDelta(
-    delta: Partial<TState>,
-    encoder: (delta: Partial<TState>) => Uint8Array
-  ): void {
+  public sendBinaryDelta(delta: Partial<TState>, encoder: (delta: Partial<TState>) => Uint8Array): void {
     this._stateManager.sendBinaryDelta(delta, encoder)
   }
 
-  public setValue<K extends keyof TState>(payload: { key: K; value: TState[K] }): { success: true; key: K; value: TState[K] } {
+  public setValue<K extends keyof TState>(payload: {
+    key: K
+    value: TState[K]
+  }): { success: true; key: K; value: TState[K] } {
     return this._stateManager.setValue(payload)
   }
 
@@ -403,7 +403,11 @@ export abstract class LiveComponent<
    *   send(p: { text: string }) { this.broadcast('message', p) }
    * }
    */
-  protected broadcast<K extends keyof TBroadcasts & string>(type: K, payload: TBroadcasts[K], excludeCurrentUser = false) {
+  protected broadcast<K extends keyof TBroadcasts & string>(
+    type: K,
+    payload: TBroadcasts[K],
+    excludeCurrentUser = false,
+  ) {
     this._messaging.broadcast(type, payload, excludeCurrentUser)
   }
 

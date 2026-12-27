@@ -54,7 +54,9 @@ describe('RoomEventBus (class)', () => {
 
     it('catches handler errors and continues', () => {
       const consoleSpy = spyOnConsole()
-      const h1 = vi.fn(() => { throw new Error('boom') })
+      const h1 = vi.fn(() => {
+        throw new Error('boom')
+      })
       const h2 = vi.fn()
 
       bus.on('chat', 'room-1', 'message', 'comp-1', h1)

@@ -14,8 +14,10 @@ class HttpCounter extends LiveComponent<{ count: number }> {
   static defaultState = { count: 0 }
   static publicActions = ['increment'] as const
   increment(payload: unknown) {
-    const by = typeof payload === 'object' && payload !== null && typeof (payload as { by?: unknown }).by === 'number'
-      ? (payload as { by: number }).by : 1
+    const by =
+      typeof payload === 'object' && payload !== null && typeof (payload as { by?: unknown }).by === 'number'
+        ? (payload as { by: number }).by
+        : 1
     this.state.count += by
     return this.state.count
   }
@@ -36,9 +38,12 @@ class MemoryTransport implements LiveTransport {
     const pending = Promise.resolve(route.handler(req))
     // respeita o abort do cliente (long-poll pendente quando ele desconecta)
     if (!init?.signal) return pending
-    return Promise.race([pending, new Promise<Response>((_, reject) => {
-      init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
-    })])
+    return Promise.race([
+      pending,
+      new Promise<Response>((_, reject) => {
+        init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      }),
+    ])
   }) as typeof fetch
 }
 
@@ -46,7 +51,7 @@ const until = async (cond: () => boolean, ms = 4000) => {
   const start = Date.now()
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout esperando condição')
-    await new Promise(r => setTimeout(r, 5))
+    await new Promise((r) => setTimeout(r, 5))
   }
 }
 
@@ -55,8 +60,10 @@ describe('transporte HTTP long-polling (integração)', () => {
   let conn: LiveConnection | null = null
 
   afterEach(async () => {
-    conn?.destroy(); conn = null
-    await server?.shutdown(); server = null
+    conn?.destroy()
+    conn = null
+    await server?.shutdown()
+    server = null
     vi.unstubAllGlobals()
   })
 
@@ -75,7 +82,10 @@ describe('transporte HTTP long-polling (integração)', () => {
   it('registra GET /api/live/http, GET /poll, POST /send e POST /close', async () => {
     const { transport } = await setup()
     expect([...transport.routes.keys()].sort()).toEqual([
-      'GET /api/live/http', 'GET /api/live/http/poll', 'POST /api/live/http/close', 'POST /api/live/http/send',
+      'GET /api/live/http',
+      'GET /api/live/http/poll',
+      'POST /api/live/http/close',
+      'POST /api/live/http/send',
     ])
   })
 
@@ -104,27 +114,36 @@ describe('transporte HTTP long-polling (integração)', () => {
     expect(server.httpPollingHub?.size).toBe(1)
 
     const mount = await conn.sendMessageAndWait({
-      type: 'COMPONENT_MOUNT', componentId: '', payload: { component: 'HttpCounter', props: {} },
+      type: 'COMPONENT_MOUNT',
+      componentId: '',
+      payload: { component: 'HttpCounter', props: {} },
     } as never)
     const componentId = (mount.result as { componentId: string }).componentId
     const received: WebSocketResponse[] = []
     conn.registerComponent(componentId, (m) => received.push(m))
 
     const res = await conn.sendMessageAndWait({
-      type: 'CALL_ACTION', componentId, action: 'increment', payload: { by: 3 },
+      type: 'CALL_ACTION',
+      componentId,
+      action: 'increment',
+      payload: { by: 3 },
     } as never)
     expect(res.result).toBe(3)
-    await until(() => received.some(m => m.type === 'STATE_DELTA'))
+    await until(() => received.some((m) => m.type === 'STATE_DELTA'))
   })
 
   it('poll vazio responde após o timeout sem derrubar a sessão', async () => {
     const { transport, server } = await setup({ pollTimeoutMs: 50 })
-    const open = await (await transport.fetch('http://app.test/api/live/http')).json() as { token: string }
+    const open = (await (await transport.fetch('http://app.test/api/live/http')).json()) as { token: string }
     const headers = { 'x-live-session': open.token }
-    const first = await (await transport.fetch('http://app.test/api/live/http/poll', { headers })).json() as { frames: unknown[] }
+    const first = (await (await transport.fetch('http://app.test/api/live/http/poll', { headers })).json()) as {
+      frames: unknown[]
+    }
     expect(first.frames.length).toBeGreaterThan(0) // CONNECTION_ESTABLISHED
     const t0 = Date.now()
-    const empty = await (await transport.fetch('http://app.test/api/live/http/poll', { headers })).json() as { frames: unknown[] }
+    const empty = (await (await transport.fetch('http://app.test/api/live/http/poll', { headers })).json()) as {
+      frames: unknown[]
+    }
     expect(empty.frames).toEqual([])
     expect(Date.now() - t0).toBeGreaterThanOrEqual(40)
     expect(server.httpPollingHub?.size).toBe(1)
@@ -134,7 +153,9 @@ describe('transporte HTTP long-polling (integração)', () => {
     const { transport } = await setup()
     const headers = { 'x-live-session': 'forjado' }
     expect((await transport.fetch('http://app.test/api/live/http/poll', { headers })).status).toBe(404)
-    expect((await transport.fetch('http://app.test/api/live/http/send', { method: 'POST', headers, body: '{}' })).status).toBe(404)
+    expect(
+      (await transport.fetch('http://app.test/api/live/http/send', { method: 'POST', headers, body: '{}' })).status,
+    ).toBe(404)
   })
 
   it('sessão abandonada expira no sweep e libera a conexão', async () => {
@@ -147,13 +168,14 @@ describe('transporte HTTP long-polling (integração)', () => {
 
   it('shutdown entrega "closed" ao poll pendente', async () => {
     const { transport } = await setup({ pollTimeoutMs: 5000 })
-    const open = await (await transport.fetch('http://app.test/api/live/http')).json() as { token: string }
+    const open = (await (await transport.fetch('http://app.test/api/live/http')).json()) as { token: string }
     const headers = { 'x-live-session': open.token }
     await transport.fetch('http://app.test/api/live/http/poll', { headers }) // drena CONNECTION_ESTABLISHED
     const pending = transport.fetch('http://app.test/api/live/http/poll', { headers })
-    await new Promise(r => setTimeout(r, 20))
-    await server!.shutdown(); server = null
-    const body = await (await pending).json() as { closed?: { code: number } }
+    await new Promise((r) => setTimeout(r, 20))
+    await server!.shutdown()
+    server = null
+    const body = (await (await pending).json()) as { closed?: { code: number } }
     expect(body.closed?.code).toBe(1001)
   })
 
@@ -176,7 +198,10 @@ describe('transporte HTTP long-polling (integração)', () => {
     vi.stubGlobal('fetch', transport.fetch)
     // WebSocket bloqueado: fecha sem nunca abrir (proxy/firewall)
     class BlockedWebSocket {
-      static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3
+      static CONNECTING = 0
+      static OPEN = 1
+      static CLOSING = 2
+      static CLOSED = 3
       readyState = 0
       binaryType = 'arraybuffer'
       onopen: (() => void) | null = null
@@ -184,9 +209,15 @@ describe('transporte HTTP long-polling (integração)', () => {
       onerror: (() => void) | null = null
       onclose: ((e: { code: number; reason: string }) => void) | null = null
       constructor(_url: string) {
-        setTimeout(() => { this.readyState = 3; this.onerror?.(); this.onclose?.({ code: 1006, reason: 'blocked' }) }, 0)
+        setTimeout(() => {
+          this.readyState = 3
+          this.onerror?.()
+          this.onclose?.({ code: 1006, reason: 'blocked' })
+        }, 0)
       }
-      send() { throw new Error('not open') }
+      send() {
+        throw new Error('not open')
+      }
       close() {}
     }
     vi.stubGlobal('WebSocket', BlockedWebSocket)
@@ -201,10 +232,17 @@ describe('transporte HTTP long-polling (integração)', () => {
     expect(conn.state.transport).toBe('http')
 
     const mount = await conn.sendMessageAndWait({
-      type: 'COMPONENT_MOUNT', componentId: '', payload: { component: 'HttpCounter', props: {} },
+      type: 'COMPONENT_MOUNT',
+      componentId: '',
+      payload: { component: 'HttpCounter', props: {} },
     } as never)
     const componentId = (mount.result as { componentId: string }).componentId
-    const res = await conn.sendMessageAndWait({ type: 'CALL_ACTION', componentId, action: 'increment', payload: {} } as never)
+    const res = await conn.sendMessageAndWait({
+      type: 'CALL_ACTION',
+      componentId,
+      action: 'increment',
+      payload: {},
+    } as never)
     expect(res.result).toBe(1)
   }, 15_000)
 })

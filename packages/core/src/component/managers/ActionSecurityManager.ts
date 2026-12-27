@@ -7,19 +7,43 @@ import { errorCode, isLiveError, LiveError } from '../../protocol/errors'
 import { errorMessage } from '../../utils/errors'
 
 const BLOCKED_ACTIONS: ReadonlySet<string> = new Set([
-  'constructor', 'destroy', 'executeAction', 'getSerializableState',
-  'onMount', 'onDestroy', 'onConnect', 'onDisconnect',
-  'onStateChange', 'onRoomJoin', 'onRoomLeave',
-  'onRehydrate', 'onAction',
-  'onClientJoin', 'onClientLeave',
-  'setState', 'sendBinaryDelta', 'emit', 'broadcast', 'broadcastToRoom',
-  'createStateProxy', 'createDirectStateAccessors', 'generateId',
-  'setAuthContext', '_resetAuthContext', '$auth',
-  '$private', '_privateState',
+  'constructor',
+  'destroy',
+  'executeAction',
+  'getSerializableState',
+  'onMount',
+  'onDestroy',
+  'onConnect',
+  'onDisconnect',
+  'onStateChange',
+  'onRoomJoin',
+  'onRoomLeave',
+  'onRehydrate',
+  'onAction',
+  'onClientJoin',
+  'onClientLeave',
+  'setState',
+  'sendBinaryDelta',
+  'emit',
+  'broadcast',
+  'broadcastToRoom',
+  'createStateProxy',
+  'createDirectStateAccessors',
+  'generateId',
+  'setAuthContext',
+  '_resetAuthContext',
+  '$auth',
+  '$private',
+  '_privateState',
   '$persistent',
   '_inStateChange',
-  '$room', '$rooms', 'subscribeToRoom', 'unsubscribeFromRoom',
-  'emitRoomEvent', 'onRoomEvent', 'emitRoomEventWithState',
+  '$room',
+  '$rooms',
+  'subscribeToRoom',
+  'unsubscribeFromRoom',
+  'emitRoomEvent',
+  'onRoomEvent',
+  'emitRoomEventWithState',
 ])
 
 /**
@@ -74,11 +98,7 @@ export interface ActionCaller {
 export class ActionSecurityManager {
   private _actionCalls = new Map<string, { count: number; windowStart: number }>()
 
-  async validateAndExecute(
-    action: string,
-    payload: unknown,
-    ctx: ActionSecurityContext
-  ): Promise<unknown> {
+  async validateAndExecute(action: string, payload: unknown, ctx: ActionSecurityContext): Promise<unknown> {
     const { componentClass } = ctx
     // Acesso por nome (a action é uma string vinda do cliente, validada abaixo).
     const component = ctx.component as ActionTarget
@@ -97,8 +117,13 @@ export class ActionSecurityManager {
       // publicActions check
       const publicActions = componentClass.publicActions
       if (!publicActions) {
-        console.warn(`[SECURITY] Component '${componentClass.componentName || componentClass.name}' has no publicActions defined. All remote actions are blocked.`)
-        throw new LiveError('ACTION_NOT_CALLABLE', `Action '${action}' is not callable - component has no publicActions defined`)
+        console.warn(
+          `[SECURITY] Component '${componentClass.componentName || componentClass.name}' has no publicActions defined. All remote actions are blocked.`,
+        )
+        throw new LiveError(
+          'ACTION_NOT_CALLABLE',
+          `Action '${action}' is not callable - component has no publicActions defined`,
+        )
       }
       if (!publicActions.includes(action)) {
         const methodExists = typeof component[action] === 'function'
@@ -107,7 +132,7 @@ export class ActionSecurityManager {
           throw new LiveError(
             'ACTION_NOT_CALLABLE',
             `Action '${action}' exists on '${name}' but is not listed in publicActions. ` +
-            `Add it to: static publicActions = [..., '${action}']`
+              `Add it to: static publicActions = [..., '${action}']`,
           )
         }
         throw new LiveError('ACTION_NOT_CALLABLE', `Action '${action}' is not callable`)
@@ -139,7 +164,10 @@ export class ActionSecurityManager {
         }
         entry.count++
         if (entry.count > rateLimit.maxCalls) {
-          throw new LiveError('RATE_LIMITED', `Action rate limit exceeded (max ${rateLimit.maxCalls} calls per ${rateLimit.windowMs}ms)`)
+          throw new LiveError(
+            'RATE_LIMITED',
+            `Action rate limit exceeded (max ${rateLimit.maxCalls} calls per ${rateLimit.windowMs}ms)`,
+          )
         }
       }
 
@@ -148,7 +176,8 @@ export class ActionSecurityManager {
       if (schemas?.[action]) {
         const result = schemas[action].safeParse(payload)
         if (!result.success) {
-          const errorMsg = result.error?.message || result.error?.issues?.map((i) => i.message).join(', ') || 'Invalid payload'
+          const errorMsg =
+            result.error?.message || result.error?.issues?.map((i) => i.message).join(', ') || 'Invalid payload'
           throw new LiveError('INVALID_PAYLOAD', `Action '${action}' payload validation failed: ${errorMsg}`)
         }
         payload = result.data ?? payload

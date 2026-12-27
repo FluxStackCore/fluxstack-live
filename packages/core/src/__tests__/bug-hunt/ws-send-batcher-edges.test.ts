@@ -37,8 +37,12 @@ function nextMicrotask(): Promise<void> {
   return Promise.resolve().then(() => Promise.resolve())
 }
 
-beforeEach(() => { resetBatcherStats() })
-afterEach(() => { resetBatcherStats() })
+beforeEach(() => {
+  resetBatcherStats()
+})
+afterEach(() => {
+  resetBatcherStats()
+})
 
 // ─────────────────────────────────────────────────────────────────────────
 // STATE_DELTA deduplication (the deduplicateDeltas function)
@@ -48,8 +52,18 @@ describe('STATE_DELTA dedup — caller-state ownership', () => {
   it('🔍 caller delta object is NOT mutated by dedup (shallow clone)', async () => {
     const ws = mockWS()
     const originalDelta = { count: 1 }
-    queueWsMessage(ws as any, { type: 'STATE_DELTA', componentId: 'c1', payload: { delta: originalDelta }, timestamp: 1 })
-    queueWsMessage(ws as any, { type: 'STATE_DELTA', componentId: 'c1', payload: { delta: { count: 2 } }, timestamp: 2 })
+    queueWsMessage(ws as any, {
+      type: 'STATE_DELTA',
+      componentId: 'c1',
+      payload: { delta: originalDelta },
+      timestamp: 1,
+    })
+    queueWsMessage(ws as any, {
+      type: 'STATE_DELTA',
+      componentId: 'c1',
+      payload: { delta: { count: 2 } },
+      timestamp: 2,
+    })
     await nextMicrotask()
     // The original delta reference handed in by the caller must remain { count: 1 }.
     expect(originalDelta).toEqual({ count: 1 })
@@ -63,7 +77,12 @@ describe('STATE_DELTA dedup — caller-state ownership', () => {
     const nested = { hp: 100 }
     const first = { player: nested }
     queueWsMessage(ws as any, { type: 'STATE_DELTA', componentId: 'c1', payload: { delta: first }, timestamp: 1 })
-    queueWsMessage(ws as any, { type: 'STATE_DELTA', componentId: 'c1', payload: { delta: { player: { hp: 50 } } }, timestamp: 2 })
+    queueWsMessage(ws as any, {
+      type: 'STATE_DELTA',
+      componentId: 'c1',
+      payload: { delta: { player: { hp: 50 } } },
+      timestamp: 2,
+    })
     await nextMicrotask()
     expect(nested.hp).toBe(100)
   })
@@ -109,8 +128,18 @@ describe('STATE_DELTA dedup — caller-state ownership', () => {
 
   it('deep-merges nested plain objects (regression for #22)', async () => {
     const ws = mockWS()
-    queueWsMessage(ws as any, { type: 'STATE_DELTA', componentId: 'c1', payload: { delta: { players: { p1: 'Alice' } } }, timestamp: 1 })
-    queueWsMessage(ws as any, { type: 'STATE_DELTA', componentId: 'c1', payload: { delta: { players: { p2: 'Bob' } } }, timestamp: 2 })
+    queueWsMessage(ws as any, {
+      type: 'STATE_DELTA',
+      componentId: 'c1',
+      payload: { delta: { players: { p1: 'Alice' } } },
+      timestamp: 1,
+    })
+    queueWsMessage(ws as any, {
+      type: 'STATE_DELTA',
+      componentId: 'c1',
+      payload: { delta: { players: { p2: 'Bob' } } },
+      timestamp: 2,
+    })
     await nextMicrotask()
     const sent = JSON.parse(ws.send.mock.calls[0]![0] as string)
     expect(sent[0].payload.delta).toEqual({ players: { p1: 'Alice', p2: 'Bob' } })
@@ -183,7 +212,9 @@ describe('readyState transitions', () => {
 describe('send() throws during flush', () => {
   it('counts the entire batch as dropped and does not propagate the throw', async () => {
     const ws = mockWS()
-    ws.send.mockImplementation(() => { throw new Error('write after close') })
+    ws.send.mockImplementation(() => {
+      throw new Error('write after close')
+    })
     queueWsMessage(ws as any, { type: 'X', componentId: 'c', payload: { a: 1 }, timestamp: 1 })
     queueWsMessage(ws as any, { type: 'X', componentId: 'c', payload: { b: 2 }, timestamp: 2 })
     // Microtask flush must not throw out of the batcher.
@@ -203,7 +234,12 @@ describe('send() throws during flush', () => {
 
   it('🔍 BigInt in payload triggers serialization error path', async () => {
     const ws = mockWS()
-    queueWsMessage(ws as any, { type: 'X', componentId: 'c', payload: { n: 9999999999999999999n } as any, timestamp: 1 })
+    queueWsMessage(ws as any, {
+      type: 'X',
+      componentId: 'c',
+      payload: { n: 9999999999999999999n } as any,
+      timestamp: 1,
+    })
     await nextMicrotask()
     expect(getBatcherStats().droppedSerializationError).toBeGreaterThan(0)
   })
@@ -249,7 +285,9 @@ describe('sendImmediate / sendBinaryImmediate', () => {
 
   it('sendImmediate failure (ws.send throws) increments error counter', () => {
     const ws = mockWS()
-    ws.send.mockImplementation(() => { throw new Error('eof') })
+    ws.send.mockImplementation(() => {
+      throw new Error('eof')
+    })
     sendImmediate(ws as any, '{"x":1}')
     expect(getBatcherStats().droppedSerializationError).toBe(1)
   })

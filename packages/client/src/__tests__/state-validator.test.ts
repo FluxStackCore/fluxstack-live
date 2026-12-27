@@ -90,19 +90,12 @@ describe('StateValidator.detectConflicts', () => {
   })
 
   it('respects custom excludeFields', () => {
-    const conflicts = StateValidator.detectConflicts(
-      { x: 1, y: 'a' },
-      { x: 2, y: 'b' },
-      ['y'],
-    )
-    expect(conflicts.map(c => c.property)).toEqual(['x'])
+    const conflicts = StateValidator.detectConflicts({ x: 1, y: 'a' }, { x: 2, y: 'b' }, ['y'])
+    expect(conflicts.map((c) => c.property)).toEqual(['x'])
   })
 
   it('detects nested object differences (via JSON.stringify comparison)', () => {
-    const conflicts = StateValidator.detectConflicts(
-      { nested: { a: 1 } },
-      { nested: { a: 2 } },
-    )
+    const conflicts = StateValidator.detectConflicts({ nested: { a: 1 } }, { nested: { a: 2 } })
     expect(conflicts).toHaveLength(1)
     expect(conflicts[0]!.property).toBe('nested')
   })
@@ -120,17 +113,32 @@ describe('StateValidator.mergeStates', () => {
   ]
 
   it('strategy=client keeps the client values', () => {
-    const merged = StateValidator.mergeStates({ count: 5, name: 'alice' }, { count: 10, name: 'bob' }, conflicts, 'client')
+    const merged = StateValidator.mergeStates(
+      { count: 5, name: 'alice' },
+      { count: 10, name: 'bob' },
+      conflicts,
+      'client',
+    )
     expect(merged).toEqual({ count: 5, name: 'alice' })
   })
 
   it('strategy=server overwrites client with server values', () => {
-    const merged = StateValidator.mergeStates({ count: 5, name: 'alice' }, { count: 10, name: 'bob' }, conflicts, 'server')
+    const merged = StateValidator.mergeStates(
+      { count: 5, name: 'alice' },
+      { count: 10, name: 'bob' },
+      conflicts,
+      'server',
+    )
     expect(merged).toEqual({ count: 10, name: 'bob' })
   })
 
   it('strategy=smart picks max for numeric, server for non-numeric', () => {
-    const merged = StateValidator.mergeStates({ count: 5, name: 'alice' }, { count: 10, name: 'bob' }, conflicts, 'smart')
+    const merged = StateValidator.mergeStates(
+      { count: 5, name: 'alice' },
+      { count: 10, name: 'bob' },
+      conflicts,
+      'smart',
+    )
     expect(merged.count).toBe(10) // max(5,10)
     expect(merged.name).toBe('bob') // non-numeric → server wins
   })
@@ -149,7 +157,12 @@ describe('StateValidator.mergeStates', () => {
 
   it('returns a new object (does not mutate inputs)', () => {
     const client = { count: 5 }
-    const merged = StateValidator.mergeStates(client, { count: 10 }, [{ property: 'count', clientValue: 5, serverValue: 10, timestamp: 0, resolved: false }], 'server')
+    const merged = StateValidator.mergeStates(
+      client,
+      { count: 10 },
+      [{ property: 'count', clientValue: 5, serverValue: 10, timestamp: 0, resolved: false }],
+      'server',
+    )
     expect(merged).not.toBe(client)
     expect(client.count).toBe(5)
   })

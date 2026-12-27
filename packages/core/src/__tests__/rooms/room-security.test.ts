@@ -101,16 +101,22 @@ describe('Room Security', () => {
     it('respects deepDiffDepth option', async () => {
       const ws = createMockWS()
       // Set depth to 1 — only top-level deep diff
-      await manager.joinRoom('comp-1', 'room-1', ws, {
-        level1: { level2: { value: 'old' } }
-      }, { deepDiffDepth: 1 })
+      await manager.joinRoom(
+        'comp-1',
+        'room-1',
+        ws,
+        {
+          level1: { level2: { value: 'old' } },
+        },
+        { deepDiffDepth: 1 },
+      )
 
       vi.clearAllMocks()
 
       // Updating with same deep structure but new reference at depth > 1
       // At depth 1, level2 object is compared by reference (exceeds maxDepth)
       manager.setRoomState('room-1', {
-        level1: { level2: { value: 'old' } }
+        level1: { level2: { value: 'old' } },
       })
 
       // Should broadcast because at depth 1, the nested object is compared by reference

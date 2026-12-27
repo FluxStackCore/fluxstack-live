@@ -2,7 +2,7 @@
 // state proxy is shallow: `state.nested.x = y` mutates but emits no delta
 // (spec 01 FP-1). With recursiveProxy:true, nested mutations are detected and
 // synced, while reference identity is preserved.
-import { describe, it, expect, } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { ComponentStateManager } from '../../component/managers/ComponentStateManager'
 
 function makeManager(initial: any, recursiveProxy: boolean) {
@@ -11,7 +11,9 @@ function makeManager(initial: any, recursiveProxy: boolean) {
     componentId: 'c1',
     initialState: initial,
     ws: {} as any,
-    emitFn: (type: string, payload: any) => { if (type === 'STATE_DELTA') deltas.push(payload.delta) },
+    emitFn: (type: string, payload: any) => {
+      if (type === 'STATE_DELTA') deltas.push(payload.delta)
+    },
     onStateChangeFn: () => {},
     deepDiff: true,
     recursiveProxy,

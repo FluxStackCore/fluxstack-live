@@ -75,7 +75,10 @@ function setupManager() {
 describe('baseline: LiveRoom.emit delivers to the invoking component', () => {
   let cleanup: (() => Promise<void>) | null = null
   afterEach(async () => {
-    if (cleanup) { await cleanup(); cleanup = null }
+    if (cleanup) {
+      await cleanup()
+      cleanup = null
+    }
   })
 
   it('a component that called a room method receives its own emit via room.on', async () => {
@@ -108,7 +111,9 @@ describe('baseline: LiveRoom.emit delivers to the invoking component', () => {
     expect(handler).toHaveBeenCalledWith({ from: 'server', text: 'hi' })
     expect(notified).toBeGreaterThanOrEqual(1)
 
-    cleanup = async () => { await manager.cleanupComponent((comp as any).id) }
+    cleanup = async () => {
+      await manager.cleanupComponent((comp as any).id)
+    }
   })
 })
 
@@ -120,7 +125,10 @@ describe('baseline: LiveRoom.emit delivers to the invoking component', () => {
 describe('default proxy emit still excludes the caller (backward compat)', () => {
   let cleanup: (() => Promise<void>) | null = null
   afterEach(async () => {
-    if (cleanup) { await cleanup(); cleanup = null }
+    if (cleanup) {
+      await cleanup()
+      cleanup = null
+    }
   })
 
   it('this.$room(X, id).emit(event, data) does not fire the caller own room.on', async () => {
@@ -145,7 +153,9 @@ describe('default proxy emit still excludes the caller (backward compat)', () =>
 
     expect(handler).not.toHaveBeenCalled()
 
-    cleanup = async () => { await manager.cleanupComponent((comp as any).id) }
+    cleanup = async () => {
+      await manager.cleanupComponent((comp as any).id)
+    }
   })
 
   it('a second component in the same room still receives the default emit', async () => {
@@ -195,7 +205,10 @@ describe('default proxy emit still excludes the caller (backward compat)', () =>
 describe('fixes #15: proxy emit supports { includeSelf: true }', () => {
   let cleanup: (() => Promise<void>) | null = null
   afterEach(async () => {
-    if (cleanup) { await cleanup(); cleanup = null }
+    if (cleanup) {
+      await cleanup()
+      cleanup = null
+    }
   })
 
   it('TYPED proxy: $room(RoomClass, id).emit(event, data, { includeSelf: true }) fires the caller own handler', async () => {
@@ -220,7 +233,9 @@ describe('fixes #15: proxy emit supports { includeSelf: true }', () => {
     expect(handler).toHaveBeenCalledTimes(1)
     expect(handler).toHaveBeenCalledWith({ from: 'self', text: 'echo' })
 
-    cleanup = async () => { await manager.cleanupComponent((comp as any).id) }
+    cleanup = async () => {
+      await manager.cleanupComponent((comp as any).id)
+    }
   })
 
   it('UNTYPED proxy: $room("id").emit(event, data, { includeSelf: true }) fires the caller own handler', async () => {
@@ -247,7 +262,9 @@ describe('fixes #15: proxy emit supports { includeSelf: true }', () => {
     expect(handler).toHaveBeenCalledTimes(1)
     expect(handler).toHaveBeenCalledWith({ payload: 1 })
 
-    cleanup = async () => { await manager.cleanupComponent((comp as any).id) }
+    cleanup = async () => {
+      await manager.cleanupComponent((comp as any).id)
+    }
   })
 
   it('{ includeSelf: false } matches the default (explicit opt-out)', async () => {
@@ -271,7 +288,9 @@ describe('fixes #15: proxy emit supports { includeSelf: true }', () => {
 
     expect(handler).not.toHaveBeenCalled()
 
-    cleanup = async () => { await manager.cleanupComponent((comp as any).id) }
+    cleanup = async () => {
+      await manager.cleanupComponent((comp as any).id)
+    }
   })
 
   it('includeSelf does not break delivery to other members in the room', async () => {

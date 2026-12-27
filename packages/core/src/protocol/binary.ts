@@ -29,9 +29,7 @@ export function encodeBinaryChunk(header: BinaryChunkHeader, data: Buffer | Uint
  * @returns Parsed header and binary chunk data
  */
 export function decodeBinaryChunk(raw: ArrayBuffer | Uint8Array): { header: BinaryChunkHeader; data: Buffer } {
-  const buffer = raw instanceof ArrayBuffer
-    ? Buffer.from(raw)
-    : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)
+  const buffer = raw instanceof ArrayBuffer ? Buffer.from(raw) : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)
 
   const headerLength = buffer.readUInt32LE(0)
   const headerJson = buffer.slice(4, 4 + headerLength).toString('utf-8')

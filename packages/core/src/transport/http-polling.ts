@@ -75,8 +75,12 @@ class PollingSocket implements HttpSessionSocket {
     this.data = { origin } as LiveWSData
   }
 
-  get readyState(): 0 | 1 | 2 | 3 { return this.state }
-  get isWaiting(): boolean { return this.waiter !== null }
+  get readyState(): 0 | 1 | 2 | 3 {
+    return this.state
+  }
+  get isWaiting(): boolean {
+    return this.waiter !== null
+  }
 
   send(data: string | ArrayBuffer | Uint8Array): void {
     if (this.state !== 1) return
@@ -157,7 +161,10 @@ export class HttpPollingHub {
   private readonly getRemoteAddress: (request: Request) => string
   private sweeper: ReturnType<typeof setInterval> | null = null
 
-  constructor(private readonly config: Omit<WebSocketConfig, 'path'>, options: HttpPollingTransportOptions = {}) {
+  constructor(
+    private readonly config: Omit<WebSocketConfig, 'path'>,
+    options: HttpPollingTransportOptions = {},
+  ) {
     this.path = options.path ?? DEFAULT_HTTP_POLLING_PATH
     this.pollTimeoutMs = options.pollTimeoutMs ?? 25000
     this.sessionTimeoutMs = Math.max(options.sessionTimeoutMs ?? 45000, this.pollTimeoutMs + 1000)
@@ -176,17 +183,25 @@ export class HttpPollingHub {
   }
 
   /** Sessões abertas. */
-  get size(): number { return this.sockets.size }
+  get size(): number {
+    return this.sockets.size
+  }
 
   /** GET: abre a sessão. O CONNECTION_ESTABLISHED fica na fila para o 1º poll. */
   handleConnect(request: Request): Response {
     const token = randomToken()
     const origin = request.headers.get('origin') ?? undefined
-    const socket = new PollingSocket(token, this.getRemoteAddress(request), origin, this.maxBufferedBytes, (s, code, reason) => {
-      this.sockets.delete(s.token)
-      if (this.sockets.size === 0) this.stopSweeper()
-      void this.config.onClose(s, code, reason)
-    })
+    const socket = new PollingSocket(
+      token,
+      this.getRemoteAddress(request),
+      origin,
+      this.maxBufferedBytes,
+      (s, code, reason) => {
+        this.sockets.delete(s.token)
+        if (this.sockets.size === 0) this.stopSweeper()
+        void this.config.onClose(s, code, reason)
+      },
+    )
     this.sockets.set(token, socket)
     void this.config.onOpen(socket)
     if (socket.readyState !== 1) return new Response('Forbidden', { status: 403 })

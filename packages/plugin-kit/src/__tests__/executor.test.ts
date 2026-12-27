@@ -64,13 +64,15 @@ describe('PluginExecutor.createExecutionPlan', () => {
         [plugin('a', { setup: noop, dependencies: ['b'] }), plugin('b', { setup: noop, dependencies: ['a'] })],
         'setup',
       )
-    } catch (e) { err = e }
+    } catch (e) {
+      err = e
+    }
     expect(err).toBeInstanceOf(PluginError)
     expect((err as PluginError).code).toBe('CIRCULAR_DEPENDENCY')
     expect(String(err)).toMatch(/for hook 'setup'/)
   })
 
-  it("dependência que não implementa o hook não entra na ordenação", () => {
+  it('dependência que não implementa o hook não entra na ordenação', () => {
     const plan = executor.createExecutionPlan(
       [plugin('a', { onBuild: noop, dependencies: ['b'] }), plugin('b')],
       'onBuild',
@@ -83,7 +85,10 @@ describe('PluginExecutor.validateExecutionPlan', () => {
   const executor = new PluginExecutor(memoryLogger())
 
   it('plano saudável é válido', () => {
-    const plan = executor.createExecutionPlan([plugin('a', { setup: noop }), plugin('b', { setup: noop, dependencies: ['a'] })], 'setup')
+    const plan = executor.createExecutionPlan(
+      [plugin('a', { setup: noop }), plugin('b', { setup: noop, dependencies: ['a'] })],
+      'setup',
+    )
     expect(executor.validateExecutionPlan(plan)).toEqual({ valid: true, errors: [] })
   })
 
@@ -195,7 +200,11 @@ describe('PluginExecutor.executePlan', () => {
   it('sequencial: exceção do executor propaga (quem chama trata)', async () => {
     const executor = new PluginExecutor(memoryLogger())
     const plan = executor.createExecutionPlan([plugin('a', { setup: noop })], 'setup')
-    await expect(executor.executePlan(plan, undefined, async () => { throw new Error('x') })).rejects.toThrow('x')
+    await expect(
+      executor.executePlan(plan, undefined, async () => {
+        throw new Error('x')
+      }),
+    ).rejects.toThrow('x')
   })
 })
 
@@ -218,6 +227,11 @@ describe('calculateExecutionStats', () => {
   })
 
   it('lista vazia', () => {
-    expect(calculateExecutionStats([])).toMatchObject({ totalPlugins: 0, averageDuration: 0, slowestPlugin: null, fastestPlugin: null })
+    expect(calculateExecutionStats([])).toMatchObject({
+      totalPlugins: 0,
+      averageDuration: 0,
+      slowestPlugin: null,
+      fastestPlugin: null,
+    })
   })
 })

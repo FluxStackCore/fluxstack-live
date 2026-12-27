@@ -25,12 +25,21 @@ function mockWs(id: string) {
     subscriptions: new Set(),
     connectedAt: new Date(),
     userId: undefined,
-    authContext: { authenticated: false, session: undefined,
-      hasRole: () => false, hasAnyRole: () => false, hasAllRoles: () => false,
-      hasPermission: () => false, hasAllPermissions: () => false, hasAnyPermission: () => false } as any,
+    authContext: {
+      authenticated: false,
+      session: undefined,
+      hasRole: () => false,
+      hasAnyRole: () => false,
+      hasAllRoles: () => false,
+      hasPermission: () => false,
+      hasAllPermissions: () => false,
+      hasAnyPermission: () => false,
+    } as any,
   }
   return {
-    send: (m: any) => { sent.push(m) },
+    send: (m: any) => {
+      sent.push(m)
+    },
     close: () => {},
     data,
     remoteAddress: '127.0.0.1',
@@ -82,8 +91,12 @@ function makeManager() {
 }
 
 let consoleSpy: ReturnType<typeof vi.spyOn>
-beforeEach(() => { consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
-afterEach(() => { consoleSpy?.mockRestore() })
+beforeEach(() => {
+  consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  consoleSpy?.mockRestore()
+})
 
 // ─────────────────────────────────────────────────────────────────────────
 describe('SpatialLiveRoom — basic interest filtering', () => {
@@ -99,9 +112,9 @@ describe('SpatialLiveRoom — basic interest filtering', () => {
     await mgr.joinRoom('FAR', 'arena:r', wsFar)
 
     const room = (mgr as any).rooms.get('arena:r').instance as Arena
-    room.move('A', 50, 50)        // cell 0:0
-    room.move('B', 150, 50)       // cell 1:0 — adjacent to A
-    room.move('FAR', 1000, 1000)  // far away
+    room.move('A', 50, 50) // cell 0:0
+    room.move('B', 150, 50) // cell 1:0 — adjacent to A
+    room.move('FAR', 1000, 1000) // far away
 
     wsA._sent.length = 0
     wsB._sent.length = 0
@@ -127,9 +140,9 @@ describe('SpatialLiveRoom — basic interest filtering', () => {
     await mgr.joinRoom('C', 'arena:r', wsC)
 
     const room = (mgr as any).rooms.get('arena:r').instance as Arena
-    room.move('A', 50, 50)        // cell 0:0
-    room.move('B', 150, 50)       // cell 1:0 — adjacent
-    room.move('C', 500, 500)      // cell 5:5 — far
+    room.move('A', 50, 50) // cell 0:0
+    room.move('B', 150, 50) // cell 1:0 — adjacent
+    room.move('C', 500, 500) // cell 5:5 — far
 
     // Reset send counters
     wsA._sent.length = 0
@@ -177,8 +190,8 @@ describe('SpatialLiveRoom — emitAtPosition', () => {
     await mgr.joinRoom('B', 'arena:r', wsB)
 
     const room = (mgr as any).rooms.get('arena:r').instance as Arena
-    room.setMemberPosition('A', [50, 50])      // cell 0:0
-    room.setMemberPosition('B', [9999, 9999])  // far
+    room.setMemberPosition('A', [50, 50]) // cell 0:0
+    room.setMemberPosition('B', [9999, 9999]) // far
 
     wsA._sent.length = 0
     wsB._sent.length = 0
@@ -203,9 +216,9 @@ describe('SpatialLiveRoom — 3D', () => {
     await mgr.joinRoom('FAR', 'world3d:r', wsFar)
 
     const room = (mgr as any).rooms.get('world3d:r').instance as World3D
-    room.place('A', 5, 5, 5)        // 0:0:0
-    room.place('B', 15, 5, 5)       // 1:0:0 — adjacent
-    room.place('FAR', 0, 0, 100)    // 0:0:10 — out of range
+    room.place('A', 5, 5, 5) // 0:0:0
+    room.place('B', 15, 5, 5) // 1:0:0 — adjacent
+    room.place('FAR', 0, 0, 100) // 0:0:10 — out of range
 
     wsA._sent.length = 0
     wsB._sent.length = 0
@@ -300,9 +313,11 @@ describe('SpatialLiveRoom — scale (the whole reason this exists)', () => {
     expect(sent).toBeGreaterThanOrEqual(0)
 
     // Quantify the win:
-    const recipientsActuallyHit = wsList.filter(w => w._sent.length > 0).length
+    const recipientsActuallyHit = wsList.filter((w) => w._sent.length > 0).length
     // (sent counts deliveries; recipientsActuallyHit confirms the count maps to distinct WSs)
     expect(recipientsActuallyHit).toBe(sent)
-    console.log(`    [scale] 1000 members in 1000×1000 world (cellSize=100), broadcast reached ${sent} peers (${(sent / 1000 * 100).toFixed(1)}% of room — vs 100% without spatial)`)
+    console.log(
+      `    [scale] 1000 members in 1000×1000 world (cellSize=100), broadcast reached ${sent} peers (${((sent / 1000) * 100).toFixed(1)}% of room — vs 100% without spatial)`,
+    )
   })
 })

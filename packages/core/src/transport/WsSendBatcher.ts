@@ -116,15 +116,22 @@ function recordBackpressureDrop(ws: GenericWebSocket): void {
   stats.droppedBackpressure++
   if (!backpressureWarned.has(ws)) {
     backpressureWarned.add(ws)
-    liveWarn('websocket', null,
+    liveWarn(
+      'websocket',
+      null,
       `WsSendBatcher backpressure on connection: per-WS queue reached ${MAX_QUEUE_SIZE} messages. ` +
-      `Oldest messages are being dropped — client state has drifted and a resync ` +
-      `${resyncHandler ? 'was requested' : 'handler is NOT registered (state will stay stale)'}. ` +
-      `This warning is one-shot per connection; check server.getBatcherStats() for running totals.`)
+        `Oldest messages are being dropped — client state has drifted and a resync ` +
+        `${resyncHandler ? 'was requested' : 'handler is NOT registered (state will stay stale)'}. ` +
+        `This warning is one-shot per connection; check server.getBatcherStats() for running totals.`,
+    )
   }
   // Request recovery on every drop; the handler is expected to debounce/coalesce.
   if (resyncHandler) {
-    try { resyncHandler(ws) } catch { /* never let recovery break the send path */ }
+    try {
+      resyncHandler(ws)
+    } catch {
+      /* never let recovery break the send path */
+    }
   }
 }
 
@@ -272,14 +279,16 @@ function flushOne(ws: GenericWebSocket): void {
     // BigInt, getter throws, and post-close ws.send failures were all
     // swallowed with zero telemetry. Count and log so the cause is visible.
     stats.droppedSerializationError += queue.length
-    liveWarn('websocket', null,
-      `WsSendBatcher flush failed (${queue.length} message${queue.length === 1 ? '' : 's'} dropped): ${errorMessage(err)}`)
+    liveWarn(
+      'websocket',
+      null,
+      `WsSendBatcher flush failed (${queue.length} message${queue.length === 1 ? '' : 's'} dropped): ${errorMessage(err)}`,
+    )
   }
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v)
-    && Object.getPrototypeOf(v) === Object.prototype
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 }
 
 /**
@@ -293,9 +302,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 function mergeDeltas(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = { ...a }
   for (const key of Object.keys(b)) {
-    result[key] = isPlainObject(a[key]) && isPlainObject(b[key])
-      ? mergeDeltas(a[key], b[key])
-      : b[key]
+    result[key] = isPlainObject(a[key]) && isPlainObject(b[key]) ? mergeDeltas(a[key], b[key]) : b[key]
   }
   return result
 }

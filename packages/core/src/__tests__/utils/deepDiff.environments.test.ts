@@ -378,10 +378,12 @@ describe('computeDeepDiff — non-enumerable & symbol keys', () => {
 
   it('ignores non-enumerable keys', () => {
     const prev = Object.defineProperty({ a: 1 }, 'hidden', {
-      value: 'old', enumerable: false,
+      value: 'old',
+      enumerable: false,
     })
     const next = Object.defineProperty({ a: 1 }, 'hidden', {
-      value: 'new', enumerable: false,
+      value: 'new',
+      enumerable: false,
     })
     expect(computeDeepDiff(prev as any, next as any)).toBeNull()
   })
@@ -802,7 +804,7 @@ describe('real-world: e-commerce cart', () => {
         sku_001: { name: 'Widget', qty: 2, price: 9.99 },
         sku_002: { name: 'Gadget', qty: 1, price: 24.99 },
       },
-      totals: { subtotal: 44.97, tax: 3.60, shipping: 5.00 },
+      totals: { subtotal: 44.97, tax: 3.6, shipping: 5.0 },
       coupon: null as string | null,
     }
   }
@@ -812,12 +814,12 @@ describe('real-world: e-commerce cart', () => {
     const update = clone(state)
     ;(update.items.sku_001 as any).qty = 3
     update.totals.subtotal = 54.96
-    update.totals.tax = 4.40
+    update.totals.tax = 4.4
 
     const diff = computeDeepDiff(state, update)
     expect(diff).toEqual({
       items: { sku_001: { qty: 3 } },
-      totals: { subtotal: 54.96, tax: 4.40 },
+      totals: { subtotal: 54.96, tax: 4.4 },
     })
   })
 
@@ -892,7 +894,7 @@ describe('concurrent multi-entity updates', () => {
   it('50 entities, random fields changed per tick', () => {
     const state: Record<string, Record<string, unknown>> = { entities: {} }
     for (let i = 0; i < 50; i++) {
-      (state.entities as any)[`e${i}`] = { x: 0, y: 0, hp: 100, score: 0 }
+      ;(state.entities as any)[`e${i}`] = { x: 0, y: 0, hp: 100, score: 0 }
     }
 
     // Simulate 10 ticks
@@ -1689,8 +1691,14 @@ describe('stress: 100-player game server', () => {
         if (bv.duration <= 1) {
           delete buffs[bk]
           // Remove corresponding status
-          if (bk === 'poison') { status.poisoned = false; changed = true }
-          if (bk === 'shield') { status.shielded = false; changed = true }
+          if (bk === 'poison') {
+            status.poisoned = false
+            changed = true
+          }
+          if (bk === 'shield') {
+            status.shielded = false
+            changed = true
+          }
           changed = true
         } else {
           buffs[bk] = { ...bv, duration: bv.duration - 1 }

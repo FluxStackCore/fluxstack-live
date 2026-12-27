@@ -19,14 +19,17 @@ class NetCounter extends LiveComponent<{ count: number; text: string }> {
   static publicActions = ['increment', 'echo'] as const
 
   increment(payload: unknown) {
-    const by = typeof payload === 'object' && payload !== null && typeof (payload as { by?: unknown }).by === 'number'
-      ? (payload as { by: number }).by : 1
+    const by =
+      typeof payload === 'object' && payload !== null && typeof (payload as { by?: unknown }).by === 'number'
+        ? (payload as { by: number }).by
+        : 1
     this.state.count += by
     return this.state.count
   }
 
   echo(payload: unknown) {
-    const text = typeof payload === 'object' && payload !== null ? String((payload as { text?: unknown }).text ?? '') : ''
+    const text =
+      typeof payload === 'object' && payload !== null ? String((payload as { text?: unknown }).text ?? '') : ''
     this.state.text = text
     return text
   }
@@ -38,7 +41,7 @@ const until = async (cond: () => boolean, ms = 5000) => {
   const start = Date.now()
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout esperando condição')
-    await new Promise(r => setTimeout(r, 10))
+    await new Promise((r) => setTimeout(r, 10))
   }
 }
 
@@ -113,7 +116,9 @@ describe('ExpressTransport — SSE e HTTP em porta real', () => {
     expect(hub?.size).toBe(1)
 
     const mount = await c.sendMessageAndWait({
-      type: 'COMPONENT_MOUNT', componentId: '', payload: { component: 'NetCounter', props: {} },
+      type: 'COMPONENT_MOUNT',
+      componentId: '',
+      payload: { component: 'NetCounter', props: {} },
     } as never)
     const componentId = (mount.result as { componentId: string }).componentId
     expect(componentId).toBeTruthy()
@@ -122,19 +127,25 @@ describe('ExpressTransport — SSE e HTTP em porta real', () => {
     c.registerComponent(componentId, (m) => received.push(m as Delta))
 
     const res = await c.sendMessageAndWait({
-      type: 'CALL_ACTION', componentId, action: 'increment', payload: { by: 4 },
+      type: 'CALL_ACTION',
+      componentId,
+      action: 'increment',
+      payload: { by: 4 },
     } as never)
     expect(res.success).toBe(true)
     expect(res.result).toBe(4)
-    await until(() => received.some(m => m.type === 'STATE_DELTA' && m.payload?.delta?.count === 4))
+    await until(() => received.some((m) => m.type === 'STATE_DELTA' && m.payload?.delta?.count === 4))
 
     // texto multi-linha + unicode atravessa POST e stream intacto
     const text = 'linha 1\nlinha 2\r\nação ✓ "aspas"'
     const echo = await c.sendMessageAndWait({
-      type: 'CALL_ACTION', componentId, action: 'echo', payload: { text },
+      type: 'CALL_ACTION',
+      componentId,
+      action: 'echo',
+      payload: { text },
     } as never)
     expect(echo.result).toBe(text)
-    await until(() => received.some(m => m.type === 'STATE_DELTA' && m.payload?.delta?.text === text))
+    await until(() => received.some((m) => m.type === 'STATE_DELTA' && m.payload?.delta?.text === text))
 
     // desconectar libera a sessão no servidor
     c.disconnect()
@@ -152,7 +163,7 @@ describe('ExpressTransport — SSE e HTTP em porta real', () => {
       await fullCycle(port, live, mode)
       // prova que o parser realmente consumiu o stream antes da ponte
       expect(parsedBodies.length).toBeGreaterThanOrEqual(3)
-      expect(parsedBodies.some(b => (b as { type?: string }).type === 'CALL_ACTION')).toBe(true)
+      expect(parsedBodies.some((b) => (b as { type?: string }).type === 'CALL_ACTION')).toBe(true)
     })
   }
 
@@ -204,7 +215,9 @@ describe('ExpressTransport — rotas cruas com corpo binário', () => {
     const messages: Array<{ message: unknown; isBinary: boolean }> = []
     const config: Omit<WebSocketConfig, 'path'> = {
       onOpen: (_ws: GenericWebSocket) => {},
-      onMessage: (_ws, message, isBinary) => { messages.push({ message, isBinary }) },
+      onMessage: (_ws, message, isBinary) => {
+        messages.push({ message, isBinary })
+      },
       onClose: () => {},
     }
     return { config, messages }
@@ -220,7 +233,7 @@ describe('ExpressTransport — rotas cruas com corpo binário', () => {
     new ExpressTransport(app, httpServer).registerRawRoutes(h.routes())
     const port = await listen(httpServer)
 
-    const { token } = await (await fetch(`http://127.0.0.1:${port}/api/live/http`)).json() as { token: string }
+    const { token } = (await (await fetch(`http://127.0.0.1:${port}/api/live/http`)).json()) as { token: string }
     const bytes = new Uint8Array(512).map((_, i) => (i * 3) & 0xff)
     const res = await fetch(`http://127.0.0.1:${port}/api/live/http/send`, {
       method: 'POST',
@@ -238,9 +251,18 @@ describe('ExpressTransport — rotas cruas com corpo binário', () => {
     httpServer = http.createServer(app)
     const closed: number[] = []
     const opened: GenericWebSocket[] = []
-    const h = new SseConnectionHub({
-      onOpen: (ws) => { opened.push(ws) }, onMessage: () => {}, onClose: (_ws, code) => { closed.push(code) },
-    }, { heartbeatMs: 0, maxBufferedBytes: 64 * 1024 })
+    const h = new SseConnectionHub(
+      {
+        onOpen: (ws) => {
+          opened.push(ws)
+        },
+        onMessage: () => {},
+        onClose: (_ws, code) => {
+          closed.push(code)
+        },
+      },
+      { heartbeatMs: 0, maxBufferedBytes: 64 * 1024 },
+    )
     hub = h
     new ExpressTransport(app, httpServer).registerRawRoutes(h.routes())
     const port = await listen(httpServer)
@@ -249,7 +271,9 @@ describe('ExpressTransport — rotas cruas com corpo binário', () => {
     const CRLF = String.fromCharCode(13, 10)
     const sock = net.connect(port, '127.0.0.1')
     await new Promise<void>((r) => sock.once('connect', () => r()))
-    sock.write(['GET /api/live/sse HTTP/1.1', `Host: 127.0.0.1:${port}`, 'Accept: text/event-stream', '', ''].join(CRLF))
+    sock.write(
+      ['GET /api/live/sse HTTP/1.1', `Host: 127.0.0.1:${port}`, 'Accept: text/event-stream', '', ''].join(CRLF),
+    )
     await until(() => opened.length === 1)
     sock.pause()
 
@@ -259,7 +283,7 @@ describe('ExpressTransport — rotas cruas com corpo binário', () => {
       const frame = 'x'.repeat(8 * 1024) // < maxBufferedBytes: só enche se a ponte parar de ler
       for (let i = 0; i < 32 * 1024 && opened[0]!.readyState === 1; i++) {
         opened[0]!.send(frame)
-        await new Promise(r => setImmediate(r)) // dá tempo à ponte de escoar cada frame
+        await new Promise((r) => setImmediate(r)) // dá tempo à ponte de escoar cada frame
       }
       await until(() => closed.length === 1)
       expect(closed[0]).toBe(1008)
@@ -282,12 +306,23 @@ describe('ExpressTransport — rotas cruas com corpo binário', () => {
     const sock = net.connect(port, '127.0.0.1')
     await new Promise<void>((r) => sock.once('connect', () => r()))
     let reply = ''
-    sock.on('data', (d: Buffer) => { reply += d.toString('latin1') })
-    sock.on('error', () => { /* servidor pode fechar */ })
-    sock.write([
-      'POST /api/live/sse/send HTTP/1.1', `Host: 127.0.0.1:${port}`, 'Content-Type: application/json',
-      'Transfer-Encoding: chunked', `x-live-session: ${'f'.repeat(64)}`, '', '',
-    ].join(CRLF))
+    sock.on('data', (d: Buffer) => {
+      reply += d.toString('latin1')
+    })
+    sock.on('error', () => {
+      /* servidor pode fechar */
+    })
+    sock.write(
+      [
+        'POST /api/live/sse/send HTTP/1.1',
+        `Host: 127.0.0.1:${port}`,
+        'Content-Type: application/json',
+        'Transfer-Encoding: chunked',
+        `x-live-session: ${'f'.repeat(64)}`,
+        '',
+        '',
+      ].join(CRLF),
+    )
     // o cliente continua mandando chunks e nunca termina o corpo
     const chunk = 'x'.repeat(1024)
     const pump = setInterval(() => {

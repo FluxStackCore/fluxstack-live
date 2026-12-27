@@ -101,20 +101,13 @@ export interface LiveAuthProvider {
    * (Optional) Custom per-action authorization.
    * Returns true if the user can execute the action.
    */
-  authorizeAction?(
-    context: LiveAuthContext,
-    componentName: string,
-    action: string
-  ): Promise<boolean>
+  authorizeAction?(context: LiveAuthContext, componentName: string, action: string): Promise<boolean>
 
   /**
    * (Optional) Custom per-room authorization.
    * Returns true if the user can join the room.
    */
-  authorizeRoom?(
-    context: LiveAuthContext,
-    roomId: string
-  ): Promise<boolean>
+  authorizeRoom?(context: LiveAuthContext, roomId: string): Promise<boolean>
 }
 
 // ===== Auth authorize functions =====

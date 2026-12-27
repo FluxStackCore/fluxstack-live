@@ -27,7 +27,7 @@ function createMockWs(): FluxStackWebSocket {
   } as any
 }
 
-const flush = () => new Promise<void>(r => queueMicrotask(r))
+const flush = () => new Promise<void>((r) => queueMicrotask(r))
 
 function extractDeltas(ws: FluxStackWebSocket): any[] {
   const deltas: any[] = []

@@ -203,10 +203,10 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
     const key = this.stateKey(roomId)
     await this.redis.eval(
       MERGE_STATE_LUA,
-      1,            // numKeys
-      key,          // KEYS[1]
+      1, // numKeys
+      key, // KEYS[1]
       JSON.stringify(updates), // ARGV[1] — fields to merge
-      String(Math.max(this.stateTtl , 0)), // ARGV[2] — TTL (0 = no expiry)
+      String(Math.max(this.stateTtl, 0)), // ARGV[2] — TTL (0 = no expiry)
     )
 
     // 2. Publish change to other instances
@@ -228,7 +228,11 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
   async getPersistedState<T = Record<string, unknown>>(roomId: string): Promise<T | null> {
     const raw = await this.redis.get(this.stateKey(roomId))
     if (!raw) return null
-    try { return JSON.parse(raw) } catch { return null }
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return null
+    }
   }
 
   /**

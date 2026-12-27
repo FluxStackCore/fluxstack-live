@@ -42,7 +42,7 @@ export class ComponentMessaging {
       componentId: this.ctx.componentId,
       payload,
       userId: this.ctx.getUserId(),
-      room: this.ctx.getRoom()
+      room: this.ctx.getRoom(),
     }
 
     if (this.ctx.ws) {
@@ -61,7 +61,7 @@ export class ComponentMessaging {
       type,
       payload,
       room,
-      excludeUser: excludeCurrentUser ? this.ctx.getUserId() : undefined
+      excludeUser: excludeCurrentUser ? this.ctx.getUserId() : undefined,
     }
 
     liveLog('rooms', this.ctx.componentId, `[${this.ctx.componentId}] Broadcasting '${type}' to room '${room}'`)

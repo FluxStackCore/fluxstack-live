@@ -100,9 +100,7 @@ describe('computeDeepDiff — nested (depth=3, breadth=5)', () => {
 
   bench('leaf value change', () => {
     const next = clone(base)
-    ;(
-      (next['level3_0'] as any)['level2_0'] as any
-    )['level1_0']['leaf0_0'] = 'CHANGED'
+    ;((next['level3_0'] as any)['level2_0'] as any)['level1_0']['leaf0_0'] = 'CHANGED'
     computeDeepDiff(base, next)
   })
 
@@ -143,7 +141,12 @@ describe('computeDeepDiff — game room (120 players)', () => {
     // Add 5 new
     for (let i = 120; i < 125; i++) {
       players[`player_${i}`] = {
-        x: 0, y: 0, health: 100, name: `Player${i}`, team: 'blue', inventory: [],
+        x: 0,
+        y: 0,
+        health: 100,
+        name: `Player${i}`,
+        team: 'blue',
+        inventory: [],
       }
     }
     computeDeepDiff(base, next)

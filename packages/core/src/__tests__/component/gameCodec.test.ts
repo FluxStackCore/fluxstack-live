@@ -60,9 +60,7 @@ describe('gameCodec encode/decode', () => {
   it('roundtrips explosions', () => {
     const input = {
       matchTime: 200,
-      explosions: [
-        { x: 5.0, z: 10.0, radius: 3.5 },
-      ],
+      explosions: [{ x: 5.0, z: 10.0, radius: 3.5 }],
     }
     const decoded = decodeGameState(encodeGameState(input))
 
@@ -75,9 +73,7 @@ describe('gameCodec encode/decode', () => {
   it('roundtrips laserBeams', () => {
     const input = {
       matchTime: 300,
-      laserBeams: [
-        { x1: 0, z1: 0, x2: 100, z2: 50, shooterId: 'player-abc', team: 0 },
-      ],
+      laserBeams: [{ x1: 0, z1: 0, x2: 100, z2: 50, shooterId: 'player-abc', team: 0 }],
     }
     const decoded = decodeGameState(encodeGameState(input))
 
@@ -107,21 +103,11 @@ describe('gameCodec encode/decode', () => {
   it('roundtrips all fields together', () => {
     const input = {
       matchTime: 99999,
-      tanks: [
-        { id: 't1', x: 1, z: 2, rot: 0.5, tRot: 1.0, hp: 200, alive: true, laserCharge: 1.0 },
-      ],
-      bullets: [
-        { id: 'b1', x: 3, z: 4, vx: 5, vz: 6, bulletType: 1 },
-      ],
-      explosions: [
-        { x: 7, z: 8, radius: 9 },
-      ],
-      laserBeams: [
-        { x1: 10, z1: 11, x2: 12, z2: 13, shooterId: 'laser1', team: 0 },
-      ],
-      vampireBeams: [
-        { shooterId: 'v1', x1: 14, z1: 15, x2: 16, z2: 17, team: 1, hitting: true },
-      ],
+      tanks: [{ id: 't1', x: 1, z: 2, rot: 0.5, tRot: 1.0, hp: 200, alive: true, laserCharge: 1.0 }],
+      bullets: [{ id: 'b1', x: 3, z: 4, vx: 5, vz: 6, bulletType: 1 }],
+      explosions: [{ x: 7, z: 8, radius: 9 }],
+      laserBeams: [{ x1: 10, z1: 11, x2: 12, z2: 13, shooterId: 'laser1', team: 0 }],
+      vampireBeams: [{ shooterId: 'v1', x1: 14, z1: 15, x2: 16, z2: 17, team: 1, hitting: true }],
     }
     const decoded = decodeGameState(encodeGameState(input))
 
@@ -155,9 +141,7 @@ describe('gameCodec encode/decode', () => {
   it('produces compact output (no field names on wire)', () => {
     const input = {
       matchTime: 1000,
-      tanks: [
-        { id: 'p1', x: 10, z: 20, rot: 1, tRot: 2, hp: 100, alive: true, laserCharge: 0.5 },
-      ],
+      tanks: [{ id: 'p1', x: 10, z: 20, rot: 1, tRot: 2, hp: 100, alive: true, laserCharge: 0.5 }],
     }
 
     const binary = encodeGameState(input)
@@ -171,9 +155,7 @@ describe('gameCodec encode/decode', () => {
     const longId = 'player-' + 'a'.repeat(200)
     const input = {
       matchTime: 0,
-      tanks: [
-        { id: longId, x: 0, z: 0, rot: 0, tRot: 0, hp: 0, alive: false, laserCharge: 0 },
-      ],
+      tanks: [{ id: longId, x: 0, z: 0, rot: 0, tRot: 0, hp: 0, alive: false, laserCharge: 0 }],
     }
     const decoded = decodeGameState(encodeGameState(input))
     expect(decoded.tanks[0].id).toBe(longId)

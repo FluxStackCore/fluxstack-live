@@ -16,9 +16,15 @@ function recorder() {
   const messages: Array<{ ws: GenericWebSocket; message: unknown; isBinary: boolean }> = []
   const closed: Array<{ ws: GenericWebSocket; code: number; reason: string }> = []
   const config: Omit<WebSocketConfig, 'path'> = {
-    onOpen: (ws) => { opened.push(ws) },
-    onMessage: (ws, message, isBinary) => { messages.push({ ws, message, isBinary }) },
-    onClose: (ws, code, reason) => { closed.push({ ws, code, reason }) },
+    onOpen: (ws) => {
+      opened.push(ws)
+    },
+    onMessage: (ws, message, isBinary) => {
+      messages.push({ ws, message, isBinary })
+    },
+    onClose: (ws, code, reason) => {
+      closed.push({ ws, code, reason })
+    },
   }
   return { config, opened, messages, closed }
 }
@@ -27,7 +33,7 @@ const until = async (cond: () => boolean, ms = 3000) => {
   const start = Date.now()
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout esperando condição')
-    await new Promise(r => setTimeout(r, 2))
+    await new Promise((r) => setTimeout(r, 2))
   }
 }
 
@@ -42,7 +48,9 @@ function readAll(res: Response) {
         if (done) break
         state.text += dec.decode(value, { stream: true })
       }
-    } catch { /* cancelado */ }
+    } catch {
+      /* cancelado */
+    }
     state.done = true
   })()
   return { state, reader, finished }
@@ -68,7 +76,12 @@ function post(path: string, token: string, body: RequestInit['body'], headers: R
 
 /** Corpo que nunca termina (prova que o 413 por content-length não lê o corpo). */
 function endlessBody(): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({ pull(c) { c.enqueue(new Uint8Array(8)); return new Promise(() => {}) } })
+  return new ReadableStream<Uint8Array>({
+    pull(c) {
+      c.enqueue(new Uint8Array(8))
+      return new Promise(() => {})
+    },
+  })
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -77,7 +90,10 @@ function endlessBody(): ReadableStream<Uint8Array> {
 
 describe('SseConnectionHub — bordas', () => {
   let hub: SseConnectionHub | null = null
-  afterEach(() => { hub?.closeAll(); hub = null })
+  afterEach(() => {
+    hub?.closeAll()
+    hub = null
+  })
 
   it('POST acima de maxMessageSize via Content-Length → 413 sem ler o corpo', async () => {
     const rec = recorder()
@@ -192,7 +208,9 @@ describe('SseConnectionHub — bordas', () => {
     hub = new SseConnectionHub(rec.config, { heartbeatMs: 0 })
     const { token } = await openSse(hub)
     const bytes = new Uint8Array([0, 255, 1, 254, 128])
-    const res = await hub.handleSend(post('/api/live/sse/send', token, bytes, { 'content-type': 'application/octet-stream' }))
+    const res = await hub.handleSend(
+      post('/api/live/sse/send', token, bytes, { 'content-type': 'application/octet-stream' }),
+    )
     expect(res.status).toBe(204)
     expect(rec.messages[0]!.isBinary).toBe(true)
     expect(new Uint8Array(rec.messages[0]!.message as ArrayBuffer)).toEqual(bytes)
@@ -205,7 +223,10 @@ describe('SseConnectionHub — bordas', () => {
 
 describe('HttpPollingHub — bordas', () => {
   let hub: HttpPollingHub | null = null
-  afterEach(() => { hub?.closeAll(); hub = null })
+  afterEach(() => {
+    hub?.closeAll()
+    hub = null
+  })
 
   async function openHttp(h: HttpPollingHub, headers: Record<string, string> = {}) {
     const res = h.handleConnect(new Request(`${BASE}/api/live/http`, { headers }))
@@ -244,16 +265,21 @@ describe('HttpPollingHub — bordas', () => {
 
     expect((await hub.handleSend(post('/api/live/http/send', token, '{}', evil))).status).toBe(403)
     expect((await hub.handlePoll(pollReq(token, evil))).status).toBe(403)
-    const close = hub.handleClose(new Request(`${BASE}/api/live/http/close`, {
-      method: 'POST', headers: { 'x-live-session': token, ...evil },
-    }))
+    const close = hub.handleClose(
+      new Request(`${BASE}/api/live/http/close`, {
+        method: 'POST',
+        headers: { 'x-live-session': token, ...evil },
+      }),
+    )
     expect(close.status).toBe(403)
     expect(hub.size).toBe(1)
     expect(rec.messages).toHaveLength(0)
     expect(rec.closed).toHaveLength(0)
 
     // a origem legítima continua funcionando
-    expect((await hub.handleSend(post('/api/live/http/send', token, '{}', { origin: 'https://app.test' }))).status).toBe(204)
+    expect(
+      (await hub.handleSend(post('/api/live/http/send', token, '{}', { origin: 'https://app.test' }))).status,
+    ).toBe(204)
     expect((await hub.handlePoll(pollReq(token, { origin: 'https://app.test' }))).status).toBe(200)
   })
 
@@ -279,7 +305,7 @@ describe('HttpPollingHub — bordas', () => {
     const socket = rec.opened[0]!
 
     const first = hub.handlePoll(pollReq(token))
-    await new Promise(r => setTimeout(r, 5))
+    await new Promise((r) => setTimeout(r, 5))
     const second = hub.handlePoll(pollReq(token))
 
     // o antigo é liberado na hora, vazio (antes do timeout de 5s)
@@ -322,7 +348,8 @@ describe('HttpPollingHub — bordas', () => {
     rec.opened[0]!.close(4000, 'tchau')
     expect(await pollBody(next)).toEqual({ frames: [], closed: { code: 4000, reason: 'tchau' } })
 
-    const closeReq = () => new Request(`${BASE}/api/live/http/close`, { method: 'POST', headers: { 'x-live-session': token } })
+    const closeReq = () =>
+      new Request(`${BASE}/api/live/http/close`, { method: 'POST', headers: { 'x-live-session': token } })
     expect(hub.handleClose(closeReq()).status).toBe(204)
     expect(hub.handleClose(closeReq()).status).toBe(204)
     expect(rec.closed).toHaveLength(1)

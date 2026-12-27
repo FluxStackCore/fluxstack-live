@@ -7,12 +7,7 @@
 import type { WebSocketResponse } from '@fluxstack/live'
 import { LiveError, responseError } from './errors'
 import { generateId } from './generateId'
-import {
-  clientMessages,
-  isRecord,
-  readAuthPayload,
-  type LiveOutgoingMessage,
-} from './protocol'
+import { clientMessages, isRecord, readAuthPayload, type LiveOutgoingMessage } from './protocol'
 import {
   createClientTransport,
   resolveTransportEndpoints,
@@ -187,13 +182,16 @@ export class LiveConnection {
   private binaryCallbacks = new Map<string, (payload: Uint8Array) => void>()
   private roomBinaryHandlers = new Set<(frame: Uint8Array) => void | boolean>()
   private _textDecoder = new TextDecoder()
-  private pendingRequests = new Map<string, {
-    resolve: (value: WebSocketResponse) => void
-    reject: (error: Error) => void
-    timeout: ReturnType<typeof setTimeout>
-    /** chave de upload (ver uploadAliases) — removida junto com o request */
-    uploadAlias?: string | undefined
-  }>()
+  private pendingRequests = new Map<
+    string,
+    {
+      resolve: (value: WebSocketResponse) => void
+      reject: (error: Error) => void
+      timeout: ReturnType<typeof setTimeout>
+      /** chave de upload (ver uploadAliases) — removida junto com o request */
+      uploadAlias?: string | undefined
+    }
+  >()
   /**
    * `uploadId:chunkIndex` / `uploadId:complete` → requestId.
    * O servidor responde FILE_UPLOAD_PROGRESS / FILE_UPLOAD_COMPLETE SEM ecoar o
@@ -291,7 +289,9 @@ export class LiveConnection {
   /** Subscribe to connection state changes */
   onStateChange(callback: StateChangeCallback): () => void {
     this.stateListeners.add(callback)
-    return () => { this.stateListeners.delete(callback) }
+    return () => {
+      this.stateListeners.delete(callback)
+    }
   }
 
   private setState(patch: Partial<LiveConnectionState>) {
@@ -357,7 +357,13 @@ export class LiveConnection {
           if (this.transport !== transport) return
           this.transport = null
           this.log('Disconnected', { code, reason })
-          this.setState({ connected: false, connecting: false, connectionId: null, authenticated: false, auth: { authenticated: false, session: null } })
+          this.setState({
+            connected: false,
+            connecting: false,
+            connectionId: null,
+            authenticated: false,
+            auth: { authenticated: false, session: null },
+          })
           this.stopHeartbeat()
           // A resposta de um pedido em voo nunca chegará por uma conexão morta:
           // rejeita já, em vez de esperar o timeout (mount/rehydrate/action
@@ -464,10 +470,7 @@ export class LiveConnection {
       this.reconnectAttempts++
       // Backoff exponencial com teto de 16s — no modo infinito, fica tentando
       // a cada 16s indefinidamente (barato) em vez de desistir.
-      const delay = Math.min(
-        this.options.reconnectInterval * Math.pow(2, this.reconnectAttempts - 1),
-        16000
-      )
+      const delay = Math.min(this.options.reconnectInterval * Math.pow(2, this.reconnectAttempts - 1), 16000)
       const label = infinite ? `${this.reconnectAttempts}` : `${this.reconnectAttempts}/${max}`
       this.log(`Reconnecting in ${delay}ms... (${label})`)
       this.reconnectTimeout = setTimeout(() => this.connect(), delay)
@@ -517,9 +520,9 @@ export class LiveConnection {
 
       // Send AUTH message if credentials provided (always via socket, never in URL)
       const auth = this.options.auth
-      if (auth && Object.keys(auth).some(k => auth[k])) {
+      if (auth && Object.keys(auth).some((k) => auth[k])) {
         this.sendMessageAndWait(clientMessages.auth(auth))
-          .then(authResp => {
+          .then((authResp) => {
             const result = readAuthPayload(authResp)
             if (result.authenticated) {
               this.setState({
@@ -550,9 +553,10 @@ export class LiveConnection {
     }
 
     // Handle pending requests (request-response pattern)
-    const pendingId = response.requestId && this.pendingRequests.has(response.requestId)
-      ? response.requestId
-      : this.uploadRequestIdFor(response)
+    const pendingId =
+      response.requestId && this.pendingRequests.has(response.requestId)
+        ? response.requestId
+        : this.uploadRequestIdFor(response)
     if (pendingId) {
       const request = this.pendingRequests.get(pendingId)!
       this.settlePending(pendingId)
@@ -696,7 +700,14 @@ export class LiveConnection {
         return
       }
 
-      this.addPending(requestId, resolve, reject, timeout, `Binary request timeout after ${timeout}ms`, uploadAliasOf(readBinaryChunkHeader(data)))
+      this.addPending(
+        requestId,
+        resolve,
+        reject,
+        timeout,
+        `Binary request timeout after ${timeout}ms`,
+        uploadAliasOf(readBinaryChunkHeader(data)),
+      )
 
       try {
         transport.send(data)
@@ -754,7 +765,9 @@ export class LiveConnection {
   /** Register a binary message handler for a component */
   registerBinaryHandler(componentId: string, callback: (payload: Uint8Array) => void): () => void {
     this.binaryCallbacks.set(componentId, callback)
-    return () => { this.binaryCallbacks.delete(componentId) }
+    return () => {
+      this.binaryCallbacks.delete(componentId)
+    }
   }
 
   /** Register a component message callback */

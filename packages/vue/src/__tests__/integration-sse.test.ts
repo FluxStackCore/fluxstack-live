@@ -127,16 +127,26 @@ async function dropAndWaitReconnect(m: Mounted<UseLiveComponentReturn<BoardState
   m.ctx.connection.getTransport()!.close()
   await until(() => !m.ctx.connected.value || m.ctx.connectionId.value !== firstConn)
   await until(
-    () => m.ctx.connected.value && !!m.ctx.connectionId.value && m.ctx.connectionId.value !== firstConn && m.child.mounted.value,
+    () =>
+      m.ctx.connected.value &&
+      !!m.ctx.connectionId.value &&
+      m.ctx.connectionId.value !== firstConn &&
+      m.child.mounted.value,
     5000,
   )
 }
 
 class MemoryStorage {
   store = new Map<string, string>()
-  getItem(k: string) { return this.store.get(k) ?? null }
-  setItem(k: string, v: string) { this.store.set(k, v) }
-  removeItem(k: string) { this.store.delete(k) }
+  getItem(k: string) {
+    return this.store.get(k) ?? null
+  }
+  setItem(k: string, v: string) {
+    this.store.set(k, v)
+  }
+  removeItem(k: string) {
+    this.store.delete(k)
+  }
 }
 
 type Persisted = { signedState: { data: string } }
@@ -264,7 +274,10 @@ describe('useLive + LiveServer real (SSE)', () => {
     current = second.transport
     await first.server.shutdown() // fecha os streams SSE → cliente reconecta no novo
 
-    await until(() => m.ctx.connected.value && live.mounted.value && second.server.registry.getStats().components === 1, 5000)
+    await until(
+      () => m.ctx.connected.value && live.mounted.value && second.server.registry.getStats().components === 1,
+      5000,
+    )
     expect(live.state.count).toBe(5)
     await expect(live.call('increment')).resolves.toBe(6)
   })

@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
 import { RoomEventBus } from '../../rooms/RoomEventBus'
-import { createMockWS, } from '../helpers'
+import { createMockWS } from '../helpers'
 
 // Mock the WsSendBatcher so we can inspect queued messages
 vi.mock('../../transport/WsSendBatcher', () => ({
@@ -260,18 +260,19 @@ describe('LiveRoomManager', () => {
 
       // Create a state update that exceeds 10MB
       const bigData = 'x'.repeat(11 * 1024 * 1024)
-      expect(() => manager.setRoomState('big-room', { data: bigData }))
-        .toThrow('Room state exceeds maximum size limit')
+      expect(() => manager.setRoomState('big-room', { data: bigData })).toThrow('Room state exceeds maximum size limit')
     })
   })
 
   describe('LiveRoom.emitWithState()', () => {
     it('calls setRoomState and emitToRoom on the manager in order', () => {
-
       const calls: string[] = []
       const mockManager = {
         setRoomState: vi.fn(() => calls.push('setState')),
-        emitToRoom: vi.fn(() => { calls.push('emit'); return 2 }),
+        emitToRoom: vi.fn(() => {
+          calls.push('emit')
+          return 2
+        }),
         getMemberCount: vi.fn().mockReturnValue(2),
       } as any
 
@@ -291,7 +292,6 @@ describe('LiveRoomManager', () => {
     })
 
     it('returns 0 and does not throw when room has no members', () => {
-
       const mockManager = {
         setRoomState: vi.fn(),
         emitToRoom: vi.fn().mockReturnValue(0),

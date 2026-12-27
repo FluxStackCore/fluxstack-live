@@ -21,7 +21,9 @@ class Counter extends LiveComponent<{ count: number }> {
 }
 
 const registries: ComponentRegistry[] = []
-afterEach(() => { for (const r of registries.splice(0)) r.cleanup() })
+afterEach(() => {
+  for (const r of registries.splice(0)) r.cleanup()
+})
 
 function setup(renewInterval: number) {
   const stateSignature = new StateSignatureManager({ secret: 'test-secret-32chars-minimum-ok!', renewInterval })
@@ -40,7 +42,7 @@ function setup(renewInterval: number) {
   return { registry, stateSignature }
 }
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Mensagens JSON enviadas ao ws (o batcher pode mandar arrays). */
 function jsonMessages(ws: { _messages: string[] }): Array<{ type: string; payload?: { signedState?: SignedState } }> {
@@ -49,12 +51,16 @@ function jsonMessages(ws: { _messages: string[] }): Array<{ type: string; payloa
     try {
       const parsed = JSON.parse(raw)
       for (const m of Array.isArray(parsed) ? parsed : [parsed]) out.push(m)
-    } catch { /* frame binário */ }
+    } catch {
+      /* frame binário */
+    }
   }
   return out
 }
 const signaturesOf = (ws: { _messages: string[] }) =>
-  jsonMessages(ws).filter(m => m.type === 'STATE_SIGNATURE').map(m => m.payload!.signedState!)
+  jsonMessages(ws)
+    .filter((m) => m.type === 'STATE_SIGNATURE')
+    .map((m) => m.payload!.signedState!)
 
 describe('ComponentRegistry — renovação do signedState', () => {
   it('rajada de deltas → assinaturas throttled com versão crescente e estado final', async () => {
@@ -72,7 +78,7 @@ describe('ComponentRegistry — renovação do signedState', () => {
     const last = sigs[sigs.length - 1]
     expect(stateSignature.validateState(last, { skipNonce: true }).valid).toBe(true)
     expect(stateSignature.extractData(last)).toMatchObject({ count: 15, __componentName: 'Counter' })
-    const versions = sigs.map(s => s.version)
+    const versions = sigs.map((s) => s.version)
     expect(versions[0]).toBeGreaterThan(1) // mount assinou a versão 1
     expect([...versions].sort((a, b) => a - b)).toEqual(versions)
   })

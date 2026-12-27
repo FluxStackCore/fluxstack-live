@@ -118,9 +118,7 @@ describe('StateSignature — replay protection across nonce eviction (issue #4)'
     // We need to regenerate the HMAC with the manager's secret. The secret
     // is private, but we can piggyback on generateNonce via reflection.
     const fakePastTs = pastBase + 2 // inside the eviction window
-    const fakeNonce = ((mgr as any).generateNonceAt
-      ? (mgr as any).generateNonceAt(fakePastTs)
-      : null)
+    const fakeNonce = (mgr as any).generateNonceAt ? (mgr as any).generateNonceAt(fakePastTs) : null
     // Fall back: sign a brand-new state but with the nonce monkey-patched.
     // Since the outer signature binds the nonce, we can't just swap it. So
     // instead, we seed the eviction window at a time that *contains* the

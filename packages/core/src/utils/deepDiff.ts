@@ -7,8 +7,7 @@
 // they track visited objects with a Set and skip cycles.
 
 export function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v)
-    && Object.getPrototypeOf(v) === Object.prototype
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 }
 
 /**
@@ -138,7 +137,10 @@ function deepAssignImpl(targetObj: object, sourceValue: unknown, depth: number, 
   if (!seen) seen = new Map()
   let targets = seen.get(source)
   if (targets?.has(target)) return // already applied this source to this target
-  if (!targets) { targets = new Set(); seen.set(source, targets) }
+  if (!targets) {
+    targets = new Set()
+    seen.set(source, targets)
+  }
   targets.add(target)
 
   for (const key of Object.keys(source)) {

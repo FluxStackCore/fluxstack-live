@@ -12,14 +12,30 @@ class Shop extends LiveComponent<{ n: number }> {
   static actionSchemas = {
     typed: { safeParse: () => ({ success: false, error: { message: 'ruim' } }) },
   }
-  buy() { throw new LiveError('OUT_OF_STOCK', 'Acabou') }
-  crash() { throw Object.assign(new Error('boom'), { code: 'ENOENT' }) }
-  admin() { return 1 }
-  typed() { return 1 }
-  veto() { return 1 }
-  cancelledOrder() { throw new Error('order was cancelled') }
-  hidden() { return 1 }
-  protected override onAction(action: string) { if (action === 'veto') return false }
+  buy() {
+    throw new LiveError('OUT_OF_STOCK', 'Acabou')
+  }
+  crash() {
+    throw Object.assign(new Error('boom'), { code: 'ENOENT' })
+  }
+  admin() {
+    return 1
+  }
+  typed() {
+    return 1
+  }
+  veto() {
+    return 1
+  }
+  cancelledOrder() {
+    throw new Error('order was cancelled')
+  }
+  hidden() {
+    return 1
+  }
+  protected override onAction(action: string) {
+    if (action === 'veto') return false
+  }
 }
 
 class Limited extends LiveComponent<{ n: number }> {
@@ -27,7 +43,9 @@ class Limited extends LiveComponent<{ n: number }> {
   static defaultState = { n: 0 }
   static publicActions = ['hit'] as const
   static actionRateLimit = { maxCalls: 1, windowMs: 60_000 }
-  hit() { return 1 }
+  hit() {
+    return 1
+  }
 }
 
 class Members extends LiveComponent<{ n: number }> {
@@ -38,7 +56,9 @@ class Members extends LiveComponent<{ n: number }> {
 
 class FakeTransport implements LiveTransport {
   ws!: WebSocketConfig
-  registerWebSocket(config: WebSocketConfig) { this.ws = config }
+  registerWebSocket(config: WebSocketConfig) {
+    this.ws = config
+  }
   registerHttpRoutes() {}
 }
 
@@ -52,7 +72,11 @@ describe('código dos erros enviados ao cliente', () => {
   beforeEach(async () => {
     spy = spyOnConsole()
     transport = new FakeTransport()
-    server = new LiveServer({ transport, components: [Shop, Limited, Members], stateSignature: { secret: 'x'.repeat(40) } })
+    server = new LiveServer({
+      transport,
+      components: [Shop, Limited, Members],
+      stateSignature: { secret: 'x'.repeat(40) },
+    })
     await server.start()
     ws = createMockWS()
     await transport.ws.onOpen(ws)
@@ -65,7 +89,7 @@ describe('código dos erros enviados ao cliente', () => {
   async function request(message: Record<string, unknown>) {
     const requestId = `r${++seq}`
     await transport.ws.onMessage(ws, JSON.stringify({ ...message, requestId }), false)
-    const found = ws._messages.flatMap(m => [JSON.parse(m)].flat()).find(m => m.requestId === requestId)
+    const found = ws._messages.flatMap((m) => [JSON.parse(m)].flat()).find((m) => m.requestId === requestId)
     expect(found, 'sem resposta').toBeDefined()
     return found
   }
@@ -108,23 +132,31 @@ describe('código dos erros enviados ao cliente', () => {
 
   it('escrita de propriedade proibida', async () => {
     const id = await mount('Shop')
-    expect(await request({ type: 'PROPERTY_UPDATE', componentId: id, property: 'nope', payload: { value: 1 } }))
-      .toMatchObject({ success: false, code: 'PROPERTY_REJECTED' })
+    expect(
+      await request({ type: 'PROPERTY_UPDATE', componentId: id, property: 'nope', payload: { value: 1 } }),
+    ).toMatchObject({ success: false, code: 'PROPERTY_REJECTED' })
   })
 
   it('mensagem inválida e sala de componente alheio', async () => {
     expect(await request({ type: 'NOPE' })).toMatchObject({ code: 'INVALID_MESSAGE' })
     expect(await request({ type: 'CALL_ACTION' })).toMatchObject({ code: 'INVALID_MESSAGE' })
-    expect(await request({ type: 'ROOM_JOIN', componentId: 'alheio', roomId: 'r', payload: {} }))
-      .toMatchObject({ code: 'COMPONENT_NOT_FOUND' })
+    expect(await request({ type: 'ROOM_JOIN', componentId: 'alheio', roomId: 'r', payload: {} })).toMatchObject({
+      code: 'COMPONENT_NOT_FOUND',
+    })
   })
 
   it('o evento ERROR do componente também leva o code, e "was cancelled" no texto do dev não o silencia', async () => {
     const id = await mount('Shop')
     await call(id, 'cancelledOrder')
-    await new Promise(r => setTimeout(r, 20))
-    const events = ws._messages.flatMap(m => [JSON.parse(m)].flat()).filter(m => m.type === 'ERROR' && m.payload?.action)
-    expect(events.map(e => e.payload)).toContainEqual({ action: 'cancelledOrder', error: 'order was cancelled', code: 'ACTION_FAILED' })
+    await new Promise((r) => setTimeout(r, 20))
+    const events = ws._messages
+      .flatMap((m) => [JSON.parse(m)].flat())
+      .filter((m) => m.type === 'ERROR' && m.payload?.action)
+    expect(events.map((e) => e.payload)).toContainEqual({
+      action: 'cancelledOrder',
+      error: 'order was cancelled',
+      code: 'ACTION_FAILED',
+    })
   })
 })
 

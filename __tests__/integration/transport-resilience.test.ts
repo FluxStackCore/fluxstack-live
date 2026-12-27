@@ -11,7 +11,12 @@ import { LiveComponent } from '../../packages/core/src/component/LiveComponent'
 import { LiveRoom } from '../../packages/core/src/rooms/LiveRoom'
 import { SseConnectionHub } from '../../packages/core/src/transport/sse'
 import { HttpPollingHub } from '../../packages/core/src/transport/http-polling'
-import type { GenericWebSocket, LiveTransport, RawHttpRoute, WebSocketConfig } from '../../packages/core/src/transport/types'
+import type {
+  GenericWebSocket,
+  LiveTransport,
+  RawHttpRoute,
+  WebSocketConfig,
+} from '../../packages/core/src/transport/types'
 import { LiveConnection } from '../../packages/client/src/connection'
 import {
   HttpPollingClientTransport,
@@ -39,8 +44,10 @@ class SharedBoard extends LiveComponent<{ count: number; lastBy: string }> {
   static defaultState = { count: 0, lastBy: '' }
   static publicActions = ['bump'] as const
   bump(payload: unknown) {
-    const by = typeof payload === 'object' && payload !== null && typeof (payload as { by?: unknown }).by === 'string'
-      ? (payload as { by: string }).by : '?'
+    const by =
+      typeof payload === 'object' && payload !== null && typeof (payload as { by?: unknown }).by === 'string'
+        ? (payload as { by: string }).by
+        : '?'
     this.state.count += 1
     this.state.lastBy = by
     return this.state.count
@@ -62,7 +69,8 @@ class MixChat extends LiveComponent<{ joined: boolean }> {
     return true
   }
   say(payload: unknown) {
-    const text = typeof payload === 'object' && payload !== null ? String((payload as { text?: unknown }).text ?? '') : ''
+    const text =
+      typeof payload === 'object' && payload !== null ? String((payload as { text?: unknown }).text ?? '') : ''
     this.$room(MixRoom, 'lobby').emit('said', { text })
     return true
   }
@@ -88,9 +96,12 @@ class MemoryTransport implements LiveTransport {
     if (!route) return new Response('not found', { status: 404 })
     const pending = Promise.resolve(route.handler(req))
     if (!init?.signal) return pending
-    return Promise.race([pending, new Promise<Response>((_, reject) => {
-      init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
-    })])
+    return Promise.race([
+      pending,
+      new Promise<Response>((_, reject) => {
+        init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      }),
+    ])
   }) as typeof fetch
 }
 
@@ -98,14 +109,16 @@ const until = async (cond: () => boolean, ms = 5000) => {
   const start = Date.now()
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout esperando condição')
-    await new Promise(r => setTimeout(r, 5))
+    await new Promise((r) => setTimeout(r, 5))
   }
 }
 
 function recorder() {
   const opened: GenericWebSocket[] = []
   const config: Omit<WebSocketConfig, 'path'> = {
-    onOpen: (ws) => { opened.push(ws) },
+    onOpen: (ws) => {
+      opened.push(ws)
+    },
     onMessage: () => {},
     onClose: () => {},
   }
@@ -120,17 +133,27 @@ function handlersSpy() {
     errors: [] as Error[],
   }
   const handlers: ClientTransportHandlers = {
-    onOpen: () => { events.opened++ },
-    onMessage: (d) => { events.messages.push(d) },
-    onClose: (code, reason) => { events.closed.push({ code, reason }) },
-    onError: (e) => { events.errors.push(e) },
+    onOpen: () => {
+      events.opened++
+    },
+    onMessage: (d) => {
+      events.messages.push(d)
+    },
+    onClose: (code, reason) => {
+      events.closed.push({ code, reason })
+    },
+    onError: (e) => {
+      events.errors.push(e)
+    },
   }
   return { events, handlers }
 }
 
 async function mount(conn: LiveConnection, component: string): Promise<string> {
   const res = await conn.sendMessageAndWait({
-    type: 'COMPONENT_MOUNT', componentId: '', payload: { component, props: {} },
+    type: 'COMPONENT_MOUNT',
+    componentId: '',
+    payload: { component, props: {} },
   } as never)
   const id = (res.result as { componentId?: string } | undefined)?.componentId
   if (!id) throw new Error(`mount de ${component} falhou: ${JSON.stringify(res)}`)
@@ -141,10 +164,14 @@ function call(conn: LiveConnection, componentId: string, action: string, payload
   return conn.sendMessageAndWait({ type: 'CALL_ACTION', componentId, action, payload } as never)
 }
 
-const sseFactory = (t: MemoryTransport, openTimeoutMs?: number): ClientTransportFactory =>
-  (ep) => new SseClientTransport(ep.sseUrl, { fetch: t.fetch, openTimeoutMs })
-const httpFactory = (t: MemoryTransport): ClientTransportFactory =>
-  (ep) => new HttpPollingClientTransport(ep.httpUrl, { fetch: t.fetch })
+const sseFactory =
+  (t: MemoryTransport, openTimeoutMs?: number): ClientTransportFactory =>
+  (ep) =>
+    new SseClientTransport(ep.sseUrl, { fetch: t.fetch, openTimeoutMs })
+const httpFactory =
+  (t: MemoryTransport): ClientTransportFactory =>
+  (ep) =>
+    new HttpPollingClientTransport(ep.httpUrl, { fetch: t.fetch })
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -192,10 +219,16 @@ describe('frames binários chegam ao cliente como ArrayBuffer idênticos', () =>
   it('HTTP: cliente envia binário e o servidor recebe os mesmos bytes', async () => {
     const t = new MemoryTransport()
     const received: Array<{ message: unknown; isBinary: boolean }> = []
-    const hub = new HttpPollingHub({
-      onOpen: () => {}, onClose: () => {},
-      onMessage: (_ws, message, isBinary) => { received.push({ message, isBinary }) },
-    }, { pollTimeoutMs: 1000 })
+    const hub = new HttpPollingHub(
+      {
+        onOpen: () => {},
+        onClose: () => {},
+        onMessage: (_ws, message, isBinary) => {
+          received.push({ message, isBinary })
+        },
+      },
+      { pollTimeoutMs: 1000 },
+    )
     t.registerRawRoutes(hub.routes())
     const client = new HttpPollingClientTransport('http://app.test/api/live/http', { fetch: t.fetch })
     const { events, handlers } = handlersSpy()
@@ -219,7 +252,11 @@ describe('SSE openTimeoutMs (proxy que bufferiza o stream)', () => {
       path: '/api/live/sse',
       handler: () => {
         state.opens++
-        const stream = new ReadableStream<Uint8Array>({ cancel() { state.cancelled++ } })
+        const stream = new ReadableStream<Uint8Array>({
+          cancel() {
+            state.cancelled++
+          },
+        })
         return new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
       },
     })
@@ -248,7 +285,10 @@ describe('SSE openTimeoutMs (proxy que bufferiza o stream)', () => {
   it("na cadeia ['sse', 'http'] desce para HTTP e funciona", async () => {
     const t = new MemoryTransport()
     const server = new LiveServer({
-      transport: t, components: [ResCounter as never], httpPrefix: false, http: { pollTimeoutMs: 200 },
+      transport: t,
+      components: [ResCounter as never],
+      httpPrefix: false,
+      http: { pollTimeoutMs: 200 },
     })
     await server.start()
     const proxy = bufferingProxy(t) // SSE "abre" mas nunca entrega o session
@@ -276,8 +316,10 @@ describe('reconexão após o servidor reiniciar', () => {
   let conn: LiveConnection | null = null
   let server: LiveServer | null = null
   afterEach(async () => {
-    conn?.destroy(); conn = null
-    await server?.shutdown(); server = null
+    conn?.destroy()
+    conn = null
+    await server?.shutdown()
+    server = null
   })
 
   async function startServer(t: MemoryTransport) {
@@ -314,7 +356,7 @@ describe('reconexão após o servidor reiniciar', () => {
       await until(() => !conn!.state.connected)
       const hubOld = mode === 'sse' ? old.sseHub : old.httpPollingHub
       expect(hubOld?.size).toBe(0)
-      await new Promise(r => setTimeout(r, 50)) // algumas tentativas batem no 503
+      await new Promise((r) => setTimeout(r, 50)) // algumas tentativas batem no 503
 
       // novo processo sobe no mesmo endereço
       server = await startServer(t)
@@ -332,7 +374,7 @@ describe('reconexão após o servidor reiniciar', () => {
       conn.registerComponent(id2, (m) => received.push(m))
       expect((await call(conn, id2, 'increment')).result).toBe(1)
       expect((await call(conn, id2, 'increment')).result).toBe(2)
-      await until(() => received.some(m => m.type === 'STATE_DELTA'))
+      await until(() => received.some((m) => m.type === 'STATE_DELTA'))
     }, 15_000)
   }
 })
@@ -342,7 +384,8 @@ describe('mesma app, transportes mistos (SSE + HTTP no mesmo LiveServer)', () =>
   const conns: LiveConnection[] = []
   afterEach(async () => {
     for (const c of conns.splice(0)) c.destroy()
-    await server?.shutdown(); server = null
+    await server?.shutdown()
+    server = null
   })
 
   async function setup() {
@@ -356,8 +399,16 @@ describe('mesma app, transportes mistos (SSE + HTTP no mesmo LiveServer)', () =>
       http: { pollTimeoutMs: 200 },
     })
     await server.start()
-    const sse = new LiveConnection({ url: 'ws://app.test/api/live/ws', transport: sseFactory(t), heartbeatInterval: 60_000 })
-    const http = new LiveConnection({ url: 'ws://app.test/api/live/ws', transport: httpFactory(t), heartbeatInterval: 60_000 })
+    const sse = new LiveConnection({
+      url: 'ws://app.test/api/live/ws',
+      transport: sseFactory(t),
+      heartbeatInterval: 60_000,
+    })
+    const http = new LiveConnection({
+      url: 'ws://app.test/api/live/ws',
+      transport: httpFactory(t),
+      heartbeatInterval: 60_000,
+    })
     conns.push(sse, http)
     await until(() => !!sse.state.connectionId && !!http.state.connectionId)
     expect(sse.state.transport).toBe('sse')

@@ -15,7 +15,11 @@ describe('readStateSignature', () => {
   })
 
   it('ignora outros tipos de mensagem', () => {
-    const msg: WebSocketResponse = { type: 'STATE_UPDATE', componentId: 'c1', payload: { state: {}, signedState: signed } }
+    const msg: WebSocketResponse = {
+      type: 'STATE_UPDATE',
+      componentId: 'c1',
+      payload: { state: {}, signedState: signed },
+    }
     expect(readStateSignature(msg)).toBeNull()
   })
 

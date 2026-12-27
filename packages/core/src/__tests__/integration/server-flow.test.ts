@@ -25,8 +25,8 @@ class TodoComponent extends LiveComponent<{ items: string[]; count: number }> {
           return { success: false, error: { message: 'item must be a non-empty string' } }
         }
         return { success: true, data: { item: d.item.trim() } }
-      }
-    }
+      },
+    },
   }
 
   addItem(payload: { item: string }) {
@@ -144,7 +144,7 @@ describe('Server Flow - Integration', () => {
 
       // The mock WS should have received messages (via the batcher microtask)
       // Wait for microtask to flush
-      await new Promise<void>(r => queueMicrotask(r))
+      await new Promise<void>((r) => queueMicrotask(r))
       // Messages are sent via ws.send()
       expect(ws._messages.length).toBeGreaterThanOrEqual(0)
     })
@@ -299,10 +299,14 @@ describe('Server Flow - Integration', () => {
 
       // Sign current state for rehydration
       const component = registry.getComponent(componentId)!
-      const signed = stateSignature.signState(componentId, {
-        ...component.getSerializableState(),
-        __componentName: 'Todo',
-      }, 1)
+      const signed = stateSignature.signState(
+        componentId,
+        {
+          ...component.getSerializableState(),
+          __componentName: 'Todo',
+        },
+        1,
+      )
 
       // Simulate reconnect with new WS
       const ws2 = createMockWS()
@@ -320,10 +324,14 @@ describe('Server Flow - Integration', () => {
       await registry.mountComponent(ws, 'Todo')
 
       // Create a forged signed state
-      const forged = stateSignature.signState('fake-id', {
-        __componentName: 'Todo',
-        items: ['hacked'],
-      }, 1)
+      const forged = stateSignature.signState(
+        'fake-id',
+        {
+          __componentName: 'Todo',
+          items: ['hacked'],
+        },
+        1,
+      )
 
       // Tamper with the data
       forged.signature = 'invalid-signature'
@@ -350,7 +358,7 @@ describe('Server Flow - Integration', () => {
       }
 
       // Wait for microtask flush
-      await new Promise<void>(r => queueMicrotask(r))
+      await new Promise<void>((r) => queueMicrotask(r))
 
       // Should not throw, messages should be batched
       expect(ws._messages.length).toBeGreaterThan(0)

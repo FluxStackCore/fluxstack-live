@@ -67,7 +67,7 @@ export abstract class ChunkRoom<
     const key = this.getMemberCell(componentId)
     if (!key) return undefined
     const parts = key.split(':').map(Number)
-    if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return undefined
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return undefined
     return [parts[0]!, parts[1]!, parts[2]!]
   }
 
@@ -100,11 +100,7 @@ export abstract class ChunkRoom<
     const size = ctor.spatial.cellSize ?? 16
     // Use chunk centre for the query so range=1 picks up the chunk itself
     // plus its 26 neighbours, regardless of which corner the player is in.
-    const centre: Vec3 = [
-      chunk[0] * size + size / 2,
-      chunk[1] * size + size / 2,
-      chunk[2] * size + size / 2,
-    ]
+    const centre: Vec3 = [chunk[0] * size + size / 2, chunk[1] * size + size / 2, chunk[2] * size + size / 2]
     return this.emitAtPosition(centre, event, data, options)
   }
 }

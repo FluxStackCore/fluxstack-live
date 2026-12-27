@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest'
 import type { LiveComponent } from '../../component/LiveComponent'
 import type { ActionNames, ActionPayload, ActionReturn, TypedCall, TypedCallAndWait } from '../../component/types'
 
-type Equal<A, B> = (<G>() => G extends A ? 1 : 2) extends (<G>() => G extends B ? 1 : 2) ? true : false
+type Equal<A, B> = (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false
 type Expect<T extends true> = T
 
 declare class Demo extends LiveComponent<{ n: number }> {

@@ -89,12 +89,14 @@ describe('extractDefaultState (issue #33)', () => {
 
 describe('buildStub (issue #33)', () => {
   it('round-trips a defaultState with strings containing "as" into valid JS', () => {
-    const stub = buildStub([{
-      className: 'LiveTrophyHunt',
-      componentName: 'LiveTrophyHunt',
-      defaultState: `{ status: 'Use as dicas!', count: 0 }`,
-      publicActions: '[]',
-    }])
+    const stub = buildStub([
+      {
+        className: 'LiveTrophyHunt',
+        componentName: 'LiveTrophyHunt',
+        defaultState: `{ status: 'Use as dicas!', count: 0 }`,
+        publicActions: '[]',
+      },
+    ])
     // Sanity check: the stub must parse as valid JS.
     expect(() => new Function(stub.replace(/^export /gm, ''))).not.toThrow()
     expect(stub).toContain(`'Use as dicas!'`)
@@ -107,20 +109,25 @@ describe('extractMeta com `static override`', () => {
   it('lê nome, estado e actions', () => {
     const dir = mkdtempSync(join(tmpdir(), 'live-stub-'))
     const file = join(dir, 'Counter.ts')
-    writeFileSync(file, `
+    writeFileSync(
+      file,
+      `
       export class Counter extends LiveComponent<S> {
         static override componentName = 'MeuContador'
         static override defaultState: S = { count: 7 }
         static override publicActions = ['increment'] as const
       }
-    `)
+    `,
+    )
     try {
-      expect(_internals.extractMeta(file)).toEqual([{
-        className: 'Counter',
-        componentName: 'MeuContador',
-        defaultState: '{ count: 7 }',
-        publicActions: `['increment']`,
-      }])
+      expect(_internals.extractMeta(file)).toEqual([
+        {
+          className: 'Counter',
+          componentName: 'MeuContador',
+          defaultState: '{ count: 7 }',
+          publicActions: `['increment']`,
+        },
+      ])
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

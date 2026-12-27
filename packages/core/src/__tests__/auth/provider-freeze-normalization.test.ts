@@ -31,7 +31,9 @@ function naiveProvider(name: string, roles: string[]): LiveAuthProvider {
 
 describe('LiveAuthManager — provider context freeze normalization', () => {
   let manager: LiveAuthManager
-  beforeEach(() => { manager = new LiveAuthManager() })
+  beforeEach(() => {
+    manager = new LiveAuthManager()
+  })
 
   it('freezes the session even when the provider returns a plain object', async () => {
     manager.register(naiveProvider('naive', ['user']))
@@ -43,14 +45,18 @@ describe('LiveAuthManager — provider context freeze normalization', () => {
     // The roles array must be frozen — a privilege-escalation push must fail/no-op.
     expect(Object.isFrozen(ctx.session)).toBe(true)
     expect(Object.isFrozen(ctx.session?.roles)).toBe(true)
-    expect(() => { (ctx.session as any).roles.push('admin') }).toThrow()
+    expect(() => {
+      ;(ctx.session as any).roles.push('admin')
+    }).toThrow()
     expect(ctx.session?.roles).not.toContain('admin')
   })
 
   it('cannot replace session.id either (whole session frozen)', async () => {
     manager.register(naiveProvider('naive', ['user']))
     const ctx = await manager.authenticate({ token: 'x' })
-    expect(() => { (ctx.session as any).id = 'attacker' }).toThrow()
+    expect(() => {
+      ;(ctx.session as any).id = 'attacker'
+    }).toThrow()
     expect(ctx.session?.id).toBe('u1')
   })
 

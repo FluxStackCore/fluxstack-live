@@ -58,7 +58,7 @@ class AsyncRejectRoom extends LiveRoom<{ count: number }> {
 
   async onJoin(_ctx: { componentId: string }): Promise<void | false> {
     // Simulate async validation (e.g. DB lookup)
-    await new Promise(resolve => setTimeout(resolve, 10))
+    await new Promise((resolve) => setTimeout(resolve, 10))
     return false // REJECT
   }
 }
@@ -72,7 +72,7 @@ class AsyncLeaveRoom extends LiveRoom<{ count: number }, { leaveCompleted: boole
 
   async onLeave(_ctx: { componentId: string; reason: string }): Promise<void> {
     // Simulate async cleanup (e.g. save to DB)
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await new Promise((resolve) => setTimeout(resolve, 50))
     this.leavePromiseResolved = true
     this.meta.leaveCompleted = true
   }
@@ -96,8 +96,12 @@ function getRoomInstance(manager: LiveRoomManager, roomId: string): any {
 // ===== BUG TESTS =====
 
 describe('BUG: onDestroy called multiple times (race condition)', () => {
-  beforeEach(() => { vi.useFakeTimers() })
-  afterEach(() => { vi.useRealTimers() })
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   it('should call onDestroy exactly ONCE when multiple members leave quickly', async () => {
     const { manager } = createManagerWithRoom(TrackingRoom)
@@ -173,8 +177,12 @@ describe('BUG: onDestroy called multiple times (race condition)', () => {
 })
 
 describe('BUG: async onJoin rejection is ignored', () => {
-  beforeEach(() => { vi.useFakeTimers() })
-  afterEach(() => { vi.useRealTimers() })
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   it('should reject join when async onJoin returns false', async () => {
     const { manager } = createManagerWithRoom(AsyncRejectRoom)
@@ -217,8 +225,12 @@ describe('BUG: async onJoin rejection is ignored', () => {
 })
 
 describe('BUG: async onLeave is not awaited', () => {
-  beforeEach(() => { vi.useFakeTimers() })
-  afterEach(() => { vi.useRealTimers() })
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   it('should await async onLeave before proceeding', async () => {
     const { manager } = createManagerWithRoom(AsyncLeaveRoom)

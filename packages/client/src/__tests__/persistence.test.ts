@@ -2,28 +2,54 @@
 // quota-exceeded resilience. Zero coverage before this file.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { persistState, getPersistedState, clearPersistedState, getRehydratableState, persistenceKey } from '../persistence'
+import {
+  persistState,
+  getPersistedState,
+  clearPersistedState,
+  getRehydratableState,
+  persistenceKey,
+} from '../persistence'
 
 // jsdom-free mock — vitest does not bring a DOM by default for this package.
 class FakeStorage implements Storage {
   private store = new Map<string, string>()
-  get length() { return this.store.size }
-  clear() { this.store.clear() }
-  getItem(k: string) { return this.store.get(k) ?? null }
-  key(i: number) { return Array.from(this.store.keys())[i] ?? null }
-  removeItem(k: string) { this.store.delete(k) }
-  setItem(k: string, v: string) { this.store.set(k, v) }
+  get length() {
+    return this.store.size
+  }
+  clear() {
+    this.store.clear()
+  }
+  getItem(k: string) {
+    return this.store.get(k) ?? null
+  }
+  key(i: number) {
+    return Array.from(this.store.keys())[i] ?? null
+  }
+  removeItem(k: string) {
+    this.store.delete(k)
+  }
+  setItem(k: string, v: string) {
+    this.store.set(k, v)
+  }
   /** test helper */
-  _setRaw(k: string, v: string) { this.store.set(k, v) }
+  _setRaw(k: string, v: string) {
+    this.store.set(k, v)
+  }
 }
 
 class ThrowingStorage implements Storage {
   length = 0
   clear() {}
-  getItem() { return null }
-  key() { return null }
+  getItem() {
+    return null
+  }
+  key() {
+    return null
+  }
   removeItem() {}
-  setItem() { throw new DOMException('QuotaExceededError', 'QuotaExceededError') }
+  setItem() {
+    throw new DOMException('QuotaExceededError', 'QuotaExceededError')
+  }
 }
 
 let fake: FakeStorage
@@ -97,19 +123,29 @@ describe('getPersistedState', () => {
   })
 
   it('returns null and removes the key when state is older than 24h', () => {
-    const oldTs = Date.now() - (25 * 60 * 60 * 1000)
-    fake._setRaw('fluxstack_component_Stale', JSON.stringify({
-      componentName: 'Stale', signedState: {}, lastUpdate: oldTs,
-    }))
+    const oldTs = Date.now() - 25 * 60 * 60 * 1000
+    fake._setRaw(
+      'fluxstack_component_Stale',
+      JSON.stringify({
+        componentName: 'Stale',
+        signedState: {},
+        lastUpdate: oldTs,
+      }),
+    )
     expect(getPersistedState(true, 'Stale')).toBeNull()
     expect(fake.getItem('fluxstack_component_Stale')).toBeNull()
   })
 
   it('keeps state that is just under the 24h TTL', () => {
-    const recentTs = Date.now() - (23 * 60 * 60 * 1000)
-    fake._setRaw('fluxstack_component_Fresh', JSON.stringify({
-      componentName: 'Fresh', signedState: { ok: true }, lastUpdate: recentTs,
-    }))
+    const recentTs = Date.now() - 23 * 60 * 60 * 1000
+    fake._setRaw(
+      'fluxstack_component_Fresh',
+      JSON.stringify({
+        componentName: 'Fresh',
+        signedState: { ok: true },
+        lastUpdate: recentTs,
+      }),
+    )
     const got = getPersistedState(true, 'Fresh')
     expect(got).toBeTruthy()
     expect((got!.signedState as { ok: boolean }).ok).toBe(true)
@@ -148,9 +184,14 @@ describe('getRehydratableState', () => {
   })
 
   it('descarta e apaga token mais velho que maxAge (padrão 1 h)', () => {
-    fake._setRaw('fluxstack_component_Old', JSON.stringify({
-      componentName: 'Old', signedState: signed, lastUpdate: Date.now() - 61 * 60 * 1000,
-    }))
+    fake._setRaw(
+      'fluxstack_component_Old',
+      JSON.stringify({
+        componentName: 'Old',
+        signedState: signed,
+        lastUpdate: Date.now() - 61 * 60 * 1000,
+      }),
+    )
     expect(getRehydratableState(true, 'Old')).toBeNull()
     expect(fake.getItem('fluxstack_component_Old')).toBeNull()
   })

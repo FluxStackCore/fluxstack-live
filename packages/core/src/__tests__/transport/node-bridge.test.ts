@@ -12,7 +12,10 @@ import { SseConnectionHub } from '../../transport/sse'
 import type { GenericWebSocket } from '../../transport/types'
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`não terminou em ${ms}ms`)), ms))])
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`não terminou em ${ms}ms`)), ms)),
+  ])
 }
 
 /** IncomingMessage falso: corpo em chunks via async iterator. */
@@ -55,16 +58,36 @@ function fakeRes() {
     endChunk: undefined as Uint8Array | string | undefined,
     flushed: false,
     onWrite: null as null | ((chunk: Uint8Array) => void),
-    writeHead(status: number, headers: Record<string, string>) { res.status = status; res.headers = headers },
-    write(chunk: Uint8Array) { res.writes.push(chunk); res.onWrite?.(chunk); return res.writeReturns },
-    end(chunk?: Uint8Array | string) { res.ended = true; res.endChunk = chunk },
-    on(event: string, listener: () => void) { (listeners[event] ??= []).push(listener) },
-    flushHeaders() { res.flushed = true },
+    writeHead(status: number, headers: Record<string, string>) {
+      res.status = status
+      res.headers = headers
+    },
+    write(chunk: Uint8Array) {
+      res.writes.push(chunk)
+      res.onWrite?.(chunk)
+      return res.writeReturns
+    },
+    end(chunk?: Uint8Array | string) {
+      res.ended = true
+      res.endChunk = chunk
+    },
+    on(event: string, listener: () => void) {
+      ;(listeners[event] ??= []).push(listener)
+    },
+    flushHeaders() {
+      res.flushed = true
+    },
     /** cliente foi embora (socket fechado) */
-    emitClose() { for (const l of listeners.close ?? []) l() },
+    emitClose() {
+      for (const l of listeners.close ?? []) l()
+    },
     /** socket esvaziou o buffer */
-    emitDrain() { for (const l of listeners.drain ?? []) l() },
-    listenerCount(event: string) { return (listeners[event] ?? []).length },
+    emitDrain() {
+      for (const l of listeners.drain ?? []) l()
+    },
+    listenerCount(event: string) {
+      return (listeners[event] ?? []).length
+    },
   }
   return res satisfies NodeResponseLike
 }
@@ -76,33 +99,37 @@ const until = async (cond: () => boolean, ms = 2000) => {
   const start = Date.now()
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout esperando condição')
-    await new Promise(r => setTimeout(r, 2))
+    await new Promise((r) => setTimeout(r, 2))
   }
 }
 
 describe('nodeToFetchRequest', () => {
   it('copia headers, juntando valores múltiplos e ignorando undefined', async () => {
-    const req = await nodeToFetchRequest(fakeReq({
-      method: 'GET',
-      url: '/x',
-      headers: {
-        host: 'app.test:8080',
-        'x-multi': ['a', 'b'],
-        'x-single': 'um',
-        'x-undef': undefined,
-      },
-    }))
+    const req = await nodeToFetchRequest(
+      fakeReq({
+        method: 'GET',
+        url: '/x',
+        headers: {
+          host: 'app.test:8080',
+          'x-multi': ['a', 'b'],
+          'x-single': 'um',
+          'x-undef': undefined,
+        },
+      }),
+    )
     expect(req.headers.get('x-multi')).toBe('a, b')
     expect(req.headers.get('x-single')).toBe('um')
     expect(req.headers.has('x-undef')).toBe(false)
   })
 
   it('monta a URL a partir do header host (com path e query)', async () => {
-    const req = await nodeToFetchRequest(fakeReq({
-      method: 'GET',
-      url: '/api/live/http/poll?a=1',
-      headers: { host: 'app.test:8080' },
-    }))
+    const req = await nodeToFetchRequest(
+      fakeReq({
+        method: 'GET',
+        url: '/api/live/http/poll?a=1',
+        headers: { host: 'app.test:8080' },
+      }),
+    )
     const url = new URL(req.url)
     expect(url.host).toBe('app.test:8080')
     expect(url.pathname).toBe('/api/live/http/poll')
@@ -127,22 +154,26 @@ describe('nodeToFetchRequest', () => {
   })
 
   it('POST lê o stream cru, concatenando chunks string e binários', async () => {
-    const req = await nodeToFetchRequest(fakeReq({
-      method: 'POST',
-      url: '/send',
-      headers: { host: 'h' },
-      chunks: ['{"type":', enc.encode('"PING"'), '}'],
-    }))
+    const req = await nodeToFetchRequest(
+      fakeReq({
+        method: 'POST',
+        url: '/send',
+        headers: { host: 'h' },
+        chunks: ['{"type":', enc.encode('"PING"'), '}'],
+      }),
+    )
     expect(await req.text()).toBe('{"type":"PING"}')
   })
 
   it('POST binário chega byte a byte', async () => {
     const bytes = new Uint8Array(256).map((_, i) => i)
-    const req = await nodeToFetchRequest(fakeReq({
-      method: 'POST',
-      url: '/send',
-      chunks: [bytes.subarray(0, 100), bytes.subarray(100)],
-    }))
+    const req = await nodeToFetchRequest(
+      fakeReq({
+        method: 'POST',
+        url: '/send',
+        chunks: [bytes.subarray(0, 100), bytes.subarray(100)],
+      }),
+    )
     expect(new Uint8Array(await req.arrayBuffer())).toEqual(bytes)
   })
 
@@ -160,25 +191,43 @@ describe('nodeToFetchRequest', () => {
   })
 
   it('corpo já parseado como string (express.text) é usado como está', async () => {
-    const req = await nodeToFetchRequest(fakeReq({
-      method: 'POST', url: '/send', body: 'linha 1\nlinha 2', readableEnded: true, forbidIteration: true,
-    }))
+    const req = await nodeToFetchRequest(
+      fakeReq({
+        method: 'POST',
+        url: '/send',
+        body: 'linha 1\nlinha 2',
+        readableEnded: true,
+        forbidIteration: true,
+      }),
+    )
     expect(await req.text()).toBe('linha 1\nlinha 2')
   })
 
   it('corpo já parseado como Buffer (express.raw) preserva os bytes', async () => {
     const buf = Buffer.from([0, 1, 2, 250, 255])
-    const req = await nodeToFetchRequest(fakeReq({
-      method: 'POST', url: '/send', body: buf, readableEnded: true, forbidIteration: true,
-    }))
+    const req = await nodeToFetchRequest(
+      fakeReq({
+        method: 'POST',
+        url: '/send',
+        body: buf,
+        readableEnded: true,
+        forbidIteration: true,
+      }),
+    )
     expect(new Uint8Array(await req.arrayBuffer())).toEqual(new Uint8Array([0, 1, 2, 250, 255]))
   })
 
   it('req.body presente mas stream NÃO consumido (parser não casou o content-type) → lê o stream', async () => {
     // express.json() define req.body = {} mesmo quando não parseia (ex.: octet-stream)
-    const req = await nodeToFetchRequest(fakeReq({
-      method: 'POST', url: '/send', body: {}, readableEnded: false, chunks: [new Uint8Array([9, 8, 7])],
-    }))
+    const req = await nodeToFetchRequest(
+      fakeReq({
+        method: 'POST',
+        url: '/send',
+        body: {},
+        readableEnded: false,
+        chunks: [new Uint8Array([9, 8, 7])],
+      }),
+    )
     expect(new Uint8Array(await req.arrayBuffer())).toEqual(new Uint8Array([9, 8, 7]))
   })
 })
@@ -196,7 +245,11 @@ describe('writeFetchResponse', () => {
 
   it('faz streaming chunk a chunk (não bufferiza a resposta inteira)', async () => {
     let controller!: ReadableStreamDefaultController<Uint8Array>
-    const stream = new ReadableStream<Uint8Array>({ start(c) { controller = c } })
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c
+      },
+    })
     const res = fakeRes()
     const done = writeFetchResponse(res, new Response(stream, { headers: { 'content-type': 'text/event-stream' } }))
 
@@ -211,7 +264,7 @@ describe('writeFetchResponse', () => {
 
     controller.enqueue(enc.encode('event: b\n\n'))
     await until(() => res.writes.length === 2)
-    expect(res.writes.map(w => dec.decode(w))).toEqual(['event: a\n\n', 'event: b\n\n'])
+    expect(res.writes.map((w) => dec.decode(w))).toEqual(['event: a\n\n', 'event: b\n\n'])
     expect(res.ended).toBe(false)
 
     controller.close()
@@ -223,8 +276,12 @@ describe('writeFetchResponse', () => {
     let cancelled = false
     let controller!: ReadableStreamDefaultController<Uint8Array>
     const stream = new ReadableStream<Uint8Array>({
-      start(c) { controller = c },
-      cancel() { cancelled = true },
+      start(c) {
+        controller = c
+      },
+      cancel() {
+        cancelled = true
+      },
     })
     const res = fakeRes()
     const done = writeFetchResponse(res, new Response(stream))
@@ -236,32 +293,39 @@ describe('writeFetchResponse', () => {
     expect(cancelled).toBe(true)
     expect(res.ended).toBe(false)
     // nada mais é escrito depois da desconexão
-    try { controller.enqueue(enc.encode('y')) } catch { /* stream já cancelado */ }
-    await new Promise(r => setTimeout(r, 10))
+    try {
+      controller.enqueue(enc.encode('y'))
+    } catch {
+      /* stream já cancelado */
+    }
+    await new Promise((r) => setTimeout(r, 10))
     expect(res.writes.length).toBe(1)
   })
 
   it('respeita o backpressure do socket: write() === false pausa a leitura até o drain', async () => {
     const stream = new ReadableStream<Uint8Array>({
-      start(c) { for (let i = 0; i < 4; i++) c.enqueue(enc.encode(`c${i}`)); c.close() },
+      start(c) {
+        for (let i = 0; i < 4; i++) c.enqueue(enc.encode(`c${i}`))
+        c.close()
+      },
     })
     const res = fakeRes()
     res.writeReturns = false
     const done = writeFetchResponse(res, new Response(stream))
 
     await until(() => res.writes.length === 1)
-    await new Promise(r => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 20))
     expect(res.writes.length).toBe(1) // parou: esperando o drain
 
     res.emitDrain()
     await until(() => res.writes.length === 2)
-    await new Promise(r => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 20))
     expect(res.writes.length).toBe(2)
 
     res.writeReturns = true
     res.emitDrain()
     await done
-    expect(res.writes.map(w => dec.decode(w))).toEqual(['c0', 'c1', 'c2', 'c3'])
+    expect(res.writes.map((w) => dec.decode(w))).toEqual(['c0', 'c1', 'c2', 'c3'])
     expect(res.ended).toBe(true)
     // um único listener de drain, não um por write
     expect(res.listenerCount('drain')).toBeLessThanOrEqual(1)
@@ -270,8 +334,13 @@ describe('writeFetchResponse', () => {
   it('cliente desconectando enquanto espera o drain encerra o laço e cancela o stream', async () => {
     let cancelled = false
     const stream = new ReadableStream<Uint8Array>({
-      start(c) { c.enqueue(enc.encode('a')); c.enqueue(enc.encode('b')) },
-      cancel() { cancelled = true },
+      start(c) {
+        c.enqueue(enc.encode('a'))
+        c.enqueue(enc.encode('b'))
+      },
+      cancel() {
+        cancelled = true
+      },
     })
     const res = fakeRes()
     res.writeReturns = false
@@ -286,7 +355,11 @@ describe('writeFetchResponse', () => {
 
   it('stream que falha no meio não derruba a ponte e encerra a resposta', async () => {
     let controller!: ReadableStreamDefaultController<Uint8Array>
-    const stream = new ReadableStream<Uint8Array>({ start(c) { controller = c } })
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c
+      },
+    })
     const res = fakeRes()
     const done = writeFetchResponse(res, new Response(stream))
     controller.enqueue(enc.encode('a'))
@@ -309,7 +382,7 @@ describe('handleNodeWithFetch', () => {
         for (;;) {
           state.chunks++
           yield new Uint8Array(1024)
-          await new Promise(r => setTimeout(r, 0))
+          await new Promise((r) => setTimeout(r, 0))
         }
       },
     }
@@ -320,20 +393,35 @@ describe('handleNodeWithFetch', () => {
     const hub = new SseConnectionHub({ onOpen() {}, onMessage() {}, onClose() {} }, { heartbeatMs: 0 })
     const { req, state } = endlessReq({ 'x-live-session': 'forjado' })
     const res = fakeRes()
-    await withTimeout(handleNodeWithFetch(req, res, (r) => hub.handleSend(r)), 2000)
+    await withTimeout(
+      handleNodeWithFetch(req, res, (r) => hub.handleSend(r)),
+      2000,
+    )
     expect(res.status).toBe(404)
     expect(state.chunks).toBeLessThan(64)
   })
 
   it('sessão válida + corpo sem Content-Length que nunca acaba → 413 ao passar do limite', async () => {
     const opened: GenericWebSocket[] = []
-    const hub = new SseConnectionHub({ onOpen(ws) { opened.push(ws) }, onMessage() {}, onClose() {} }, { heartbeatMs: 0, maxMessageSize: 8 * 1024 })
+    const hub = new SseConnectionHub(
+      {
+        onOpen(ws) {
+          opened.push(ws)
+        },
+        onMessage() {},
+        onClose() {},
+      },
+      { heartbeatMs: 0, maxMessageSize: 8 * 1024 },
+    )
     const stream = hub.handleStream(new Request('http://h/api/live/sse'))
     const first = dec.decode((await stream.body!.getReader().read()).value)
     const token = /"token":"([0-9a-f]{64})"/.exec(first)![1]!
     const { req, state } = endlessReq({ 'x-live-session': token })
     const res = fakeRes()
-    await withTimeout(handleNodeWithFetch(req, res, (r) => hub.handleSend(r)), 2000)
+    await withTimeout(
+      handleNodeWithFetch(req, res, (r) => hub.handleSend(r)),
+      2000,
+    )
     expect(res.status).toBe(413)
     expect(state.chunks).toBeLessThan(64)
     hub.closeAll()
@@ -345,7 +433,10 @@ describe('handleNodeWithFetch', () => {
     await handleNodeWithFetch(
       fakeReq({ method: 'POST', url: '/echo', headers: { host: 'h', 'content-type': 'text/plain' }, chunks: ['olá'] }),
       res,
-      async (req) => { seen = req; return new Response(`eco:${await req.text()}`, { status: 201 }) },
+      async (req) => {
+        seen = req
+        return new Response(`eco:${await req.text()}`, { status: 201 })
+      },
     )
     expect(seen!.method).toBe('POST')
     expect(res.status).toBe(201)

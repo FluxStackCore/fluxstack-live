@@ -17,7 +17,10 @@ export class InMemoryRoomAdapter implements IRoomStorageAdapter, IRoomPubSubAdap
 
   // ===== IRoomStorageAdapter =====
 
-  async getOrCreateRoom(roomId: string, initialState?: Record<string, unknown>): Promise<{ state: Record<string, unknown>; created: boolean }> {
+  async getOrCreateRoom(
+    roomId: string,
+    initialState?: Record<string, unknown>,
+  ): Promise<{ state: Record<string, unknown>; created: boolean }> {
     const existing = this.rooms.get(roomId)
     if (existing) {
       return { state: existing.state, created: false }

@@ -18,12 +18,7 @@ import { LiveRoomManager } from '../../rooms/LiveRoomManager'
 import { RoomRegistry } from '../../rooms/RoomRegistry'
 import { RoomEventBus } from '../../rooms/RoomEventBus'
 import { createMockWS } from '../helpers'
-import type {
-  LiveAuthProvider,
-  LiveAuthCredentials,
-  LiveAuthContext,
-  LiveAuthSession,
-} from '../../auth/types'
+import type { LiveAuthProvider, LiveAuthCredentials, LiveAuthContext, LiveAuthSession } from '../../auth/types'
 
 vi.mock('../../transport/WsSendBatcher', () => ({
   queueWsMessage: vi.fn(),
@@ -76,22 +71,31 @@ class MyMixedProvider implements LiveAuthProvider {
 
     if (token === 'user-token') {
       const s: UserSession = {
-        id: 'usr-1', email: 'alice@example.com', plan: 'enterprise',
-        orgId: 'org-7', roles: ['admin'],
+        id: 'usr-1',
+        email: 'alice@example.com',
+        plan: 'enterprise',
+        orgId: 'org-7',
+        roles: ['admin'],
       }
       return new AuthenticatedContext(s, token)
     }
     if (token === 'bot-token') {
       const s: BotSession = {
-        id: 'bot-42', kind: 'bot', model: 'claude-opus-4-7',
-        ownerOrgId: 'org-7', allowedActions: ['summarize', 'reply'],
+        id: 'bot-42',
+        kind: 'bot',
+        model: 'claude-opus-4-7',
+        ownerOrgId: 'org-7',
+        allowedActions: ['summarize', 'reply'],
       }
       return new AuthenticatedContext(s, token)
     }
     if (token === 'device-token') {
       const s: DeviceSession = {
-        id: 'dev-xyz', kind: 'device', deviceType: 'sensor',
-        location: 'sala-2', firmware: '1.4.0',
+        id: 'dev-xyz',
+        kind: 'device',
+        deviceType: 'sensor',
+        location: 'sala-2',
+        firmware: '1.4.0',
       }
       return new AuthenticatedContext(s, token)
     }
@@ -109,8 +113,13 @@ function makeRoomManager() {
 }
 
 let errSpy: ReturnType<typeof vi.spyOn>
-beforeEach(() => { errSpy = vi.spyOn(console, 'error').mockImplementation(() => {}) })
-afterEach(() => { errSpy.mockRestore(); vi.clearAllMocks() })
+beforeEach(() => {
+  errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  errSpy.mockRestore()
+  vi.clearAllMocks()
+})
 
 // ─────────────────────────────────────────────────────────────────────────
 describe('Provider → AuthenticatedContext → session flows', () => {
@@ -160,7 +169,7 @@ describe('Provider → AuthenticatedContext → session flows', () => {
 
     // Mutation must fail silently (frozen) or throw — either is acceptable.
     expect(() => {
-      (s as any).plan = 'free' // privilege downgrade attempt
+      ;(s as any).plan = 'free' // privilege downgrade attempt
     }).toThrow() // strict mode: TypeError
 
     // The original value is preserved either way:
@@ -172,7 +181,9 @@ describe('Provider → AuthenticatedContext → session flows', () => {
     authMgr.register(new MyMixedProvider())
 
     const ctx = await authMgr.authenticate({ token: 'user-token' })
-    expect(() => { (ctx.session?.roles as any).push('superadmin') }).toThrow()
+    expect(() => {
+      ;(ctx.session?.roles as any).push('superadmin')
+    }).toThrow()
     expect(ctx.session?.roles).toEqual(['admin'])
   })
 })
@@ -290,7 +301,7 @@ describe('Custom session reaches LiveRoom onJoin / onLeave', () => {
 
     const stateAfterLeave = (mgr as any).rooms.get('game:r').state as GameState
     expect(stateAfterLeave.bots['bot-42']).toBeUndefined() // bot gone
-    expect(stateAfterLeave.humans['usr-1']).toBeDefined()  // user untouched
+    expect(stateAfterLeave.humans['usr-1']).toBeDefined() // user untouched
     expect(stateAfterLeave.devices['dev-xyz']).toBeDefined() // device untouched
   })
 
@@ -306,7 +317,9 @@ describe('Custom session reaches LiveRoom onJoin / onLeave', () => {
     class R extends LiveRoom<{ ok: boolean }> {
       static roomName = 'auto-derive'
       static defaultState = { ok: true }
-      onJoin(ctx: any) { captured = ctx.session }
+      onJoin(ctx: any) {
+        captured = ctx.session
+      }
     }
     registry.register(R as any)
 
@@ -333,8 +346,12 @@ describe('Custom session reaches LiveRoom onJoin / onLeave', () => {
     class R extends LiveRoom<{ x: number }> {
       static roomName = 'anon-flow'
       static defaultState = { x: 0 }
-      onJoin(ctx: any) { events.push({ phase: 'join', session: ctx.session, userId: ctx.userId }) }
-      onLeave(ctx: any) { events.push({ phase: 'leave', session: ctx.session, userId: ctx.userId }) }
+      onJoin(ctx: any) {
+        events.push({ phase: 'join', session: ctx.session, userId: ctx.userId })
+      }
+      onLeave(ctx: any) {
+        events.push({ phase: 'leave', session: ctx.session, userId: ctx.userId })
+      }
     }
     registry.register(R as any)
 

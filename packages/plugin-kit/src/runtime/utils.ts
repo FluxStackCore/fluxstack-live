@@ -15,10 +15,7 @@ import type { Logger } from '../types/logger'
  * Exported here so `createPluginUtils` can bind it and consumers
  * don't need a third-party dep just for this.
  */
-function deepMerge(
-  target: Record<string, unknown>,
-  source: Record<string, unknown>,
-): Record<string, unknown> {
+function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {
   const result = { ...target }
 
   for (const key in source) {
@@ -34,10 +31,7 @@ function deepMerge(
         targetValue !== null &&
         !Array.isArray(targetValue)
       ) {
-        result[key] = deepMerge(
-          targetValue as Record<string, unknown>,
-          sourceValue as Record<string, unknown>,
-        )
+        result[key] = deepMerge(targetValue as Record<string, unknown>, sourceValue as Record<string, unknown>)
       } else {
         result[key] = sourceValue
       }

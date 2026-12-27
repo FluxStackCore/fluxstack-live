@@ -41,7 +41,9 @@ describe('BUG: sanitizePayload misses dangerous patterns', () => {
     // so they must have been injected programmatically
     const input = {
       name: 'test',
-      callback: function() { return 'evil' },
+      callback: function () {
+        return 'evil'
+      },
       arrow: () => 'also evil',
     }
     const result = sanitizePayload(input)

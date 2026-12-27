@@ -15,7 +15,7 @@ describe('BUG: StateSignatureManager nonce Map unbounded growth', () => {
   }
 
   afterEach(() => {
-    instances.forEach(m => m.shutdown())
+    instances.forEach((m) => m.shutdown())
     instances.length = 0
   })
 

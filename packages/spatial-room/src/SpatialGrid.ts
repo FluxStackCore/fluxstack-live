@@ -59,9 +59,7 @@ export class SpatialGrid<M = string> {
   }
 
   private cellKey(coords: number[]): string {
-    return this.dimensions === 2
-      ? `${coords[0]}:${coords[1]}`
-      : `${coords[0]}:${coords[1]}:${coords[2]}`
+    return this.dimensions === 2 ? `${coords[0]}:${coords[1]}` : `${coords[0]}:${coords[1]}:${coords[2]}`
   }
 
   /** Direct world-position → cellKey shortcut. */

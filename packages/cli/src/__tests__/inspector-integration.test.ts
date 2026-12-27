@@ -32,7 +32,9 @@ class InspCounter extends LiveComponent<{ count: number; meta: Record<string, nu
 
 class CaptureTransport implements LiveTransport {
   config: WebSocketConfig | null = null
-  registerWebSocket(config: WebSocketConfig) { this.config = config }
+  registerWebSocket(config: WebSocketConfig) {
+    this.config = config
+  }
   registerHttpRoutes() {}
 }
 
@@ -45,7 +47,9 @@ class FakeSocket implements GenericWebSocket {
     if (this.readyState !== 1) return
     this.deliver(typeof data === 'string' ? data : data instanceof Uint8Array ? data : new Uint8Array(data))
   }
-  close() { this.readyState = 3 }
+  close() {
+    this.readyState = 3
+  }
 }
 
 interface Client {
@@ -82,7 +86,9 @@ async function connect(): Promise<Client> {
   sockets.push(socket)
   session = new InspectorSession(resolveConfig({}), {
     // o servidor processa de forma assíncrona; os testes esperam pelo efeito
-    send: (text) => { void cfg.onMessage(socket, text, false) },
+    send: (text) => {
+      void cfg.onMessage(socket, text, false)
+    },
     log: (line) => lines.push(strip(line)),
   })
   await cfg.onOpen(socket)
@@ -91,7 +97,9 @@ async function connect(): Promise<Client> {
     lines,
     socket,
     out: () => lines.join('\n'),
-    run: async (cmd) => { await session.execCommand(cmd) },
+    run: async (cmd) => {
+      await session.execCommand(cmd)
+    },
   }
 }
 
@@ -181,7 +189,9 @@ describe('inspector ⇄ LiveServer real', () => {
 
     // o que o inspector mandava antes: event/data no topo → servidor recusa
     b.lines.length = 0
-    await b.run(`send {"type":"ROOM_EMIT","componentId":"${b.session.activeComponentId}","roomId":"sala-x","event":"aviso","data":{}}`)
+    await b.run(
+      `send {"type":"ROOM_EMIT","componentId":"${b.session.activeComponentId}","roomId":"sala-x","event":"aviso","data":{}}`,
+    )
     await until(() => b.out().includes('payload.event must be a string'))
   })
 

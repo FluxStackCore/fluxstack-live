@@ -136,13 +136,13 @@ function encode(value: unknown, parts: Uint8Array[], seen: Set<object>): void {
     if (value instanceof Date) {
       throw new TypeError(
         '[msgpackEncode] Date values are not supported in room state. ' +
-        'Store timestamps as numbers (e.g. Date.now()) instead.'
+          'Store timestamps as numbers (e.g. Date.now()) instead.',
       )
     }
     if (value instanceof Map || value instanceof Set) {
       throw new TypeError(
         `[msgpackEncode] ${value.constructor.name} values are not supported in room state. ` +
-        'Convert to a plain object/array before calling setState.'
+          'Convert to a plain object/array before calling setState.',
       )
     }
     if (value instanceof RegExp) {
@@ -173,8 +173,7 @@ function encode(value: unknown, parts: Uint8Array[], seen: Set<object>): void {
   // used to be silently encoded as nil — a form of data loss. Throw loudly.
   if (typeof value === 'bigint') {
     throw new TypeError(
-      '[msgpackEncode] BigInt values are not supported. ' +
-      'Convert to string or number before calling setState.'
+      '[msgpackEncode] BigInt values are not supported. ' + 'Convert to string or number before calling setState.',
     )
   }
   if (typeof value === 'symbol') {
@@ -246,7 +245,7 @@ function needBytes(buf: Uint8Array, offset: number, need: number, type: string):
   if (offset + need > buf.length) {
     throw new RangeError(
       `[msgpackDecode] Truncated input: ${type} at offset ${offset} needs ${need} more bytes, ` +
-      `buffer has ${buf.length - offset}`
+        `buffer has ${buf.length - offset}`,
     )
   }
 }
@@ -293,11 +292,14 @@ function decodeAt(buf: Uint8Array, offset: number, depth = 0): { value: unknown;
 
   switch (byte) {
     // nil
-    case 0xc0: return { value: null, offset: offset + 1 }
+    case 0xc0:
+      return { value: null, offset: offset + 1 }
     // false
-    case 0xc2: return { value: false, offset: offset + 1 }
+    case 0xc2:
+      return { value: false, offset: offset + 1 }
     // true
-    case 0xc3: return { value: true, offset: offset + 1 }
+    case 0xc3:
+      return { value: true, offset: offset + 1 }
 
     // bin 8
     case 0xc4: {
@@ -397,7 +399,14 @@ function decodeAt(buf: Uint8Array, offset: number, depth = 0): { value: unknown;
   throw new TypeError(`[msgpackDecode] Unknown type byte 0x${byte.toString(16).padStart(2, '0')} at offset ${offset}`)
 }
 
-function checkContainer(buf: Uint8Array, offset: number, count: number, perItem: number, depth: number, type: string): void {
+function checkContainer(
+  buf: Uint8Array,
+  offset: number,
+  count: number,
+  perItem: number,
+  depth: number,
+  type: string,
+): void {
   if (depth > MSGPACK_MAX_DEPTH) {
     throw new RangeError(`[msgpackDecode] Nesting too deep (max ${MSGPACK_MAX_DEPTH})`)
   }
@@ -419,7 +428,12 @@ function decodeArray(buf: Uint8Array, offset: number, count: number, depth = 1):
   return { value: arr, offset }
 }
 
-function decodeMap(buf: Uint8Array, offset: number, count: number, depth = 1): { value: Record<string, unknown>; offset: number } {
+function decodeMap(
+  buf: Uint8Array,
+  offset: number,
+  count: number,
+  depth = 1,
+): { value: Record<string, unknown>; offset: number } {
   checkContainer(buf, offset, count, 2, depth, 'map')
   const obj: Record<string, unknown> = {}
   for (let i = 0; i < count; i++) {
@@ -475,7 +489,7 @@ function assertU8Length(label: string, bytes: Uint8Array): void {
   if (bytes.length > 255) {
     throw new Error(
       `[RoomCodec] ${label} is ${bytes.length} bytes after UTF-8 encoding, ` +
-      `which exceeds the 255-byte limit of the binary frame u8 length prefix.`
+        `which exceeds the 255-byte limit of the binary frame u8 length prefix.`,
     )
   }
 }
@@ -484,7 +498,7 @@ function assertU16Length(label: string, bytes: Uint8Array): void {
   if (bytes.length > 0xffff) {
     throw new Error(
       `[RoomCodec] ${label} is ${bytes.length} bytes after UTF-8 encoding, ` +
-      `which exceeds the 65535-byte limit of the binary frame u16 length prefix.`
+        `which exceeds the 65535-byte limit of the binary frame u16 length prefix.`,
     )
   }
 }
@@ -514,12 +528,15 @@ export function buildRoomFrame(
 
   frame[offset++] = frameType
   frame[offset++] = compIdBytes.length
-  frame.set(compIdBytes, offset); offset += compIdBytes.length
+  frame.set(compIdBytes, offset)
+  offset += compIdBytes.length
   frame[offset++] = roomIdBytes.length
-  frame.set(roomIdBytes, offset); offset += roomIdBytes.length
+  frame.set(roomIdBytes, offset)
+  offset += roomIdBytes.length
   frame[offset++] = (eventBytes.length >> 8) & 0xff
   frame[offset++] = eventBytes.length & 0xff
-  frame.set(eventBytes, offset); offset += eventBytes.length
+  frame.set(eventBytes, offset)
+  offset += eventBytes.length
   frame.set(payload, offset)
 
   return frame
@@ -529,11 +546,7 @@ export function buildRoomFrame(
  * Build frame tail (roomId + event + payload) that is shared across all members.
  * Per-member: prepend [frameType:u8][compIdLen:u8][compId:utf8].
  */
-export function buildRoomFrameTail(
-  roomId: string,
-  event: string,
-  payload: Uint8Array,
-): Uint8Array {
+export function buildRoomFrameTail(roomId: string, event: string, payload: Uint8Array): Uint8Array {
   const roomIdBytes = textEncoder.encode(roomId)
   const eventBytes = textEncoder.encode(event)
 
@@ -545,10 +558,12 @@ export function buildRoomFrameTail(
   let offset = 0
 
   tail[offset++] = roomIdBytes.length
-  tail.set(roomIdBytes, offset); offset += roomIdBytes.length
+  tail.set(roomIdBytes, offset)
+  offset += roomIdBytes.length
   tail[offset++] = (eventBytes.length >> 8) & 0xff
   tail[offset++] = eventBytes.length & 0xff
-  tail.set(eventBytes, offset); offset += eventBytes.length
+  tail.set(eventBytes, offset)
+  offset += eventBytes.length
   tail.set(payload, offset)
 
   return tail
@@ -558,11 +573,7 @@ export function buildRoomFrameTail(
  * Prepend per-member header to a shared tail.
  * Header: [frameType:u8][compIdLen:u8][compId:utf8]
  */
-export function prependMemberHeader(
-  frameType: number,
-  componentId: string,
-  tail: Uint8Array,
-): Uint8Array {
+export function prependMemberHeader(frameType: number, componentId: string, tail: Uint8Array): Uint8Array {
   const compIdBytes = textEncoder.encode(componentId)
   assertU8Length('componentId', compIdBytes)
   const frame = new Uint8Array(1 + 1 + compIdBytes.length + tail.length)

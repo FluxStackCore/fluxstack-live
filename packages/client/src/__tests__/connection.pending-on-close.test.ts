@@ -16,8 +16,12 @@ class ControlledTransport implements ClientTransport {
     this.isOpen = true
     queueMicrotask(() => h.onOpen())
   }
-  send() { /* engole: a resposta nunca vem */ }
-  close(code = 1000, reason = '') { this.drop(code, reason) }
+  send() {
+    /* engole: a resposta nunca vem */
+  }
+  close(code = 1000, reason = '') {
+    this.drop(code, reason)
+  }
   drop(code = 1006, reason = 'network') {
     if (!this.isOpen) return
     this.isOpen = false
@@ -35,11 +39,14 @@ describe('pedidos pendentes quando a conexão cai', () => {
       reconnectInterval: 60_000, // não reconectar durante o teste
       heartbeatInterval: 60_000,
     })
-    await new Promise(r => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
     expect(conn.state.connected).toBe(true)
 
     const started = Date.now()
-    const pending = conn.sendMessageAndWait({ type: 'CALL_ACTION', componentId: 'c1', action: 'x', payload: {} } as never, 10_000)
+    const pending = conn.sendMessageAndWait(
+      { type: 'CALL_ACTION', componentId: 'c1', action: 'x', payload: {} } as never,
+      10_000,
+    )
     transport.drop(1006, 'queda de rede')
 
     await expect(pending).rejects.toThrow(/Connection lost \(1006: queda de rede\)/)

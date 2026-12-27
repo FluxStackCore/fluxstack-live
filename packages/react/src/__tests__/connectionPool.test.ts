@@ -3,20 +3,15 @@
 // same instance for the same key, and dispose only after a grace window".
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import {
-  acquire,
-  release,
-  poolKey,
-  _resetPool,
-  _poolSize,
-  _refcount,
-} from '../connectionPool'
+import { acquire, release, poolKey, _resetPool, _poolSize, _refcount } from '../connectionPool'
 
 class FakeConn {
   static instances = 0
   id = ++FakeConn.instances
   disconnected = false
-  disconnect() { this.disconnected = true }
+  disconnect() {
+    this.disconnected = true
+  }
 }
 
 beforeEach(() => {

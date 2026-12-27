@@ -14,13 +14,19 @@ import { generateId } from './generateId'
 import type { LiveOutgoingMessage } from './protocol'
 
 /** Progresso de um chunk (`FILE_UPLOAD_PROGRESS`), se a resposta tiver essa forma. */
-function readUploadProgress(response: WebSocketResponse | undefined): { progress: number; bytesUploaded: number } | null {
+function readUploadProgress(
+  response: WebSocketResponse | undefined,
+): { progress: number; bytesUploaded: number } | null {
   if (!response || typeof response.progress !== 'number' || typeof response.bytesUploaded !== 'number') return null
   return { progress: response.progress, bytesUploaded: response.bytesUploaded }
 }
 
 /** Normaliza a resposta de `FILE_UPLOAD_COMPLETE` para o tipo público. */
-function toCompleteResponse(response: WebSocketResponse, componentId: string, uploadId: string): FileUploadCompleteResponse {
+function toCompleteResponse(
+  response: WebSocketResponse,
+  componentId: string,
+  uploadId: string,
+): FileUploadCompleteResponse {
   return {
     type: 'FILE_UPLOAD_COMPLETE',
     componentId: response.componentId ?? componentId,
@@ -122,7 +128,7 @@ export class AdaptiveChunkSizer {
   }
 
   getAverageThroughput(): number {
-    const recent = this.metrics.slice(-this.config.measurementWindow).filter(m => m.success)
+    const recent = this.metrics.slice(-this.config.measurementWindow).filter((m) => m.success)
     if (recent.length === 0) return 0
     return recent.reduce((sum, m) => sum + m.throughput, 0) / recent.length
   }
@@ -197,7 +203,10 @@ export interface ChunkedUploadState {
  * Manages the upload lifecycle without any UI framework dependency.
  */
 export class ChunkedUploader {
-  private options: Required<Pick<ChunkedUploadOptions, 'chunkSize' | 'maxFileSize' | 'allowedTypes' | 'useBinaryProtocol' | 'adaptiveChunking'>> & ChunkedUploadOptions
+  private options: Required<
+    Pick<ChunkedUploadOptions, 'chunkSize' | 'maxFileSize' | 'allowedTypes' | 'useBinaryProtocol' | 'adaptiveChunking'>
+  > &
+    ChunkedUploadOptions
   private abortController: AbortController | null = null
   private adaptiveSizer: AdaptiveChunkSizer | null = null
   private _state: ChunkedUploadState = {
@@ -239,7 +248,9 @@ export class ChunkedUploader {
 
   onStateChange(callback: (state: ChunkedUploadState) => void): () => void {
     this.stateListeners.add(callback)
-    return () => { this.stateListeners.delete(callback) }
+    return () => {
+      this.stateListeners.delete(callback)
+    }
   }
 
   private setState(patch: Partial<ChunkedUploadState>) {
@@ -248,7 +259,8 @@ export class ChunkedUploader {
   }
 
   async uploadFile(file: File): Promise<void> {
-    const { allowedTypes, maxFileSize, chunkSize, sendMessageAndWait, sendBinaryAndWait, useBinaryProtocol } = this.options
+    const { allowedTypes, maxFileSize, chunkSize, sendMessageAndWait, sendBinaryAndWait, useBinaryProtocol } =
+      this.options
     const canUseBinary = useBinaryProtocol && sendBinaryAndWait
 
     // Validate
@@ -350,7 +362,7 @@ export class ChunkedUploader {
         chunkIndex++
 
         if (!this.options.adaptiveChunking) {
-          await new Promise(resolve => setTimeout(resolve, 10))
+          await new Promise((resolve) => setTimeout(resolve, 10))
         }
       }
 
