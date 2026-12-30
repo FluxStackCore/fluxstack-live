@@ -82,12 +82,20 @@ function constructorOptions(
   return result
 }
 
+/** Envolve a execução de cada action: medir, registrar erros, criar um contexto. Precisa chamar `run` e devolver o que ele devolve. */
+export type WrapAction = (
+  /** `action` é `(rejected)` se o navegador pediu um nome fora de `publicActions`. */
+  call: { component: string; action: string },
+  run: () => Promise<unknown>,
+) => Promise<unknown>
+
 export interface ComponentRegistryDeps {
   authManager: LiveAuthManager
   stateSignature: StateSignatureManager
   performanceMonitor: PerformanceMonitor
   cluster?: IClusterAdapter | undefined
   generateId?: (() => string) | undefined
+  wrapAction?: WrapAction | undefined
 }
 
 /** Remote singleton proxy — represents a singleton owned by another server instance. */
@@ -173,6 +181,7 @@ export class ComponentRegistry {
   private stateSignature: StateSignatureManager
   private performanceMonitor: PerformanceMonitor
   private _generateId?: (() => string) | undefined
+  private wrapAction?: WrapAction | undefined
 
   /**
    * Renovação throttled do signedState (ver `SignedStateRenewer`). Sem ela a
@@ -190,6 +199,7 @@ export class ComponentRegistry {
     this.performanceMonitor = deps.performanceMonitor
     this.cluster = deps.cluster
     this._generateId = deps.generateId
+    this.wrapAction = deps.wrapAction
 
     // `renewInterval` pode faltar em mocks de StateSignatureManager -> desligado.
     const renewInterval: unknown = (deps.stateSignature as { renewInterval?: unknown }).renewInterval
@@ -940,6 +950,19 @@ export class ComponentRegistry {
     const component = this.components.get(componentId)
     if (!component) throw new LiveError('REHYDRATION_REQUIRED', `COMPONENT_REHYDRATION_REQUIRED:${componentId}`)
 
+    const run = () => this.runAction(component, action, payload, caller)
+    if (!this.wrapAction) return run()
+    const { componentName, name, publicActions } = component.constructor as LiveComponentClass
+    const known = publicActions?.includes(action) ? action : '(rejected)'
+    return this.wrapAction({ component: componentName || name, action: known }, run)
+  }
+
+  private async runAction(
+    component: AnyLiveComponent,
+    action: string,
+    payload: unknown,
+    caller: ActionCaller | undefined,
+  ): Promise<unknown> {
     const componentClass = component.constructor as LiveComponentClass
     const actionAuth = componentClass.actionAuth?.[action]
 

@@ -42,6 +42,10 @@ nada acontece; diferente ou `null` = o mesmo caminho da troca de usuário, com u
 Se `refresh` lança, o login fica como está. `usedAt` é a última mensagem que a pessoa causou (action, campo, sala,
 upload), para sessões que renovam com o uso. O core não chama sozinho: quem sabe quando conferir é a aplicação.
 
+**Observar as actions:** `LiveServer({ wrapAction: ({ component, action }, run) => run() })` envolve `ComponentRegistry.executeAction`,
+incluindo a autorização e as chamadas vindas do cluster. O nome que não está em `publicActions` chega como `(rejected)`: vem do navegador
+e, usado como rótulo de métrica, cresceria sem fim.
+
 **Salas na troca de usuário:** `LiveServer.reauthorizeRooms` repete `authorizeRoom` para as salas que o
 navegador pediu (ROOM_JOIN ou `room` do mount) e sai das negadas; o cliente recebe `ROOM_LEFT`. Da
 sala do mount o componente volta sozinho (`ROOM_JOINED`) quando entra um usuário que `authorizeRoom` aceita, a menos que

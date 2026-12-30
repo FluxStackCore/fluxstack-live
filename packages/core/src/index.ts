@@ -9,6 +9,7 @@ export { LiveServer, type LiveServerOptions } from './server/LiveServer'
 export { LiveComponent, EMIT_OVERRIDE_KEY } from './component/LiveComponent'
 export type { LiveComponentUpload } from './component/LiveComponent'
 export type { ActionCaller } from './component/managers/ActionSecurityManager'
+export type { WrapAction } from './component/ComponentRegistry'
 
 // ===== Transport Types (for adapter authors) =====
 export type {

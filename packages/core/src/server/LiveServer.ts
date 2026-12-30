@@ -48,7 +48,7 @@ import { StateSignatureManager, type StateSignatureConfig } from '../security/St
 import { PerformanceMonitor, type PerformanceConfig } from '../monitoring/PerformanceMonitor'
 import { FileUploadManager, type FileUploadConfig } from '../upload/FileUploadManager'
 import { WebSocketConnectionManager, type ConnectionConfig } from '../connection/WebSocketConnectionManager'
-import { ComponentRegistry } from '../component/ComponentRegistry'
+import { ComponentRegistry, type WrapAction } from '../component/ComponentRegistry'
 import { setLiveComponentContext } from '../component/context'
 import type { LiveComponentClass } from '../component/LiveComponent'
 import { RateLimiterRegistry } from '../connection/RateLimiter'
@@ -190,6 +190,12 @@ export interface LiveServerOptions {
    *  (component IDs, connection IDs, cluster singleton IDs) will use this function
    *  instead of the default generators. Must return a unique string each call. */
   generateId?: (() => string) | undefined
+  /**
+   * Envolve cada action, para medir, registrar erros ou criar um contexto (`AsyncLocalStorage`).
+   *
+   *   wrapAction: ({ component, action }, run) => measure(`${component}.${action}`, run)
+   */
+  wrapAction?: WrapAction | undefined
 }
 
 export class LiveServer {
@@ -250,6 +256,7 @@ export class LiveServer {
       performanceMonitor: this.performanceMonitor,
       cluster: options.cluster,
       generateId: options.generateId,
+      wrapAction: options.wrapAction,
     })
 
     // Recover connections that dropped outgoing messages to backpressure: the
