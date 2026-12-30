@@ -52,6 +52,8 @@ function coerceAuthResult(result: unknown, denyReason: string): LiveAuthResult {
 export class LiveAuthManager {
   private providers = new Map<string, LiveAuthProvider>()
   private defaultProviderName?: string | undefined
+  /** Quem aceitou cada login. */
+  private issuers = new WeakMap<LiveAuthContext, LiveAuthProvider>()
 
   /**
    * Register an auth provider.
@@ -121,8 +123,7 @@ export class LiveAuthManager {
         return ANONYMOUS_CONTEXT
       }
       try {
-        const context = await provider.authenticate(credentials)
-        return freezeAuthContext(context) || ANONYMOUS_CONTEXT
+        return this.issued(await provider.authenticate(credentials), provider) ?? ANONYMOUS_CONTEXT
       } catch (error) {
         console.error(`[Auth] Failed via '${providerName}':`, errorMessage(error))
         return ANONYMOUS_CONTEXT
@@ -149,7 +150,7 @@ export class LiveAuthManager {
       try {
         const context = await provider.authenticate(credentials)
         if (context?.authenticated) {
-          return freezeAuthContext(context)!
+          return this.issued(context, provider) ?? ANONYMOUS_CONTEXT
         }
       } catch (error) {
         console.warn(`[Auth] Provider '${provider.name}' threw during authentication:`, errorMessage(error))
@@ -164,6 +165,21 @@ export class LiveAuthManager {
     }
 
     return ANONYMOUS_CONTEXT
+  }
+
+  private issued(context: LiveAuthContext | null, provider: LiveAuthProvider): LiveAuthContext | null {
+    const frozen = freezeAuthContext(context)
+    if (frozen?.authenticated) this.issuers.set(frozen, provider)
+    return frozen
+  }
+
+  /** O login como está agora: o mesmo objeto se nada mudou, anônimo se ele acabou. */
+  async refresh(context: LiveAuthContext, usedAt: number): Promise<LiveAuthContext> {
+    const provider = this.issuers.get(context)
+    if (!provider?.refresh) return context
+    const current = this.issued(await provider.refresh(context, usedAt), provider)
+    if (!current?.authenticated) return ANONYMOUS_CONTEXT
+    return JSON.stringify(current.session) === JSON.stringify(context.session) ? context : current
   }
 
   /**

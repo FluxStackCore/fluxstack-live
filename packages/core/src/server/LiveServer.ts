@@ -88,11 +88,21 @@ function refusedRequestId(raw: unknown): string | undefined {
   return /"requestId":"([^"\\]{1,200})"/.exec(new TextDecoder().decode(bytes.subarray(4, 4 + headerLength)))?.[1]
 }
 
+const USER_MESSAGES: ReadonlySet<ClientMessage['type']> = new Set([
+  'CALL_ACTION',
+  'PROPERTY_UPDATE',
+  'ROOM_EMIT',
+  'ROOM_STATE_SET',
+  'FILE_UPLOAD_START',
+] as const)
+
 interface OpenConnection {
   ws: GenericWebSocket
   /** Segredo desta conexão: quem o apresenta numa conexão nova pode encerrar esta. */
   resumeToken: string
   lastSeen: number
+  /** Última mensagem que a pessoa causou: batimento e montagem não contam. */
+  usedAt: number
   /** Silêncio tolerado; 0 = cliente que não diz o intervalo do batimento (não é cobrado). */
   silenceLimit: number
   /** Só nas conexões que pedem ordem por componente (`ws.ordered`). */
@@ -444,6 +454,7 @@ export class LiveServer {
       ws,
       resumeToken,
       lastSeen: Date.now(),
+      usedAt: Date.now(),
       silenceLimit: 0,
       lanes: ws.ordered ? new MessageLanes() : undefined,
     })
@@ -681,6 +692,7 @@ export class LiveServer {
       return
     }
     const { message } = validation
+    if (connection && USER_MESSAGES.has(message.type)) connection.usedAt = Date.now()
     const lanes = connection?.lanes
     if (!lanes) return this.dispatch(ws, message)
 
@@ -738,22 +750,10 @@ export class LiveServer {
           const authContext = await this.authManager.authenticate(message.payload || {})
           const previous = ws.data?.authContext ?? ANONYMOUS_CONTEXT
           if (ws.data) {
-            ws.data.authContext = authContext
-            // userId da conexão vem EXCLUSIVAMENTE da autenticação (quota de upload etc.)
-            ws.data.userId = authContext.authenticated ? authContext.session?.id : undefined
+            this.setIdentity(ws, authContext)
             if (authContext !== previous) await this.applyIdentity(ws)
           }
-          sendImmediate(
-            ws,
-            JSON.stringify({
-              type: 'AUTH_RESPONSE',
-              success: authContext.authenticated,
-              payload: authContext.authenticated
-                ? { authenticated: true, session: authContext.session }
-                : { authenticated: false, error: 'Authentication failed' },
-              requestId: message.requestId,
-            }),
-          )
+          this.sendIdentity(ws, authContext, message.requestId)
           return
         }
 
@@ -854,6 +854,48 @@ export class LiveServer {
       }
     } catch (error) {
       this.refuse(ws, message, error)
+    }
+  }
+
+  private setIdentity(ws: GenericWebSocket, authContext: LiveAuthContext): void {
+    ws.data.authContext = authContext
+    // userId da conexão vem EXCLUSIVAMENTE da autenticação (quota de upload etc.)
+    ws.data.userId = authContext.authenticated ? authContext.session?.id : undefined
+  }
+
+  private sendIdentity(ws: GenericWebSocket, { authenticated, session }: LiveAuthContext, requestId?: string): void {
+    sendImmediate(
+      ws,
+      JSON.stringify({
+        type: 'AUTH_RESPONSE',
+        success: authenticated,
+        payload: authenticated ? { authenticated, session } : { authenticated, error: 'Authentication failed' },
+        requestId,
+      }),
+    )
+  }
+
+  /**
+   * Confere de novo o login das conexões abertas, com `refresh()` do provider que o aceitou. Chame quando
+   * uma sessão acabar ou os papéis de alguém mudarem: quem perdeu o acesso é desmontado, os demais passam a
+   * ver o `$auth` novo. `where` escolhe os logins; sem ela, todos.
+   *
+   *   await liveServer.refreshAuth((auth) => auth.session?.id === userId)
+   */
+  async refreshAuth(where: (auth: LiveAuthContext) => boolean = () => true): Promise<void> {
+    for (const { ws, usedAt } of Array.from(this.open.values())) {
+      const auth = ws.data?.authContext
+      if (!auth?.authenticated || !where(auth)) continue
+      try {
+        const current = await this.authManager.refresh(auth, usedAt)
+        // Durante a espera ela pode ter caído ou entrado com outra conta.
+        if (current === auth || ws.data.authContext !== auth || !this.open.has(ws.data.connectionId)) continue
+        this.setIdentity(ws, current)
+        await this.applyIdentity(ws)
+        this.sendIdentity(ws, current)
+      } catch (error) {
+        console.error('[LiveServer] refreshAuth failed:', errorMessage(error))
+      }
     }
   }
 

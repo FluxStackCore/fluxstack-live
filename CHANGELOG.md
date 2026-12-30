@@ -14,6 +14,10 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: a `roomName` with a colon (`game:table`) was never matched to its class, with the same result.
 - **core**: after a logout, an action could still speak in the `room` of the mount with `this.$room.emit()` and `setState()` if the component had used `$room` before, although it had left the room. It now throws `ROOM_DENIED`, and `this.$room.state` is empty, until a user accepted by `authorizeRoom` logs in.
 
+### Added
+
+- **core**: `liveServer.refreshAuth(where?)` checks again the login of the open connections, with the new optional `refresh(context, usedAt)` of the auth provider that accepted it. Call it when a session ends or the roles of a user change: components the user may no longer see are unmounted, the others get the new `$auth`, and the browser receives an `AUTH_RESPONSE`. Before, a connection kept the user it had at login until it closed.
+
 ### Fixed
 
 - **core**: after a logout and a new login, a component mounted with `room` stayed out of its room for good, and `this.$room` threw "is a LiveRoom and cannot be the default room". It now goes back to the room when `authorizeRoom` accepts the new user, and the client receives `ROOM_JOINED`. A component that had already left the room does not go back.
