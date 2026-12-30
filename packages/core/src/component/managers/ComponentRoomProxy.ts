@@ -632,6 +632,11 @@ export class ComponentRoomProxy {
     this.room = undefined
   }
 
+  useConnection(ws: GenericWebSocket): void {
+    this.ws = ws
+    this.contextIfAny()?.roomManager.replaceConnection?.(this.componentId, ws)
+  }
+
   destroy(): void {
     for (const unsubscribe of this.roomEventUnsubscribers) {
       unsubscribe()

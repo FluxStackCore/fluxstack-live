@@ -850,6 +850,8 @@ export class ComponentRegistry {
       if (connId && dropUse(singleton.uses, connId, all)) {
         singleton.connections.delete(connId)
         ws?.data?.components?.delete(componentId)
+        const [other] = singleton.connections.values()
+        if (ws && other) singleton.instance._replaceConnection(ws, other)
         try {
           internals(singleton.instance).onClientLeave(connId, singleton.connections.size)
         } catch (err) {

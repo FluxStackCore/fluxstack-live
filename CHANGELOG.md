@@ -43,6 +43,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: a value that is not JSON, such as a `BigInt`, made the connection lose every message of that moment, from any component. Now only that message is lost.
 - **core**: `sendBinaryDelta` could arrive before changes made earlier in the same action and be undone by them in the browser. If the encoder throws, the state no longer changes.
 - **core**: room events and state changes sent together keep their order.
+- **core**: a singleton could not join any room after the connection that created it left ("Connection is closed"), and stopped receiving events of the rooms it was in. Its rooms now move to another of its connections.
 - **core**: `broadcast()` stopped reaching anyone after a reconnection: the resumed component was never linked to its room.
 - **core**: with `recursiveProxy`, changing an item after `this.state.items = this.state.items.filter(...)` threw "could not be cloned".
 - **core**: a connection lost while an asynchronous `authorize`, `authorizeRoom` or the cluster was answering left a component running on the server forever, with its `onMount` timers. The mount is now abandoned, and a singleton claimed in the cluster is released.

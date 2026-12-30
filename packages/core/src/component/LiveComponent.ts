@@ -344,6 +344,13 @@ export abstract class LiveComponent<
     this._authContext = ANONYMOUS_CONTEXT
   }
 
+  /** @internal - A conexão `from` saiu de um singleton que continua: as salas dele seguem por `to`. */
+  public _replaceConnection(from: GenericWebSocket, to: GenericWebSocket): void {
+    if (this.ws !== from) return
+    this.ws = to
+    this._roomProxyManager.useConnection(to)
+  }
+
   // ========================================
   // $persistent - HMR-Safe State
   // ========================================

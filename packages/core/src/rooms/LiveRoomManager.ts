@@ -151,6 +151,7 @@ interface PendingEntry {
   holdsSlot: boolean
   /** A pessoa saiu enquanto o `onJoin` ainda não tinha terminado. */
   cancelled: boolean
+  member?: RoomMember
 }
 
 /** Hook de sala em execução, para reconhecer chamadas que ele faz à própria sala. */
@@ -390,6 +391,8 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       membership,
     }
 
+    entry.member = member
+
     const { instance } = room
     if (instance) {
       const { maxMembers } = (instance.constructor as typeof LiveRoom & { $options?: LiveRoomOptions }).$options ?? {}
@@ -614,6 +617,26 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     }
   }
 
+  /** Singleton cuja conexão saiu: as salas dele passam a usar outra. */
+  replaceConnection(componentId: string, ws: GenericWebSocket): void {
+    for (const roomId of this.roomsOf(componentId)) {
+      const room = this.rooms.get(roomId)
+      const member = room?.members.get(componentId) ?? room?.entering.get(componentId)?.member
+      if (!room || !member) continue
+      const previous = member.ws
+      member.ws = ws
+      this.releaseConnectionRoom(room, previous)
+    }
+  }
+
+  /** Salas em que o componente está ou está entrando. */
+  private roomsOf(componentId: string): Set<string> {
+    return new Set([
+      ...(this.componentRooms.get(componentId) ?? []),
+      ...(this.pendingOps.get(componentId)?.keys() ?? []),
+    ])
+  }
+
   /** Salas de ROOM_JOIN contam no limite da conexão: libera quando nenhum componente dela segue dentro. */
   private releaseConnectionRoom(room: Room, ws: GenericWebSocket): void {
     if (!ws.data?.rooms?.has(room.id)) return
@@ -662,11 +685,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * joining (otherwise it would become a member after the connection is gone).
    */
   async cleanupComponent(componentId: string): Promise<void> {
-    const roomIds = new Set([
-      ...(this.componentRooms.get(componentId) ?? []),
-      ...(this.pendingOps.get(componentId)?.keys() ?? []),
-    ])
-    await Promise.all([...roomIds].map((roomId) => this.leaveRoom(componentId, roomId, 'disconnect')))
+    await Promise.all([...this.roomsOf(componentId)].map((roomId) => this.leaveRoom(componentId, roomId, 'disconnect')))
   }
 
   /**
