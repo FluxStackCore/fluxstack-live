@@ -11,6 +11,8 @@
 //                que bloqueiam WebSocket, funciona em HTTP/2 e serverless.
 //   custom     → qualquer `ClientTransportFactory`.
 
+import { LiveError } from './errors'
+
 /** Callbacks que o LiveConnection registra no transporte. */
 export interface ClientTransportHandlers {
   onOpen(): void
@@ -18,6 +20,21 @@ export interface ClientTransportHandlers {
   onMessage(data: string | ArrayBuffer): void
   onClose(code: number, reason: string): void
   onError(error: Error): void
+  /**
+   * Um frame aceito por `send()` foi recusado (ex.: POST grande demais), com a conexão ainda
+   * aberta. O pedido que ele levava é rejeitado com `error`, em vez de esperar o prazo.
+   */
+  onSendFailed?(data: string | ArrayBuffer, error: Error): void
+}
+
+/**
+ * O que fazer com um POST que não foi aceito. Sessão perdida ou servidor fora do ar: fechar, e a
+ * reconexão retoma, porque quem mandou não sabe se a mensagem chegou. Recusa definitiva (ex.: 413):
+ * rejeitar só o pedido que ela levava.
+ */
+function refusal(status: number): LiveError | 'close' {
+  if ([401, 404, 408, 410].includes(status) || status >= 500) return 'close'
+  return new LiveError(status === 429 ? 'RATE_LIMITED' : 'INVALID_MESSAGE', `Send failed: HTTP ${status}`)
 }
 
 export type ClientTransportKind = 'websocket' | 'sse' | 'http' | (string & {})
@@ -343,14 +360,15 @@ export class SseClientTransport implements ClientTransport {
           body: data,
           credentials: this.credentials,
         })
-        // sessão expirou / servidor reiniciou → fecha para o LiveConnection reconectar
-        if (res.status === 401 || res.status === 404 || res.status === 410) {
-          this.close(1006, `SSE session lost (HTTP ${res.status})`)
-        } else if (!res.ok) {
-          this.handlers?.onError(new Error(`SSE send failed: HTTP ${res.status}`))
-        }
+        if (res.ok) return
+        const refused = refusal(res.status)
+        this.handlers?.onError(new Error(`SSE send failed: HTTP ${res.status}`))
+        if (refused === 'close') this.close(1006, `SSE send failed (HTTP ${res.status})`)
+        else this.handlers?.onSendFailed?.(data, refused)
       } catch (err) {
-        this.handlers?.onError(err instanceof Error ? err : new Error(String(err)))
+        const error = err instanceof Error ? err : new Error(String(err))
+        this.handlers?.onError(error)
+        this.close(1006, `SSE send failed (${error.message})`)
       }
     })
   }
@@ -530,13 +548,15 @@ export class HttpPollingClientTransport implements ClientTransport {
           body: data,
           credentials: this.credentials,
         })
-        if (res.status === 401 || res.status === 404 || res.status === 410) {
-          this.close(1006, `HTTP session lost (HTTP ${res.status})`)
-        } else if (!res.ok) {
-          this.handlers?.onError(new Error(`HTTP send failed: HTTP ${res.status}`))
-        }
+        if (res.ok) return
+        const refused = refusal(res.status)
+        this.handlers?.onError(new Error(`HTTP send failed: HTTP ${res.status}`))
+        if (refused === 'close') this.close(1006, `HTTP send failed (HTTP ${res.status})`)
+        else this.handlers?.onSendFailed?.(data, refused)
       } catch (err) {
-        this.handlers?.onError(err instanceof Error ? err : new Error(String(err)))
+        const error = err instanceof Error ? err : new Error(String(err))
+        this.handlers?.onError(error)
+        this.close(1006, `HTTP send failed (${error.message})`)
       }
     })
   }

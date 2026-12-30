@@ -9,7 +9,7 @@ class FakeConn {
   static instances = 0
   id = ++FakeConn.instances
   disconnected = false
-  disconnect() {
+  destroy() {
     this.disconnected = true
   }
 }

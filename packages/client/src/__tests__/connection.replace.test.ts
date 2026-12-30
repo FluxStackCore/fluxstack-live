@@ -45,10 +45,12 @@ const connect = (tokens: (string | undefined)[]) => {
 }
 beforeEach(() => {
   vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0.5) // espera sem sorteio
 })
 afterEach(() => {
   conn.destroy()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 const replaced = (t: FakeTransport) => t.sent.filter((m) => m.type === 'CONNECTION_REPLACE')
 

@@ -10,7 +10,7 @@
 //   counter.call('increment')
 
 // Connection
-export { LiveConnection } from './connection'
+export { LiveConnection, MOUNT_TIMEOUT_MS } from './connection'
 export {
   WebSocketClientTransport,
   SseClientTransport,
@@ -33,7 +33,9 @@ export type {
   HttpPollingClientTransportOptions,
 } from './transports'
 export type {
+  LiveAuthFactory,
   LiveAuthOptions,
+  LiveAuthSource,
   LiveClientAuth,
   LiveConnectionOptions,
   LiveConnectionState,

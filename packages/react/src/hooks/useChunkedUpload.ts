@@ -51,7 +51,6 @@ export function useChunkedUpload(componentId: string, options: ChunkedUploadOpti
 
   const cancelUpload = useCallback(() => {
     uploaderRef.current?.cancelUpload()
-    setState((prev) => ({ ...prev, uploading: false, error: 'Upload cancelled' }))
   }, [])
 
   const reset = useCallback(() => {

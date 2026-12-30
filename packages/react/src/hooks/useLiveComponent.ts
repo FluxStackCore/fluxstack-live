@@ -25,6 +25,7 @@ import {
   readErrorMessage,
   readErrorCode,
   isLiveError,
+  MOUNT_TIMEOUT_MS,
   responseError,
   readMountResult,
   readRehydrateResult,
@@ -44,6 +45,7 @@ import type {
 } from '@fluxstack/live'
 import { generateId } from '@fluxstack/live-client'
 import { computeStatus, notReadyError as makeNotReadyError } from './readiness'
+import { PendingFields } from './pendingFields'
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
@@ -161,22 +163,26 @@ export interface LiveComponentProxy<
   readonly $errorCode: AnyLiveErrorCode | null
   readonly $status: 'synced' | 'disconnected' | 'connecting' | 'reconnecting' | 'loading' | 'mounting' | 'error'
   readonly $componentId: string | null
+  /** Há campo alterado que o servidor ainda não aceitou. */
   readonly $dirty: boolean
   readonly $authenticated: boolean
   readonly $auth: { authenticated: boolean; session: Record<string, unknown> | null }
 
   $call: (action: string, payload?: unknown) => Promise<void>
   /**
-   * Chama a action e devolve a RESPOSTA do servidor (`WebSocketResponse`, com
-   * `success`/`result`/`error`) — não só o `result`. Passe `R` para estreitar.
+   * Chama a action e devolve a RESPOSTA inteira do servidor (o valor está em `result`).
+   * Como nas outras formas de chamar, a recusa rejeita com `LiveError`. Passe `R` para estreitar.
    */
   $callAndWait: <R = WebSocketResponse>(action: string, payload?: unknown, timeout?: number) => Promise<R>
   $fire: (action: string, payload?: unknown) => void
+  /** Monta (com `autoMount: false`, depois de `$unmount()` ou para tentar de novo após uma falha). */
   $mount: () => Promise<void>
+  /** Desmonta e fica desmontado, também depois de uma reconexão, até `$mount()`. */
   $unmount: () => Promise<void>
   $refresh: () => Promise<void>
   $set: <K extends keyof TState>(key: K, value: TState[K]) => Promise<void>
   $field: <K extends keyof TState>(key: K, options?: FieldOptions) => FieldBinding
+  /** Envia já os campos pendentes. Rejeita se o servidor recusar algum ou se não houver componente montado. */
   $sync: () => Promise<void>
   $onBroadcast: (handler: (event: LiveBroadcastEvent) => void) => void
   $updateLocal: (updates: Partial<TState>) => void
@@ -197,8 +203,11 @@ export interface LiveComponentProxyWithBroadcasts<
   $onBroadcast: <T extends TBroadcasts = TBroadcasts>(handler: (event: BroadcastEvent<T>) => void) => void
 }
 
-/** Resposta de uma action, com o `result` já tipado. */
-export type LiveActionResponse<R> = Omit<WebSocketResponse, 'result'> & { result?: R }
+/** Resposta de uma action aceita (a recusa rejeita), com o `result` já tipado. */
+export type LiveActionResponse<R> = Omit<WebSocketResponse, 'result' | 'success' | 'error'> & {
+  success: true
+  result?: R
+}
 
 type ByNameKeys = '$call' | '$callAndWait' | '$fire'
 
@@ -389,12 +398,10 @@ export function useLiveComponent<
   if (!storeRef.current) storeRef.current = createStore(initialState)
   const store = storeRef.current
 
-  const pendingChanges = useRef<Map<keyof TState, { value: unknown; synced: boolean }>>(new Map())
-  const debounceTimers = useRef<Map<keyof TState, ReturnType<typeof setTimeout>>>(new Map())
-  const localFieldValues = useRef<Map<keyof TState, unknown>>(new Map())
-  const fieldOptionsRef = useRef<Map<keyof TState, FieldOptions>>(new Map())
   const [localVersion, setLocalVersion] = useState(0)
   const mountedRef = useRef(false)
+  /** Deve estar montado sempre que houver conexão; `$mount()` e `$unmount()` mudam. */
+  const wantedRef = useRef(autoMount)
   const mountingRef = useRef(false)
   const rehydratingRef = useRef(false)
   const lastComponentIdRef = useRef<string | null>(null)
@@ -425,6 +432,8 @@ export function useLiveComponent<
   const latestSignedRef = useRef<SignedState | null>(null)
   // Sala com que o componente atual foi montado: a prop `room` pode mudar depois.
   const mountedRoomRef = useRef(room)
+  const roomRef = useRef(room)
+  roomRef.current = room
   const rememberSigned = (signed: SignedState) => {
     // Já trocou de sala: seria o estado da sala antiga salvo na chave da nova.
     if (mountedRoomRef.current !== room) return
@@ -466,71 +475,58 @@ export function useLiveComponent<
     [debug, componentName],
   )
 
-  // ===== Set Property =====
+  // ===== Pending Fields =====
   // Lido por timers: o valor no fechamento seria o de quando a tecla foi digitada.
   const connectedRef = useRef(connected)
   connectedRef.current = connected
-  /** Campos alterados sem componente montado: saem assim que ele montar. */
-  const deferredKeys = useRef<Set<keyof TState>>(new Set())
+  /** Id do componente vivo no servidor. Pelos refs: um handler pode ser de um render anterior à reconexão. */
+  const liveId = useCallback(() => (mountedRef.current && connectedRef.current ? lastComponentIdRef.current : null), [])
 
-  const sendPending = useCallback(
-    async (key: keyof TState) => {
-      const change = pendingChanges.current.get(key)
-      if (!change || change.synced) return
-      const id = lastComponentIdRef.current
-      if (!id || !mountedRef.current || !connectedRef.current) {
-        deferredKeys.current.add(key)
-        return
-      }
-      try {
-        await sendMessageAndWait(clientMessages.callAction(id, 'setValue', { key, value: change.value }), 5000)
-        change.synced = true
-      } catch (err) {
-        // Só descarta o que falhou, não o que foi digitado enquanto isso.
-        if (pendingChanges.current.get(key) === change) pendingChanges.current.delete(key)
-        setFailure(toFailure(err))
-      }
+  const pendingRef = useRef<PendingFields<keyof TState> | null>(null)
+  pendingRef.current ??= new PendingFields<keyof TState>({
+    target: () => {
+      const id = liveId()
+      return id ? { id, room: mountedRoomRef.current } : null
     },
-    [sendMessageAndWait],
-  )
+    send: (id, key, value) => sendMessageAndWait(clientMessages.callAction(id, 'setValue', { key, value }), 5000),
+    notReady: () => notReadyError('$sync'),
+    onChange: () => setLocalVersion((v) => v + 1),
+    onError: (err) => setFailure(toFailure(err)),
+  })
+  const pending = pendingRef.current
 
   const setProperty = useCallback(
     async <K extends keyof TState>(key: K, value: unknown) => {
-      const timer = debounceTimers.current.get(key)
-      if (timer) clearTimeout(timer)
-
-      pendingChanges.current.set(key, { value, synced: false })
-
-      if (syncMode === 'immediate') {
-        await sendPending(key)
-      } else if (syncMode === 'debounced') {
-        debounceTimers.current.set(
-          key,
-          setTimeout(() => {
-            void sendPending(key)
-          }, debounce),
-        )
-      }
+      const trigger = syncMode === 'manual' ? 'manual' : 'change'
+      pending.set(
+        key,
+        { value, room: roomRef.current, trigger, typed: false },
+        syncMode === 'debounced' ? debounce : undefined,
+      )
+      // A recusa aparece em `$error`.
+      if (syncMode === 'immediate') await pending.send(key).catch(() => {})
     },
-    [sendPending, debounce, syncMode],
+    [pending, debounce, syncMode],
   )
 
   useEffect(() => {
-    if (!componentId || !connected) return
-    const keys = [...deferredKeys.current]
-    deferredKeys.current.clear()
-    for (const key of keys) void sendPending(key)
-  }, [componentId, connected, sendPending])
+    if (componentId && connected) pending.sendDue()
+  }, [componentId, connected, pending])
 
-  // A tela fechou antes de o servidor responder: sem isto o componente (e o lugar
-  // dele nas salas) ficaria no servidor até a conexão cair.
-  const discardOrphan = (id: string) => {
-    sendMessage(clientMessages.unmount(id)).catch(() => {})
-  }
+  /** Entrega ao componente os campos pendentes e o desmonta no servidor. */
+  const release = useCallback(
+    (id: string) => {
+      pending.leave(mountedRoomRef.current, (key, value) => {
+        sendMessage(clientMessages.callAction(id, 'setValue', { key, value }, false)).catch(() => {})
+      })
+      sendMessage(clientMessages.unmount(id)).catch(() => {})
+    },
+    [pending, sendMessage],
+  )
 
   // ===== Mount =====
   const mount = useCallback(async () => {
-    if (!connected || mountedRef.current || mountingRef.current || rehydratingRef.current || mountFailed) return
+    if (!connected || mountedRef.current || mountingRef.current || rehydratingRef.current) return
 
     mountStartedRef.current = true
     mountedRoomRef.current = room
@@ -547,13 +543,16 @@ export function useLiveComponent<
           userId,
           debugLabel: options.debugLabel,
         }),
-        5000,
+        MOUNT_TIMEOUT_MS,
       )
 
       const result = response?.success ? readMountResult(response) : null
       if (result) {
         const newId = result.componentId
-        if (!hookAliveRef.current) return discardOrphan(newId)
+        // A tela fechou (ou `$unmount()`) antes da resposta: sem isto o componente (e o lugar dele nas
+        // salas) ficaria no servidor até a conexão cair.
+        if (!hookAliveRef.current || !wantedRef.current) return release(newId)
+        setMountFailed(false)
         setComponentId(newId)
         lastComponentIdRef.current = newId
         mountedRef.current = true
@@ -561,7 +560,7 @@ export function useLiveComponent<
         if (result.signedState) {
           rememberSignedRef.current(result.signedState)
         }
-        if (result.initialState) {
+        if (result.initialState && roomRef.current === room) {
           // Estado inicial vindo do servidor: chaves do estado deste componente.
           updateState(result.initialState as TState)
         }
@@ -596,30 +595,32 @@ export function useLiveComponent<
     onMount,
     onError,
     fallbackToLocal,
-    mountFailed,
+    release,
   ])
 
   // ===== Unmount =====
-  const unmount = useCallback(async () => {
-    // Pelo ref: a tela pode fechar entre a resposta do mount e o render seguinte,
-    // quando `componentId` aqui ainda é o de antes.
-    const id = mountedRef.current ? lastComponentIdRef.current : componentId
-    if (!id || !connected) return
-    try {
-      await sendMessage(clientMessages.unmount(id))
-      setComponentId(null)
-      mountedRef.current = false
-    } catch {}
-  }, [componentId, connected, sendMessage])
+  const unmount = useCallback(() => {
+    if (mountedRef.current && lastComponentIdRef.current) release(lastComponentIdRef.current)
+    mountedRef.current = false
+    lastComponentIdRef.current = null
+    setComponentId(null)
+  }, [release])
+
+  const mountByHand = useCallback(async () => {
+    wantedRef.current = true
+    await mount()
+  }, [mount])
+
+  const unmountByHand = useCallback(async () => {
+    wantedRef.current = false
+    unmount()
+  }, [unmount])
 
   /** O usuário mudou e perdeu o acesso: some com o que era dele. Volta depois de outro login. */
   const dropForeignState = () => {
     mountedRef.current = false
     lastComponentIdRef.current = null
-    for (const timer of debounceTimers.current.values()) clearTimeout(timer)
-    pendingChanges.current.clear()
-    localFieldValues.current.clear()
-    deferredKeys.current.clear()
+    pending.clear()
     updateState(mountPropsRef.current)
     setComponentId(null)
     setAuthDenied(true)
@@ -629,7 +630,7 @@ export function useLiveComponent<
   dropForeignStateRef.current = dropForeignState
 
   // ===== Rehydrate =====
-  /** `'retry'`: a conexão caiu no meio; o estado salvo continua bom e a próxima conexão tenta de novo. */
+  /** `'retry'`: caiu ou demorou demais; o estado salvo continua bom e a próxima conexão tenta de novo. */
   const rehydrate = useCallback(async (): Promise<boolean | 'retry'> => {
     if (!connected || rehydratingRef.current || mountingRef.current || mountedRef.current) return false
 
@@ -655,13 +656,13 @@ export function useLiveComponent<
           room: persisted.room,
           userId: persisted.userId,
         }),
-        2000,
+        MOUNT_TIMEOUT_MS,
       )
 
       const result = response?.success ? readRehydrateResult(response) : null
       if (result) {
-        if (!hookAliveRef.current) {
-          discardOrphan(result.newComponentId)
+        if (!hookAliveRef.current || !wantedRef.current) {
+          release(result.newComponentId)
           return true
         }
         // O estado re-hidratado chega em STATE_REHYDRATED (entregue ao registrar o novo id);
@@ -677,6 +678,13 @@ export function useLiveComponent<
       return false
     } catch (err) {
       if (isLiveError(err, 'CONNECTION_LOST') || isLiveError(err, 'NOT_CONNECTED')) return 'retry'
+      // Demorou, não recusou: montar do zero agora perderia o estado que ainda vale.
+      if (isLiveError(err, 'TIMEOUT')) {
+        setFailure(toFailure(err))
+        setMountFailed(true)
+        onError?.(err.message, err.code)
+        return 'retry'
+      }
       // Sem permissão agora não quer dizer estado inválido: vale depois de um novo login.
       if (!isLiveError(err, 'AUTH_DENIED')) forgetSigned()
       return false
@@ -695,6 +703,8 @@ export function useLiveComponent<
     whenAuthSettled,
     updateState,
     onRehydrate,
+    onError,
+    release,
   ])
 
   /** Retoma o estado salvo; sem ele, ou se o servidor o recusar, monta do zero. */
@@ -707,81 +717,66 @@ export function useLiveComponent<
   // Build a precise error explaining WHY an action can't run right now.
   // Differentiates "WebSocket down" from "component not mounted yet" (#35).
   const notReadyError = (action: string): Error =>
-    makeNotReadyError(action, componentName, { connected, rehydrating, loading, error, componentId })
+    makeNotReadyError(action, componentName, {
+      connected: connectedRef.current,
+      rehydrating: rehydratingRef.current,
+      loading: mountingRef.current,
+      error: null,
+      componentId: null,
+    })
 
   // ===== Call Action =====
+  /** Os campos já agendados saem antes, para a action encontrar no servidor o que está na tela. */
+  const request = useCallback(
+    async (action: string, payload: unknown, timeout: number): Promise<WebSocketResponse> => {
+      const id = liveId()
+      if (!id) throw notReadyError(action)
+      pending.sendDue()
+      const response = await sendMessageAndWait(clientMessages.callAction(id, action, payload), timeout)
+      if (!response.success) throw responseError(response, 'Action failed')
+      return response
+    },
+    [liveId, pending, sendMessageAndWait],
+  )
+
   const call = useCallback(
     async (action: string, payload?: unknown) => {
-      const id = componentId || lastComponentIdRef.current
-      if (!id || !connected) throw notReadyError(action)
-
-      const response = await sendMessageAndWait(clientMessages.callAction(id, action, payload), 5000)
-
-      if (!response.success) throw responseError(response, 'Action failed')
+      await request(action, payload, 5000)
     },
-    [componentId, connected, sendMessageAndWait],
+    [request],
   )
 
   const callAndWait = useCallback(
-    async <R = WebSocketResponse>(action: string, payload?: unknown, timeout = 10000): Promise<R> => {
-      const id = componentId || lastComponentIdRef.current
-      if (!id || !connected) throw notReadyError(action)
-
-      const response = await sendMessageAndWait(clientMessages.callAction(id, action, payload), timeout)
-
-      // Contrato histórico: devolve a resposta inteira; o chamador escolhe R.
-      return response as R
-    },
-    [componentId, connected, sendMessageAndWait],
+    // Contrato histórico: devolve a resposta inteira; o chamador escolhe R.
+    async <R = WebSocketResponse>(action: string, payload?: unknown, timeout = 10000): Promise<R> =>
+      (await request(action, payload, timeout)) as R,
+    [request],
   )
 
   // ===== Fire (fire-and-forget, no response) =====
   const fire = useCallback(
     (action: string, payload?: unknown) => {
-      const id = componentId || lastComponentIdRef.current
-      if (!id || !connected) return
-
+      const id = liveId()
+      if (!id) return
+      pending.sendDue()
       sendMessage(clientMessages.callAction(id, action, payload, false)).catch(() => {})
     },
-    [componentId, connected, sendMessage],
+    [liveId, pending, sendMessage],
   )
 
-  // ===== Refresh =====
-  const refresh = useCallback(async () => {
-    for (const [key, change] of pendingChanges.current) {
-      if (!change.synced) await setProperty(key, change.value)
-    }
-  }, [setProperty])
-
   // ===== Sync =====
-  // Envia já o que ainda não chegou ao servidor, sem esperar o debounce de cada campo.
-  const sync = useCallback(async () => {
-    await Promise.all(
-      [...pendingChanges.current].map(async ([key, change]) => {
-        if (change.synced) return
-        const timer = debounceTimers.current.get(key)
-        if (timer) clearTimeout(timer)
-        await sendPending(key)
-        // O que foi digitado durante o envio continua valendo.
-        if (localFieldValues.current.get(key) === change.value) localFieldValues.current.delete(key)
-      }),
-    )
-  }, [sendPending])
+  const sync = useCallback(() => pending.sendAll(), [pending])
+  /** Como `$sync`, mas a recusa só aparece em `$error`. */
+  const refresh = useCallback(() => pending.sendAll().catch(() => {}), [pending])
 
   // ===== Field Binding =====
   const createFieldBinding = useCallback(
     <K extends keyof TState>(key: K, opts: FieldOptions = {}): FieldBinding => {
       const { syncOn = 'change', debounce: fieldDebounce = debounce, transform } = opts
-      fieldOptionsRef.current.set(key, opts)
-
+      const field = pending.get(key)
       // Digitado e ainda não aceito pelo servidor vale mais que o estado: sem isto o
       // texto sumia do campo quando o envio não podia sair (componente não montado).
-      const pending = pendingChanges.current.get(key)
-      const currentValue = localFieldValues.current.has(key)
-        ? localFieldValues.current.get(key)
-        : pending && !pending.synced
-          ? pending.value
-          : stateData[key]
+      const currentValue = field ? field.value : stateData[key]
 
       return {
         name: String(key),
@@ -792,36 +787,18 @@ export function useLiveComponent<
           if (e.target.type === 'checkbox') value = e.target.checked
           if (transform) value = transform(value)
 
-          localFieldValues.current.set(key, value)
-          setLocalVersion((v) => v + 1)
-          pendingChanges.current.set(key, { value, synced: false })
-
-          if (syncOn === 'change') {
-            const timer = debounceTimers.current.get(key)
-            if (timer) clearTimeout(timer)
-            debounceTimers.current.set(
-              key,
-              setTimeout(async () => {
-                await setProperty(key, value)
-                localFieldValues.current.delete(key)
-              }, fieldDebounce),
-            )
-          }
+          const trigger = syncMode === 'manual' ? 'manual' : syncOn
+          pending.set(
+            key,
+            { value, room: roomRef.current, trigger, typed: true },
+            trigger === 'change' ? fieldDebounce : undefined,
+          )
         },
 
-        onBlur: () => {
-          if (syncOn === 'blur') {
-            const value = localFieldValues.current.get(key)
-            if (value !== undefined && value !== stateData[key]) {
-              setProperty(key, value).then(() => {
-                localFieldValues.current.delete(key)
-              })
-            }
-          }
-        },
+        onBlur: () => pending.blur(key, store.getState().state[key]),
       }
     },
-    [stateData, debounce, setProperty, localVersion],
+    [stateData, debounce, syncMode, pending, store, localVersion],
   )
 
   // Tracks whether this hook instance is still mounted. Async callbacks
@@ -849,7 +826,7 @@ export function useLiveComponent<
       // Message routed via connection's map may arrive in the gap between
       // unmount and unregister(). Dropping it avoids poisoning zustand with
       // state that will resurface on the next mount.
-      if (!hookAliveRef.current) return
+      if (!hookAliveRef.current || lastComponentIdRef.current !== componentId) return
       const persistSigned = (signedState: SignedState) => {
         rememberSignedRef.current(signedState)
       }
@@ -949,11 +926,32 @@ export function useLiveComponent<
     }
   }, [componentId, registerComponent, registerBinaryHandler, updateState])
 
+  // ===== Room Change =====
+  // A sala é definida no mount: mudou a prop `room`, sai o componente antigo e
+  // entra outro. Uma troca durante o mount é tratada quando ele termina. Fica antes da
+  // montagem automática: ela não pode levar para a sala nova o estado assinado da antiga.
+  useEffect(() => {
+    if (mountedRoomRef.current === room) return
+    // O estado assinado é da sala antiga; o da nova, se houver, está no navegador.
+    latestSignedRef.current = null
+    if (componentId) {
+      // O efeito de montagem automática remonta ao ver que não há componente.
+      unmount()
+    } else if (mountFailed) {
+      mountedRoomRef.current = room
+      setMountFailed(false)
+      setFailure(null)
+    }
+    // Nada da sala anterior fica na tela, mesmo que a nova recuse.
+    pending.keepOnly(room)
+    updateState(mountPropsRef.current)
+  }, [room, componentId, mountFailed, unmount, pending, updateState])
+
   // ===== Auto Mount =====
   useEffect(() => {
     if (
       connected &&
-      autoMount &&
+      wantedRef.current &&
       !mountedRef.current &&
       !componentId &&
       !mountingRef.current &&
@@ -962,26 +960,7 @@ export function useLiveComponent<
     ) {
       void resume()
     }
-  }, [connected, autoMount, resume, componentId, rehydrating, mountFailed])
-
-  // ===== Room Change =====
-  // A sala é definida no mount: mudou a prop `room`, sai o componente antigo e
-  // entra outro. Uma troca durante o mount é tratada quando ele termina.
-  useEffect(() => {
-    if (mountedRoomRef.current === room) return
-    // O estado assinado é da sala antiga; o da nova, se houver, está no navegador.
-    latestSignedRef.current = null
-    if (componentId) {
-      void unmount().then(() => {
-        // Com autoMount, o efeito acima remonta ao ver que não há componente.
-        if (!autoMount && hookAliveRef.current) setTimeout(() => void resumeFnRef.current?.(), 0)
-      })
-    } else if (mountFailed) {
-      mountedRoomRef.current = room
-      setMountFailed(false)
-      setFailure(null)
-    }
-  }, [room, componentId, mountFailed, unmount, autoMount])
+  }, [connected, resume, componentId, rehydrating, mountFailed])
 
   // ===== Auto Re-mount on Auth Change =====
   const identity = wsAuthenticated ? (wsAuth.session?.id ?? '') : null
@@ -1019,7 +998,7 @@ export function useLiveComponent<
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
     if (!prevConnected.current && connected) {
       onConnect?.()
-      if (!mountedRef.current && !mountingRef.current) {
+      if (wantedRef.current && !mountedRef.current && !mountingRef.current) {
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null
           if (!hookAliveRef.current) return
@@ -1074,15 +1053,6 @@ export function useLiveComponent<
   }, [roomManager])
 
   // ===== Cleanup =====
-  // Efeito próprio: o de baixo roda de novo a cada conexão/montagem, e cancelar os
-  // envios ali perdia o que foi digitado pouco antes.
-  useEffect(() => {
-    const timers = debounceTimers.current
-    return () => {
-      timers.forEach((t) => clearTimeout(t))
-    }
-  }, [])
-
   // Defer unmount via microtask/timeout so React Strict Mode's
   // mount → unmount → remount cycle doesn't tear down the server-side
   // component between the two mounts. If the component remounts before
@@ -1095,12 +1065,10 @@ export function useLiveComponent<
       pendingUnmountRef.current = null
     }
     return () => {
-      if (mountedRef.current) {
-        pendingUnmountRef.current = setTimeout(() => {
-          pendingUnmountRef.current = null
-          if (mountedRef.current) unmount()
-        }, 0)
-      }
+      pendingUnmountRef.current = setTimeout(() => {
+        pendingUnmountRef.current = null
+        unmount()
+      }, 0)
     }
   }, [unmount])
 
@@ -1141,7 +1109,7 @@ export function useLiveComponent<
           case '$componentId':
             return componentId
           case '$dirty':
-            return pendingChanges.current.size > 0
+            return pending.size > 0
           case '$authenticated':
             return wsAuthenticated
           case '$auth':
@@ -1153,9 +1121,9 @@ export function useLiveComponent<
           case '$fire':
             return fire
           case '$mount':
-            return mount
+            return mountByHand
           case '$unmount':
-            return unmount
+            return unmountByHand
           case '$refresh':
             return refresh
           case '$set':
@@ -1177,17 +1145,20 @@ export function useLiveComponent<
             return roomManager.createProxy()
           case '$rooms':
             return roomManager.getJoinedRooms()
+          // Não são actions: o JavaScript os procura sozinho (await, JSON.stringify, texto).
+          case 'then':
+          case 'valueOf':
+            return undefined
+          case 'toJSON':
+            return () => ({ ...stateData })
+          case 'toString':
+            return () => `[LiveComponent ${componentName}]`
         }
 
         // State property
         if (prop in stateData) {
-          if (localFieldValues.current.has(prop as keyof TState)) {
-            return localFieldValues.current.get(prop as keyof TState)
-          }
-          if (optimistic) {
-            const pending = pendingChanges.current.get(prop as keyof TState)
-            if (pending && !pending.synced) return pending.value
-          }
+          const field = pending.get(prop as keyof TState)
+          if (field && (optimistic || field.typed)) return field.value
           return stateData[prop as keyof TState]
         }
 
@@ -1204,14 +1175,7 @@ export function useLiveComponent<
                 `Use a single object: ${String(prop)}({ ... }) and read it as the first parameter on the server.`,
             )
           }
-          const payload = args[0]
-          const id = componentId || lastComponentIdRef.current
-          if (!id || !connected) throw notReadyError(prop)
-
-          const response = await sendMessageAndWait(clientMessages.callAction(id, prop, payload), 10000)
-
-          if (!response.success) throw responseError(response, 'Action failed')
-          return response.result
+          return (await request(prop, args[0], 10000)).result
         }
       },
 
@@ -1267,12 +1231,13 @@ export function useLiveComponent<
     call,
     callAndWait,
     fire,
-    mount,
-    unmount,
+    mountByHand,
+    unmountByHand,
     refresh,
     setProperty,
     optimistic,
-    sendMessageAndWait,
+    pending,
+    request,
     createFieldBinding,
     sync,
     localVersion,

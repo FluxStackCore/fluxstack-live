@@ -37,6 +37,7 @@ let conn: LiveConnection
 
 beforeEach(async () => {
   vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0.5) // espera sem sorteio
   up.clear()
   live.length = 0
   conn = new LiveConnection({ url: 'ws://test/api/live/ws', transport: ['sse', 'http'], autoConnect: false })
@@ -44,6 +45,7 @@ beforeEach(async () => {
 afterEach(() => {
   conn.destroy()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe('LiveConnection: escolha do transporte', () => {

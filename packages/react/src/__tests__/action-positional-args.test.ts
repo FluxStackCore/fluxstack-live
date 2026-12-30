@@ -25,6 +25,6 @@ describe('action positional-args footgun guard (#49)', () => {
 
   it('still forwards exactly the first arg as the payload', () => {
     // payload must be args[0] — not the whole args array.
-    expect(HOOK_SRC).toMatch(/const payload = args\[0\]/)
+    expect(HOOK_SRC).toMatch(/request\(prop, args\[0\], /)
   })
 })

@@ -11,7 +11,7 @@
 //   await counter.call('increment')
 
 import type { SignedState, WebSocketResponse } from '@fluxstack/live'
-import type { LiveConnection } from './connection'
+import { MOUNT_TIMEOUT_MS, type LiveConnection } from './connection'
 import { isLiveError, LiveError, responseError } from './errors'
 import {
   clientMessages,
@@ -74,6 +74,15 @@ function deepMergeImpl(
     }
   }
   return result
+}
+
+/** Um erro num ouvinte do app não impede os outros, nem vira falha do mount. */
+function guard(run: () => void): void {
+  try {
+    run()
+  } catch (error) {
+    console.error('[Live] a listener threw:', error)
+  }
 }
 
 /** Como `Required`, mas também remove o `| undefined` explícito (valores já com default aplicado). */
@@ -214,6 +223,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
           room: this.options.room,
           userId: this.options.userId,
         }),
+        MOUNT_TIMEOUT_MS,
       )
       const result = readRehydrateResult(response)
       if (!result) throw new Error('Rehydrate failed: malformed server response')
@@ -226,6 +236,12 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     } catch (err) {
       // Caiu de novo no meio: a próxima conexão tenta outra vez.
       if (!sameConnection() || this.destroyed) return
+      // Demorou, não recusou: montar do zero agora perderia o estado. A próxima conexão retoma.
+      if (isLiveError(err, 'TIMEOUT')) {
+        this._error = err.message
+        this.notifyError(err.message)
+        return
+      }
       this.log('Rehydrate refused, mounting from scratch', err)
       // Sem permissão agora não quer dizer estado inválido: vale depois de um novo login.
       if (!isLiveError(err, 'AUTH_DENIED')) this.lostConnection = false
@@ -271,6 +287,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
           room: this.options.room,
           userId: this.options.userId,
         }),
+        MOUNT_TIMEOUT_MS,
       )
 
       if (!response.success) {
@@ -492,15 +509,11 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   }
 
   private notifyStateChange(state: TState, delta: Partial<TState> | null): void {
-    for (const cb of this.stateListeners) {
-      cb(state, delta)
-    }
+    for (const cb of this.stateListeners) guard(() => cb(state, delta))
   }
 
   private notifyError(error: string): void {
-    for (const cb of this.errorListeners) {
-      cb(error)
-    }
+    for (const cb of this.errorListeners) guard(() => cb(error))
   }
 
   private cleanup(): void {

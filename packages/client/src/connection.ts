@@ -5,7 +5,7 @@
 // ou custom) é plugável — ver ./transports.ts.
 
 import type { WebSocketResponse } from '@fluxstack/live'
-import { LiveError, responseError } from './errors'
+import { isLiveError, LiveError, responseError } from './errors'
 import { generateId } from './generateId'
 import {
   clientMessages,
@@ -89,6 +89,18 @@ export interface LiveAuthOptions {
   [key: string]: unknown
 }
 
+/**
+ * Função chamada a cada conexão para obter as credenciais. Necessária quando elas valem uma vez só
+ * (assinatura com nonce) ou vencem: o mesmo objeto seria recusado depois de uma queda.
+ */
+export type LiveAuthFactory = () => LiveAuthOptions | undefined | Promise<LiveAuthOptions | undefined>
+
+/** Credenciais fixas ou obtidas a cada conexão. */
+export type LiveAuthSource = LiveAuthOptions | LiveAuthFactory
+
+const hasAny = (auth: LiveAuthOptions | undefined): auth is LiveAuthOptions =>
+  !!auth && Object.values(auth).some(Boolean)
+
 /** Como `Required`, mas também remove o `| undefined` explícito (valores já com default aplicado). */
 type Resolved<T> = { [K in keyof T]-?: Exclude<T[K], undefined> }
 
@@ -106,8 +118,8 @@ export interface LiveConnectionOptions {
   sseUrl?: string | undefined
   /** URL base do HTTP long-polling. Default: derivada de `url` (`/api/live/ws` → `/api/live/http`). */
   httpUrl?: string | undefined
-  /** Auth credentials to send on connection */
-  auth?: LiveAuthOptions | undefined
+  /** Credentials sent on every connection. Pass a function (sync or async) to create them each time. */
+  auth?: LiveAuthSource | undefined
   /** Auto-connect on creation. Default: true */
   autoConnect?: boolean | undefined
   /** Reconnect interval in ms. Default: 1000 */
@@ -173,6 +185,23 @@ const UNROUTED_TTL_MS = 5000
 const UNROUTED_MAX_PER_COMPONENT = 32
 const UNROUTED_MAX_COMPONENTS = 64
 
+/** Quanto esperar pela montagem ou pela retomada do estado: inclui o `onMount()` do servidor. */
+export const MOUNT_TIMEOUT_MS = 10_000
+
+/** Um erro no código do app não pode descartar as mensagens seguintes nem as dos outros componentes. */
+function deliver<T>(callback: (message: T) => void, message: T): void {
+  try {
+    callback(message)
+  } catch (error) {
+    console.error('[LiveConnection] a component callback threw:', error)
+  }
+}
+
+/** Id criado por um mount ou por uma retomada bem-sucedidos. */
+function mountedIdOf(response: WebSocketResponse): string | undefined {
+  return readMountResult(response)?.componentId ?? readRehydrateResult(response)?.newComponentId
+}
+
 /**
  * Framework-agnostic WebSocket connection manager.
  * Handles reconnection, heartbeat, request-response pattern, and message routing.
@@ -194,7 +223,7 @@ export class LiveConnection {
   private readonly proven = new Set<ClientTransportMode | ClientTransportFactory>()
   private options: Resolved<Omit<LiveConnectionOptions, 'url' | 'auth' | 'transport' | 'sseUrl' | 'httpUrl'>> & {
     url?: string | undefined
-    auth?: LiveAuthOptions | undefined
+    auth?: LiveAuthSource | undefined
     transport: ClientTransportOption
     sseUrl?: string | undefined
     httpUrl?: string | undefined
@@ -227,6 +256,8 @@ export class LiveConnection {
    * upload falhava. Quando a resposta trouxer `requestId`, o caminho normal vence.
    */
   private uploadAliases = new Map<string, string>()
+  /** Mounts que passaram do prazo: se a resposta ainda vier, o componente é desmontado no servidor. */
+  private readonly abandonedMounts = new Set<string>()
   /** componentId → mensagens que chegaram antes do registerComponent (ver UNROUTED_TTL_MS). */
   private unrouted = new Map<string, { at: number; messages: (WebSocketResponse | Uint8Array)[] }>()
   /** Usos já montados que ainda vão registrar o callback, na ordem das respostas do servidor. */
@@ -379,7 +410,6 @@ export class LiveConnection {
           }
           this.beginAuthExchange()
           this.setState({ connected: true, connecting: false, transport: transport.kind })
-          this.reconnectAttempts = 0
           this.startHeartbeat()
         },
         onMessage: (data) => {
@@ -391,6 +421,9 @@ export class LiveConnection {
           if (this.transport !== transport) return
           this.log('Transport error', { transport: transport.kind, error: error.message })
           this.setState({ error: `${transport.kind} connection error`, connecting: false })
+        },
+        onSendFailed: (data, error) => {
+          if (this.transport === transport) this.failRequest(data, error)
         },
         onClose: (code, reason) => {
           if (this.transport !== transport) return
@@ -456,17 +489,18 @@ export class LiveConnection {
       this.handleBinaryMessage(new Uint8Array(data))
       return
     }
+    let parsed: WebSocketResponse | WebSocketResponse[]
     try {
-      const parsed = JSON.parse(data) as WebSocketResponse | WebSocketResponse[]
-      // Server may send batched messages as a JSON array
-      const messages = Array.isArray(parsed) ? parsed : [parsed]
-      for (const msg of messages) {
-        this.log('Received', { type: msg.type, componentId: msg.componentId })
-        this.handleMessage(msg)
-      }
+      parsed = JSON.parse(data) as WebSocketResponse | WebSocketResponse[]
     } catch {
       this.log('Failed to parse message')
       this.setState({ error: 'Failed to parse message' })
+      return
+    }
+    // Server may send batched messages as a JSON array
+    for (const msg of Array.isArray(parsed) ? parsed : [parsed]) {
+      this.log('Received', { type: msg.type, componentId: msg.componentId })
+      this.handleMessage(msg)
     }
   }
 
@@ -517,14 +551,24 @@ export class LiveConnection {
     if (infinite || this.reconnectAttempts < max) {
       this.reconnectAttempts++
       // Backoff exponencial com teto de 16s — no modo infinito, fica tentando
-      // a cada 16s indefinidamente (barato) em vez de desistir.
-      const delay = Math.min(this.options.reconnectInterval * Math.pow(2, this.reconnectAttempts - 1), 16000)
+      // a cada ~16s indefinidamente (barato) em vez de desistir. O sorteio (0,5 a 1,5) espalha
+      // as voltas: quando o servidor reinicia, todos os clientes caem no mesmo instante.
+      const backoff = Math.min(this.options.reconnectInterval * Math.pow(2, this.reconnectAttempts - 1), 16000)
+      const delay = Math.round(backoff * (0.5 + Math.random()))
       const label = infinite ? `${this.reconnectAttempts}` : `${this.reconnectAttempts}/${max}`
       this.log(`Reconnecting in ${delay}ms... (${label})`)
       this.reconnectTimeout = setTimeout(() => this.connect(), delay)
     } else {
       this.setState({ error: 'Max reconnection attempts reached' })
     }
+  }
+
+  /**
+   * O servidor respondeu: a próxima queda recomeça do primeiro intervalo. Abrir não basta, porque
+   * com todo envio falhando a conexão abriria e cairia sem parar.
+   */
+  private connectionWorks(): void {
+    this.reconnectAttempts = 0
   }
 
   /** Segredo da conexão atual, para encerrá-la no servidor ao voltar de uma queda (servidor 0.11+). */
@@ -550,6 +594,8 @@ export class LiveConnection {
     this.heartbeatInterval = setInterval(() => {
       // Sem rede, o navegador pode deixar o WebSocket "fechando" por muito tempo, sem avisar.
       if (!this.transport?.isOpen) return this.heartbeatLost()
+      // Servidores antigos não respondem ao PING: durar um intervalo inteiro também prova.
+      this.connectionWorks()
       if (this.heardFromServer) this.silentBeats = 0
       else if (this.serverAnswersPing) this.silentBeats++
       this.heardFromServer = false
@@ -583,8 +629,8 @@ export class LiveConnection {
   private static AUTH_SETTLE_LIMIT_MS = 5000
 
   private hasCredentials(): boolean {
-    const auth = this.options.auth
-    return !!auth && Object.keys(auth).some((k) => auth[k])
+    const { auth } = this.options
+    return typeof auth === 'function' || hasAny(auth)
   }
 
   private beginAuthExchange(): void {
@@ -626,27 +672,13 @@ export class LiveConnection {
         this.resumeToken = established.resumeToken
 
       // Send AUTH message if credentials provided (always via socket, never in URL)
-      if (this.hasCredentials()) {
-        const settled = this.endAuthExchange
-        this.sendMessageAndWait(clientMessages.auth(this.options.auth))
-          .then((authResp) => {
-            const result = readAuthPayload(authResp)
-            if (result.authenticated) {
-              this.setState({
-                authenticated: true,
-                auth: {
-                  authenticated: true,
-                  session: freezeSession(result.session),
-                },
-              })
-            }
-          })
-          .catch(() => {})
-          .finally(settled)
-      }
+      if (this.hasCredentials()) void this.exchangeAuth(this.options.auth, true).finally(this.endAuthExchange)
     }
 
-    if (response.type === 'PONG') this.serverAnswersPing = true
+    if (response.type === 'PONG') {
+      this.serverAnswersPing = true
+      this.connectionWorks()
+    }
 
     // Handle auth response
     if (response.type === 'AUTH_RESPONSE') {
@@ -670,6 +702,7 @@ export class LiveConnection {
     if (pendingId) {
       const request = this.pendingRequests.get(pendingId)!
       this.settlePending(pendingId)
+      this.connectionWorks()
 
       // Falha = `success: false` OU `type: 'ERROR'` (os erros de sala/posse do
       // servidor vêm como ERROR sem `success`; antes resolviam como se fosse ok).
@@ -682,11 +715,17 @@ export class LiveConnection {
       return
     }
 
+    if (response.requestId && this.abandonedMounts.delete(response.requestId)) {
+      const id = mountedIdOf(response)
+      if (id) this.sendMessage(clientMessages.unmount(id)).catch(() => {})
+      return
+    }
+
     // Broadcast messages go to ALL components (not just sender)
     if (response.type === 'BROADCAST') {
       this.componentCallbacks.forEach((entries, compId) => {
         if (compId === response.componentId) return
-        for (const { callback } of entries) callback(response)
+        for (const { callback } of entries) deliver(callback, response)
       })
       return
     }
@@ -700,7 +739,7 @@ export class LiveConnection {
       }
       const entries = this.componentCallbacks.get(response.componentId)
       if (entries) {
-        for (const { callback } of entries) callback(response)
+        for (const { callback } of entries) deliver(callback, response)
       } else if (awaiting.length === 0) {
         this.bufferUnrouted(response.componentId, response)
       }
@@ -716,6 +755,21 @@ export class LiveConnection {
     if (request.uploadAlias && this.uploadAliases.get(request.uploadAlias) === requestId) {
       this.uploadAliases.delete(request.uploadAlias)
     }
+  }
+
+  /** O transporte não conseguiu entregar: rejeita já o pedido, em vez de esperar o prazo. */
+  private failRequest(data: string | ArrayBuffer, error: Error): void {
+    let message: unknown
+    try {
+      message = typeof data === 'string' ? JSON.parse(data) : readBinaryChunkHeader(data)
+    } catch {
+      return
+    }
+    if (!isRecord(message) || typeof message.requestId !== 'string') return
+    const request = this.pendingRequests.get(message.requestId)
+    if (!request) return
+    this.settlePending(message.requestId)
+    request.reject(error)
   }
 
   /** requestId pendente correspondente a uma resposta de upload sem requestId. */
@@ -739,9 +793,11 @@ export class LiveConnection {
     timeoutMs: number,
     timeoutMessage: string,
     uploadAlias: string | undefined,
+    onTimeout?: () => void,
   ): void {
     const timeout = setTimeout(() => {
       this.settlePending(requestId)
+      onTimeout?.()
       reject(new LiveError('TIMEOUT', timeoutMessage))
     }, timeoutMs)
     this.pendingRequests.set(requestId, { resolve, reject, timeout, uploadAlias })
@@ -754,12 +810,8 @@ export class LiveConnection {
    * tem o callback do primeiro uso, e a mensagem pareceria entregue.
    */
   private expectCallback(message: LiveOutgoingMessage, response: WebSocketResponse): void {
-    const componentId =
-      message.type === 'COMPONENT_MOUNT'
-        ? readMountResult(response)?.componentId
-        : message.type === 'COMPONENT_REHYDRATE'
-          ? readRehydrateResult(response)?.newComponentId
-          : undefined
+    if (message.type !== 'COMPONENT_MOUNT' && message.type !== 'COMPONENT_REHYDRATE') return
+    const componentId = mountedIdOf(response)
     if (!componentId) return
     for (const id of this.awaitingCallback.keys()) this.usesAwaitingCallback(id)
     const awaiting = this.usesAwaitingCallback(componentId)
@@ -828,6 +880,9 @@ export class LiveConnection {
         timeout,
         `Request timeout after ${timeout}ms`,
         uploadAliasOf(message),
+        message.type === 'COMPONENT_MOUNT' || message.type === 'COMPONENT_REHYDRATE'
+          ? () => this.abandonedMounts.add(requestId)
+          : undefined,
       )
 
       try {
@@ -886,7 +941,7 @@ export class LiveConnection {
       const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + idLen))
       const payload = buffer.subarray(2 + idLen)
 
-      for (const { callback } of this.binaryCallbacks.get(componentId) ?? []) callback(payload)
+      for (const { callback } of this.binaryCallbacks.get(componentId) ?? []) deliver(callback, payload)
     } else if (frameType === 0x02 || frameType === 0x03) {
       // BINARY_ROOM_EVENT (0x02) or BINARY_ROOM_STATE (0x03): mesmo cabeçalho de id.
       // Route to all registered room binary handlers (RoomManager instances)
@@ -933,13 +988,13 @@ export class LiveConnection {
           // O callback pode ter sido removido por uma mensagem anterior.
           if (!registration.active()) break
           if (msg instanceof Uint8Array) this.handleBinaryMessage(msg)
-          else callback(msg)
+          else deliver(callback, msg)
         }
       }
     }
     for (const msg of this.usesAwaitingCallback(componentId).shift()?.messages ?? []) {
       if (!registration.active()) break
-      callback(msg)
+      deliver(callback, msg)
     }
     return () => {
       registration.remove()
@@ -954,26 +1009,52 @@ export class LiveConnection {
 
   /**
    * Authenticate (or re-authenticate) the connection. Accepted credentials are sent again after a
-   * reconnection; empty ones (`{}`) log out.
+   * reconnection; empty ones (`{}`) log out. Pass a function if they can be used only once: it is
+   * called now and on every new connection.
    */
-  async authenticate(credentials: LiveAuthOptions): Promise<boolean> {
+  async authenticate(credentials: LiveAuthSource): Promise<boolean> {
+    // Antes do envio: sem conexão agora, a próxima não pode entrar de novo com a credencial antiga.
+    if (typeof credentials !== 'function' && !hasAny(credentials)) this.options.auth = credentials
+    const success = await this.exchangeAuth(credentials)
+    if (success) this.options.auth = credentials
+    return success
+  }
+
+  /**
+   * As credenciais do app mudaram (token renovado, login, logout): valem já nesta conexão e em
+   * todas as próximas, mesmo que o servidor as recuse. Sem credenciais = logout.
+   */
+  async setAuth(auth: LiveAuthSource | undefined): Promise<boolean> {
+    this.options.auth = auth
+    return this._state.connected ? this.exchangeAuth(auth) : false
+  }
+
+  /** `automatic`: login refeito pela conexão, que ninguém está esperando; a recusa vai para o console. */
+  private async exchangeAuth(source: LiveAuthSource | undefined, automatic = false): Promise<boolean> {
+    const { transport, options } = this
+    const { auth } = options
     try {
-      const response = await this.sendMessageAndWait(clientMessages.auth(credentials), 5000)
-      const { authenticated: success, session } = readAuthPayload(response)
-      this.setState({
-        authenticated: success,
-        auth: {
-          authenticated: success,
-          // Deep-freeze the mirror (see deepFreezeSession at top).
-          session: success ? freezeSession(session) : null,
-        },
-      })
-      const isLogout = !Object.values(credentials).some(Boolean)
-      if (success || isLogout) this.options.auth = credentials
-      return success
-    } catch {
+      const credentials = typeof source === 'function' ? await source() : source
+      // Enquanto a função respondia, a conexão caiu (a nova pede credenciais próprias) ou houve outro login.
+      if (this.transport !== transport || options.auth !== auth) return false
+      if (automatic && !hasAny(credentials)) return false
+      // O estado é atualizado ao receber AUTH_RESPONSE (ver handleMessage).
+      const response = await this.sendMessageAndWait(clientMessages.auth(credentials ?? {}), 10_000)
+      const { authenticated } = readAuthPayload(response)
+      if (automatic && !authenticated) this.warnLoginRefused('refused by the server')
+      return authenticated
+    } catch (error) {
+      if (automatic && !isLiveError(error, 'CONNECTION_LOST')) this.warnLoginRefused(error)
       return false
     }
+  }
+
+  private warnLoginRefused(reason: unknown): void {
+    console.warn(
+      '[LiveConnection] automatic login failed; this connection is anonymous. ' +
+        'If the credentials can be used only once or expire, pass a function in `auth`.',
+      reason,
+    )
   }
 
   /** Rejeita todos os pedidos pendentes (conexão caiu ou foi destruída). */
@@ -983,6 +1064,7 @@ export class LiveConnection {
       req.reject(new LiveError('CONNECTION_LOST', message))
     }
     this.pendingRequests.clear()
+    this.abandonedMounts.clear()
   }
 
   /** WebSocket nativo quando o transporte ativo é WebSocket (null em SSE/custom). */

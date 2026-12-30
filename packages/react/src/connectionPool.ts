@@ -17,6 +17,7 @@
 // This module is intentionally framework-agnostic: it does not import React
 // and has no UI side effects, which makes it trivial to test.
 
+import { generateId } from '@fluxstack/live-client'
 import type { LiveConnection, LiveConnectionOptions } from '@fluxstack/live-client'
 
 interface PoolEntry {
@@ -47,7 +48,8 @@ export function poolKey(
   // the order of keys is consistent within a single Provider's options.
   let authStr = ''
   try {
-    authStr = JSON.stringify(options.auth ?? null)
+    // Uma função nova a cada render é a mesma origem de credenciais.
+    authStr = typeof options.auth === 'function' ? '<function>' : JSON.stringify(options.auth ?? null)
   } catch {
     authStr = '<unserializable>'
   }
@@ -100,7 +102,8 @@ export function release(key: string, graceMs = DEFAULT_GRACE_MS): () => void {
     const cur = pool.get(key)
     if (!cur || cur.refcount > 0) return
     try {
-      cur.conn.disconnect()
+      // Não só `disconnect()`: os ouvintes de rede e de aba ficariam presos à página.
+      cur.conn.destroy()
     } catch {
       /* ignore */
     }
@@ -116,12 +119,38 @@ export function release(key: string, graceMs = DEFAULT_GRACE_MS): () => void {
   }
 }
 
+/** Chave atual de uma conexão: muda quando as credenciais dela mudam (`rekey`). */
+function keyOf(conn: LiveConnection): string | undefined {
+  for (const [key, entry] of pool) if (entry.conn === conn) return key
+  return undefined
+}
+
+/** `release` para quem guarda a conexão, e não a chave. */
+export function releaseConnection(conn: LiveConnection): void {
+  const key = keyOf(conn)
+  if (key !== undefined) release(key)
+}
+
+/**
+ * A conexão passou a ser de outro usuário: só quem pedir as credenciais novas a recebe.
+ * `false` se ela já estava nessa chave (outro Provider que a divide mudou antes).
+ */
+export function rekey(conn: LiveConnection, newKey: string): boolean {
+  const key = keyOf(conn)
+  const entry = key === undefined ? undefined : pool.get(key)
+  if (key === undefined || !entry || key === newKey) return false
+  pool.delete(key)
+  // Já existe outra conexão com essas credenciais: as duas seguem vivas, sem se misturar.
+  pool.set(pool.has(newKey) ? `${newKey}|${generateId()}` : newKey, entry)
+  return true
+}
+
 /** @internal Test helper: drop all pooled entries without grace. */
 export function _resetPool(): void {
   for (const entry of pool.values()) {
     if (entry.releaseTimer) clearTimeout(entry.releaseTimer)
     try {
-      entry.conn.disconnect()
+      entry.conn.destroy()
     } catch {
       /* ignore */
     }

@@ -141,6 +141,12 @@ provideLiveConnection({ transport: 'sse' })
   - teto de 100 mensagens paradas por componente, 1000 e 16 MB por conexão: acima, `ERROR RATE_LIMITED`;
   - a queda da conexão descarta o que esperava.
   No WebSocket nada disso se aplica: actions `async` do mesmo componente rodam juntas.
+- **POST que falha:** rede, 401/404/408/410 e 5xx fecham o transporte (1006): os pedidos em voo rejeitam com
+  `CONNECTION_LOST` e a reconexão retoma. Outros 4xx são definitivos e rejeitam só o pedido que o POST levava
+  (`onSendFailed`, opcional em transportes custom): 429 → `RATE_LIMITED`, 413 e demais → `INVALID_MESSAGE`.
+- **Espera entre tentativas:** 1 s, 2 s, 4 s… até 16 s, vezes um sorteio de 0,5 a 1,5. Volta ao início quando o servidor
+  responde (PONG ou resposta de um pedido) ou após um intervalo de heartbeat aberta; abrir não basta, senão envios
+  que sempre falham causariam um laço.
 - `LiveConnectionState.transport` e o `transport` do contexto React mostram o modo ativo.
 
 ### Transporte custom

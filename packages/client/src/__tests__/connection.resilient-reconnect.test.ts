@@ -80,10 +80,12 @@ beforeEach(() => {
     },
   }
   vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0.5) // espera sem sorteio
 })
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   delete (globalThis as any).window
   delete (globalThis as any).document
 })
