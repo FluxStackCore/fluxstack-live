@@ -6,6 +6,7 @@
 import type { GenericWebSocket } from '../../transport/types'
 import type { ComponentState } from '../../protocol/messages'
 import { assignOwned, computeDeepDiff, isSameValue, registerCopy, toOwned } from '../../utils/deepDiff'
+import { sendBinaryImmediate } from '../../transport/WsSendBatcher'
 import { liveWarn } from '../../debug/LiveLogger'
 import { errorMessage } from '../../utils/errors'
 
@@ -321,9 +322,9 @@ export class ComponentStateManager<TState = ComponentState> {
     if (!hasChanges) return
 
     const actualChanges = this.ownChanges(changes as Partial<TState>)
-    Object.assign(this.bag, actualChanges)
-
+    // Antes de gravar: se o encoder lançar, servidor e navegador continuam iguais.
     const payload = encoder(actualChanges)
+    Object.assign(this.bag, actualChanges)
 
     if (!this._idBytes) {
       this._idBytes = new TextEncoder().encode(this.componentId)
@@ -348,9 +349,8 @@ export class ComponentStateManager<TState = ComponentState> {
     frame.set(idBytes, 2)
     frame.set(payload, 2 + idBytes.length)
 
-    if (this.ws && this.ws.readyState === 1) {
-      this.ws.send(frame)
-    }
+    // Os deltas JSON na fila saem antes: atrasados, desfariam este no navegador.
+    sendBinaryImmediate(this.ws, frame)
     this.notifyDelta()
   }
 

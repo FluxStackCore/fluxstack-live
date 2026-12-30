@@ -39,6 +39,10 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: data of one user could reach another. Assigning a shared constant (`this.state.form = EMPTY`) kept the constant itself in the state, and the next `setState` wrote into it, so whoever reset the form next received what the previous user had typed. The same happened with the initial state of a room without a class.
 - **core**: assigning the same object again after it had changed (`this.state.score = room.state.score`) was dropped and the browser stayed behind.
 - **core**: one browser could lock a room without a class. A change that took the state over the limit of 10 MB was refused but stayed in the state, so every later change by anyone was refused too. The size is now checked before writing, and changes that shrink the state always pass.
+- **core**: a field cleared and set again in the same action (`this.state.selected = null; this.state.selected = { id: 2 }`), or a key removed and created again, kept the old keys in the browser.
+- **core**: a value that is not JSON, such as a `BigInt`, made the connection lose every message of that moment, from any component. Now only that message is lost.
+- **core**: `sendBinaryDelta` could arrive before changes made earlier in the same action and be undone by them in the browser. If the encoder throws, the state no longer changes.
+- **core**: room events and state changes sent together keep their order.
 - **core**: `broadcast()` stopped reaching anyone after a reconnection: the resumed component was never linked to its room.
 - **core**: with `recursiveProxy`, changing an item after `this.state.items = this.state.items.filter(...)` threw "could not be cloned".
 - **core**: a connection lost while an asynchronous `authorize`, `authorizeRoom` or the cluster was answering left a component running on the server forever, with its `onMount` timers. The mount is now abandoned, and a singleton claimed in the cluster is released.

@@ -145,4 +145,24 @@ describe('LiveComponent.sendBinaryDelta', () => {
     expect(delta).toEqual({ y: 20 })
     expect(delta.x).toBeUndefined()
   })
+
+  it('não ultrapassa as mudanças JSON que ainda estão na fila', () => {
+    const ws = createMockWs()
+    const comp = new TestComponent({}, ws)
+    comp.state.x = 1
+    comp.sendBinaryDelta({ x: 2 }, testEncoder)
+
+    const [first, second] = (ws.send as any).mock.calls.map((call: unknown[]) => call[0])
+    expect(JSON.parse(first).payload.delta).toEqual({ x: 1 })
+    expect(testDecoder(second.subarray(2 + second[1]))).toEqual({ x: 2 })
+  })
+
+  it('encoder que lança não deixa o estado à frente do navegador', () => {
+    const comp = new TestComponent({}, createMockWs())
+    const broken = () => {
+      throw new Error('não cabe')
+    }
+    expect(() => comp.sendBinaryDelta({ x: 9 }, broken)).toThrow('não cabe')
+    expect(comp.state.x).toBe(0)
+  })
 })
