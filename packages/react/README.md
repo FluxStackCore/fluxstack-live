@@ -150,7 +150,14 @@ export function Profile() {
 }
 ```
 
-The fields must be in the component's `updatableFields`. Text typed before the component mounts is kept and sent when it does. What is waiting for the debounce, or already left the field, is sent before any action you call, and when the component leaves the screen (closing the tab is not covered).
+`$field` calls the `setValue` action, so the component must allow it, and list the fields the browser may write:
+
+```ts
+static updatableFields = ['name', 'email'] as const
+static publicActions = ['setValue'] as const
+```
+
+Text typed before the component mounts is kept and sent when it does. What is waiting for the debounce, or already left the field, is sent before any action you call, and when the component leaves the screen (closing the tab is not covered).
 
 `await form.$sync()` sends everything right away, manual fields included. It rejects with a `LiveError` if the server refuses a value or if the component is not mounted, so keep it in the same `try` as the action:
 
@@ -228,7 +235,7 @@ A new function on each render does not log in again. `authenticate()` accepts a 
 - **`$call`, `$callAndWait`, `$fire`** call an action by name. `$callAndWait` resolves with the whole response (the value is in `result`); like the others, it rejects when the server refuses.
 - **`$mount()`, `$unmount()`**: manual control. After `$unmount()` the component stays unmounted, even after a reconnection, until `$mount()`.
 - **Initial state**: `Live.use(Chat, { initialState: { username } })`. The server accepts only the fields in `updatableFields` or `mountFields` of the component; the others start from `defaultState`.
-- **Uploads**: `useChunkedUpload(componentId, options)` sends a file in pieces and reports `progress`, `uploading` and `error`. `useLiveChunkedUpload(live, options)` connects it to an upload component on the server, which must declare `static upload = true`.
+- **Uploads**: `useChunkedUpload(componentId, options)` sends a file in pieces and reports `progress`, `uploading` and `error`. `useLiveChunkedUpload(live, options)` connects it to an upload component on the server, which must declare `static upload = true` and have these five actions in `publicActions`: `startUpload`, `updateProgress`, `completeUpload`, `failUpload` and `reset`.
 - **Server rendering**: `Live.use()` renders the initial state without connecting and hydrates without mismatches. That state ends up in the page's HTML, so never put protected data in `defaultState` or `initialState`.
 
 ## Links

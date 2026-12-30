@@ -94,7 +94,7 @@ export class AdminPanel extends LiveComponent<typeof AdminPanel.defaultState> {
 }
 ```
 
-`actionAuth` also takes `authorize: (auth, payload) => boolean` for rules such as "only the owner". Any object with a `safeParse` method works as a schema. Teach the server to recognize your users with `server.useAuth(provider)`, where the provider implements `LiveAuthProvider`.
+`actionAuth` also takes `authorize: (auth, payload) => boolean` for rules such as "only the owner". Any object with a `safeParse` method works as a schema: install the version of Zod you prefer, or use something else. Teach the server to recognize your users with `server.useAuth(provider)`, where the provider implements `LiveAuthProvider`.
 
 When the user logs out or changes, `static auth` is checked again: the components that refuse the new user are unmounted, and the others get the new user in `this.$auth`.
 
@@ -212,7 +212,7 @@ const server = new LiveServer({
 })
 ```
 
-On the first run the file does not exist yet: start once without the import. On Node.js for Windows the folder scan finds nothing, so use `components`.
+On the first run the file does not exist yet: start once without the import. The list has only the `.ts` files.
 
 In your own build pipeline, `generateLiveComponentsFile({ componentsDir, outFile, importPrefix })` from `@fluxstack/live/build` writes the same file. That subpath also has `liveStripPlugin()`, the Vite plugin that [keeps server code out of the browser](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#typed-from-the-server-class).
 
