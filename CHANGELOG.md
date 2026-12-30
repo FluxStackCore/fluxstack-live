@@ -51,6 +51,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: `onRoomJoin(roomId)` and `onRoomLeave(roomId)` were documented but never called. They now run once for each time the component joins or leaves a room, from the server, the browser or the `room` of the mount. When the component is unmounted or the connection is lost, `onRoomLeave` runs before `onDestroy`. **What to do:** if a component already has these methods, check them: they start to run.
 - **core**: `LiveRoom.onEvent` never received `ctx.session` and `ctx.userId`, promised in its type.
 - **core**: with `rotationEnabled` and `encryptionEnabled`, no state signed before a key rotation could be resumed, although its signature was still accepted.
+- **core** (cluster): whoever opened a singleton that lives on another server could receive an incomplete state, and could not write its fields (`$field`, "Component not found"). Writes now go to the owner, with the same `updatableFields` rule; all servers must run this version for that.
 - **core**: a singleton could not join any room after the connection that created it left ("Connection is closed"), and stopped receiving events of the rooms it was in. Its rooms now move to another of its connections.
 - **core**: `broadcast()` stopped reaching anyone after a reconnection: the resumed component was never linked to its room.
 - **core**: with `recursiveProxy`, changing an item after `this.state.items = this.state.items.filter(...)` threw "could not be cloned".

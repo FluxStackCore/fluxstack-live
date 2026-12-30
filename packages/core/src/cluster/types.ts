@@ -112,6 +112,8 @@ export interface ClusterActionRequest {
    * sem isso a chamada é tratada como anônima. Instâncias do cluster confiam
    * umas nas outras (canal Redis privado).
    */
+  /** Gravação de campo (PROPERTY_UPDATE) em vez de action: `payload` é o valor e `action` vai vazia. */
+  property?: string | undefined
   callerSession?: import('../auth/types').LiveAuthSession | undefined
 }
 
