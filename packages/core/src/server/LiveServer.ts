@@ -51,6 +51,19 @@ import { LiveError, errorCode, type AnyLiveErrorCode } from '../protocol/errors'
 const MIN_SILENCE_MS = 120_000
 const SILENCE_CHECK_MS = 15_000
 
+/**
+ * `requestId` de uma mensagem recusada antes de ser lida. Só olha o fim do JSON, onde o cliente o põe,
+ * ou o cabeçalho do quadro binário: recusar tem de custar menos que atender.
+ */
+function refusedRequestId(raw: unknown): string | undefined {
+  if (typeof raw === 'string') return /"requestId":"([^"\\]{1,200})"[^{}[\]]*\}\s*$/.exec(raw.slice(-400))?.[1]
+  const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 4) return undefined
+  const headerLength = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true)
+  if (headerLength > 1024) return undefined
+  return /"requestId":"([^"\\]{1,200})"/.exec(new TextDecoder().decode(bytes.subarray(4, 4 + headerLength)))?.[1]
+}
+
 interface OpenConnection {
   ws: GenericWebSocket
   /** Segredo desta conexão: quem o apresenta numa conexão nova pode encerrar esta. */
@@ -452,7 +465,11 @@ export class LiveServer {
     if (connectionId) {
       const limiter = this.rateLimiter.get(connectionId)
       if (!limiter.tryConsume()) {
-        sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Rate limit exceeded', code: 'RATE_LIMITED' }))
+        const requestId = refusedRequestId(rawMessage)
+        sendImmediate(
+          ws,
+          JSON.stringify({ type: 'ERROR', error: 'Rate limit exceeded', code: 'RATE_LIMITED', requestId }),
+        )
         return
       }
     }

@@ -2,6 +2,7 @@
 // nunca lançam nem rejeitam, seja qual for o frame ou o número de conexões.
 import { describe, it, expect, afterEach } from 'vitest'
 import { LiveServer } from '../../server/LiveServer'
+import { encodeBinaryChunk } from '../../protocol/binary'
 import type { GenericWebSocket, LiveTransport, WebSocketConfig } from '../../transport/types'
 
 let server: LiveServer
@@ -65,5 +66,23 @@ describe('conexões hostis', () => {
       throw new Error('socket morto')
     }
     await expect(Promise.resolve(config.onMessage(ws, 'não é json', false))).resolves.toBeUndefined()
+  })
+
+  it('a recusa por limite diz de qual mensagem é, em JSON e em binário', async () => {
+    await start({ rateLimitMaxTokens: 1, rateLimitRefillRate: 0.001 })
+    const { ws, sent } = socket()
+    await config.onOpen(ws)
+    await config.onMessage(ws, JSON.stringify({ type: 'PING' }), false)
+    const refusal = async (message: string | Uint8Array) => {
+      await config.onMessage(ws, message, typeof message !== 'string')
+      return JSON.parse(sent.at(-1)!)
+    }
+    const call = { type: 'CALL_ACTION', payload: { requestId: 'de outro' }, requestId: 'r1', expectResponse: true }
+    expect(await refusal(JSON.stringify(call))).toMatchObject({ code: 'RATE_LIMITED', requestId: 'r1' })
+    const chunk = encodeBinaryChunk({ type: 'FILE_UPLOAD_CHUNK', requestId: 'r2' } as never, new Uint8Array(9))
+    expect(await refusal(chunk)).toMatchObject({ code: 'RATE_LIMITED', requestId: 'r2' })
+    for (const bad of ['{"payload":{"requestId":"x"}}', '', new Uint8Array(3), new Uint8Array(9).fill(255)]) {
+      expect(await refusal(bad)).not.toHaveProperty('requestId')
+    }
   })
 })
