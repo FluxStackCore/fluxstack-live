@@ -1,6 +1,6 @@
 {
   "name": "@fluxstack/spatial-room",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Spatial LiveRoom with grid-based interest management. Reduces broadcast cost from O(N) to O(visible cells) for games where players only need updates from nearby peers.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -36,7 +36,7 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@fluxstack/live": "^0.12.0"
+    "@fluxstack/live": "^0.12.1"
   },
   "devDependencies": {
     "tsup": "^9.0.0",

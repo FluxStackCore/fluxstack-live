@@ -1,6 +1,6 @@
 {
   "name": "@fluxstack/live-fastify",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Fastify WebSocket transport adapter for @fluxstack/live (@fastify/websocket)",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -24,8 +24,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fluxstack/live": "^0.12.0",
-    "@fluxstack/live-client": "^0.12.0",
+    "@fluxstack/live": "^0.12.1",
+    "@fluxstack/live-client": "^0.12.1",
     "fastify-plugin": "^6.0.1",
     "ws": "^8.23.4"
   },
