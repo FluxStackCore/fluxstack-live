@@ -1,6 +1,6 @@
 {
   "name": "@fluxstack/live-elysia",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "Elysia.js WebSocket transport adapter for @fluxstack/live (Bun runtime)",
   "type": "module",
   "main": "./dist/index.js",
@@ -25,7 +25,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fluxstack/live": "^0.11.0"
+    "@fluxstack/live": "^0.12.0"
   },
   "peerDependencies": {
     "elysia": ">=1.0.0"
@@ -34,7 +34,7 @@
     "elysia": "^1.4.34",
     "tsup": "^9.0.0",
     "typescript": "~6.0.3",
-    "@fluxstack/live-client": "^0.11.0"
+    "@fluxstack/live-client": "^0.12.0"
   },
   "publishConfig": {
     "access": "public"
