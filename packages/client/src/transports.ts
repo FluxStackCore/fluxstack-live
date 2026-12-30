@@ -11,6 +11,8 @@
 //                que bloqueiam WebSocket, funciona em HTTP/2 e serverless.
 //   custom     → qualquer `ClientTransportFactory`.
 
+import { LiveError } from './errors'
+
 /** Callbacks que o LiveConnection registra no transporte. */
 export interface ClientTransportHandlers {
   onOpen(): void
@@ -18,6 +20,17 @@ export interface ClientTransportHandlers {
   onMessage(data: string | ArrayBuffer): void
   onClose(code: number, reason: string): void
   onError(error: Error): void
+  /**
+   * Um frame aceito por `send()` não foi entregue (ex.: o POST foi recusado), com a conexão ainda
+   * aberta. O pedido que ele levava é rejeitado com `error`, em vez de esperar o prazo.
+   */
+  onSendFailed?(data: string | ArrayBuffer, error: Error): void
+}
+
+/** Recusa passageira (servidor reiniciando, limite de pedidos) não é recusa do conteúdo. */
+function sendFailure(status: number): LiveError {
+  const retry = status === 408 || status === 429 || status >= 500
+  return new LiveError(retry ? 'CONNECTION_LOST' : 'INVALID_MESSAGE', `Send failed: HTTP ${status}`)
 }
 
 export type ClientTransportKind = 'websocket' | 'sse' | 'http' | (string & {})
@@ -348,9 +361,12 @@ export class SseClientTransport implements ClientTransport {
           this.close(1006, `SSE session lost (HTTP ${res.status})`)
         } else if (!res.ok) {
           this.handlers?.onError(new Error(`SSE send failed: HTTP ${res.status}`))
+          this.handlers?.onSendFailed?.(data, sendFailure(res.status))
         }
       } catch (err) {
-        this.handlers?.onError(err instanceof Error ? err : new Error(String(err)))
+        const error = err instanceof Error ? err : new Error(String(err))
+        this.handlers?.onError(error)
+        this.handlers?.onSendFailed?.(data, new LiveError('CONNECTION_LOST', `Send failed: ${error.message}`))
       }
     })
   }
@@ -534,9 +550,12 @@ export class HttpPollingClientTransport implements ClientTransport {
           this.close(1006, `HTTP session lost (HTTP ${res.status})`)
         } else if (!res.ok) {
           this.handlers?.onError(new Error(`HTTP send failed: HTTP ${res.status}`))
+          this.handlers?.onSendFailed?.(data, sendFailure(res.status))
         }
       } catch (err) {
-        this.handlers?.onError(err instanceof Error ? err : new Error(String(err)))
+        const error = err instanceof Error ? err : new Error(String(err))
+        this.handlers?.onError(error)
+        this.handlers?.onSendFailed?.(data, new LiveError('CONNECTION_LOST', `Send failed: ${error.message}`))
       }
     })
   }

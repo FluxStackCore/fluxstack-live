@@ -36,6 +36,7 @@ import {
   readErrorMessage,
   readErrorCode,
   LiveError,
+  MOUNT_TIMEOUT_MS,
   isLiveError,
   responseError,
   readMountResult,
@@ -150,7 +151,7 @@ const LIVE_CONNECTION_KEY: InjectionKey<LiveConnectionContext> = Symbol('fluxsta
  * </script>
  * ```
  */
-export function provideLiveConnection(options: LiveConnectionOptions = {}): LiveConnectionContext {
+export function provideLiveConnection(options: ProvideLiveConnectionOptions = {}): LiveConnectionContext {
   const connected = ref(false)
   const connecting = ref(false)
   const error = ref<string | null>(null)
@@ -294,6 +295,8 @@ type RehydrateOutcome =
   | 'refused'
   /** a conexão caiu/trocou no meio: token mantido, tentar de novo na conexão nova */
   | 'stale'
+  /** o servidor não respondeu a tempo: token mantido, a próxima conexão tenta de novo */
+  | 'timeout'
 
 /**
  * Composable to use a Live Component in a Vue component.
@@ -363,6 +366,8 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   let unsubConnection: (() => void) | null = null
   /** o componente Vue já foi desmontado — um mount que responda depois é desfeito */
   let disposed = false
+  /** deve estar montado sempre que houver conexão; `mount()` e `unmount()` mudam */
+  let wanted = autoMount
   /** último componentId do servidor (vai como `componentId` do COMPONENT_REHYDRATE) */
   let lastComponentId: string | null = null
   /** connectionId sob o qual o componente atual foi montado/re-hidratado */
@@ -392,7 +397,8 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
       case 'STATE_UPDATE': {
         const update = readStateUpdate(msg)
         if (update) {
-          deepMerge(state, update.state)
+          // Estado inteiro, não delta: com merge, o que o servidor removeu sobreviveria aqui.
+          Object.assign(state, update.state)
           rememberSigned(update.signedState)
           log('State update', update.state)
         }
@@ -464,6 +470,12 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   /** Cada (re)conexão cria um transporte novo: identidade dele = "época" da conexão. */
   const connectionEpoch = () => connection.getTransport()
 
+  /** `mount()` público: dali em diante o componente também volta sozinho depois de uma queda. */
+  function mountByHand() {
+    wanted = true
+    return mountComponent()
+  }
+
   // Mount
   async function mountComponent() {
     if (busy()) return
@@ -481,7 +493,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
           room,
           userId,
         }),
-        5000,
+        MOUNT_TIMEOUT_MS,
       )
 
       if (!response.success) {
@@ -541,7 +553,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
           room: room ?? persisted?.room,
           userId: userId ?? persisted?.userId,
         }),
-        5000,
+        MOUNT_TIMEOUT_MS,
       )
       const result = response.success ? readRehydrateResult(response) : null
       if (!result) throw responseError(response, 'Rehydrate failed')
@@ -564,6 +576,10 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
         log('Rehydrate interrupted by reconnection', err)
         return 'stale'
       }
+      if (isLiveError(err, 'TIMEOUT')) {
+        setFailure(err.message, err.code)
+        return 'timeout'
+      }
       log('Rehydrate refused, falling back to mount', err instanceof Error ? err.message : err)
       // Sem permissão agora não quer dizer estado inválido: vale depois de um novo login.
       if (!isLiveError(err, 'AUTH_DENIED')) forgetSigned()
@@ -576,14 +592,16 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   /** Re-hidrata se houver token; senão (ou se recusado) monta do zero. */
   function connectComponent(): Promise<void> {
     if (connecting) return connecting
+    // Aqui fora: a função abaixo, se terminasse sem nenhum await, deixaria `connecting` preso.
+    if (disposed || !wanted || busy() || !connected.value) return Promise.resolve()
     connecting = (async () => {
       try {
         // No máximo algumas voltas: cada 'stale' é uma troca de conexão no meio do fluxo.
         for (let attempt = 0; attempt < 3; attempt++) {
-          if (disposed || busy() || !connected.value) return
+          if (disposed || !wanted || busy() || !connected.value) return
           const startedOn = connectionEpoch()
           const outcome = await rehydrateComponent()
-          if (outcome === 'ok' || disposed) return
+          if (outcome === 'ok' || outcome === 'timeout' || disposed) return
           if (outcome === 'stale') continue
           await mountComponent()
           // Mount perdido numa troca de conexão (timeout na conexão velha): tenta de novo.
@@ -598,6 +616,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
 
   // Unmount
   async function unmountComponent() {
+    wanted = false
     if (!isMounted.value || !componentId.value) return
 
     log('Unmounting...')
@@ -650,44 +669,42 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   }
 
   // Auto-mount on connection
-  if (autoMount) {
-    // If already connected, mount now
-    onMounted(() => {
-      if (connected.value) {
-        connectComponent()
-      }
-    })
+  // If already connected, mount now
+  onMounted(() => {
+    if (connected.value) {
+      connectComponent()
+    }
+  })
 
-    // Queda (connected=false) OU conexão nova (connectionId trocou — cobre uma queda e
-    // volta tão rápidas que o watcher nem viu connected=false): o componente do servidor
-    // morreu com a conexão antiga → re-hidrata (ou remonta) na nova.
-    const stopWatch = watch([connected, connectionIdRef], ([isConnected, connId]) => {
-      if (isMounted.value) {
-        if (!isConnected) {
-          dropLocalMount()
-        } else if (connId) {
-          if (!boundConnectionId) boundConnectionId = connId
-          else if (connId !== boundConnectionId) dropLocalMount()
-        }
+  // Queda (connected=false) OU conexão nova (connectionId trocou — cobre uma queda e
+  // volta tão rápidas que o watcher nem viu connected=false): o componente do servidor
+  // morreu com a conexão antiga → re-hidrata (ou remonta) na nova.
+  const stopWatch = watch([connected, connectionIdRef], ([isConnected, connId]) => {
+    if (isMounted.value) {
+      if (!isConnected) {
+        dropLocalMount()
+      } else if (connId) {
+        if (!boundConnectionId) boundConnectionId = connId
+        else if (connId !== boundConnectionId) dropLocalMount()
       }
-      if (isConnected && !busy()) {
-        connectComponent()
-      }
-    })
+    }
+    if (isConnected && !busy()) {
+      connectComponent()
+    }
+  })
 
-    // Recusado por falta de acesso: tenta de novo quando outro usuário entrar.
-    let identity = identityOf(connection.state)
-    unsubConnection = connection.onStateChange((connState) => {
-      const previous = identity
-      identity = identityOf(connState)
-      if (identity === null || identity === previous) return
-      if (componentErrorCode.value === 'AUTH_DENIED' && !busy()) connectComponent()
-    })
+  // Recusado por falta de acesso: tenta de novo quando outro usuário entrar.
+  let identity = identityOf(connection.state)
+  unsubConnection = connection.onStateChange((connState) => {
+    const previous = identity
+    identity = identityOf(connState)
+    if (identity === null || identity === previous) return
+    if (componentErrorCode.value === 'AUTH_DENIED' && !busy()) connectComponent()
+  })
 
-    onUnmounted(() => {
-      stopWatch()
-    })
-  }
+  onUnmounted(() => {
+    stopWatch()
+  })
 
   // Cleanup on component unmount
   onUnmounted(() => {
@@ -711,7 +728,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     signedState: readonly(latestSigned) as Ref<SignedState | null>,
     // A conferência de nome e payload é do compilador; em execução é a mesma função.
     call: callAction as LiveCall<ClientActions<TClass>>,
-    mount: mountComponent,
+    mount: mountByHand,
     unmount: unmountComponent,
   }
 }

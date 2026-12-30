@@ -173,6 +173,23 @@ const UNROUTED_TTL_MS = 5000
 const UNROUTED_MAX_PER_COMPONENT = 32
 const UNROUTED_MAX_COMPONENTS = 64
 
+/** Quanto esperar pela montagem ou pela retomada do estado: inclui o `onMount()` do servidor. */
+export const MOUNT_TIMEOUT_MS = 10_000
+
+/** Um erro no código do app não pode descartar as mensagens seguintes nem as dos outros componentes. */
+function deliver<T>(callback: (message: T) => void, message: T): void {
+  try {
+    callback(message)
+  } catch (error) {
+    console.error('[LiveConnection] a component callback threw:', error)
+  }
+}
+
+/** Id criado por um mount ou por uma retomada bem-sucedidos. */
+function mountedIdOf(response: WebSocketResponse): string | undefined {
+  return readMountResult(response)?.componentId ?? readRehydrateResult(response)?.newComponentId
+}
+
 /**
  * Framework-agnostic WebSocket connection manager.
  * Handles reconnection, heartbeat, request-response pattern, and message routing.
@@ -227,6 +244,8 @@ export class LiveConnection {
    * upload falhava. Quando a resposta trouxer `requestId`, o caminho normal vence.
    */
   private uploadAliases = new Map<string, string>()
+  /** Mounts que passaram do prazo: se a resposta ainda vier, o componente é desmontado no servidor. */
+  private readonly abandonedMounts = new Set<string>()
   /** componentId → mensagens que chegaram antes do registerComponent (ver UNROUTED_TTL_MS). */
   private unrouted = new Map<string, { at: number; messages: (WebSocketResponse | Uint8Array)[] }>()
   /** Usos já montados que ainda vão registrar o callback, na ordem das respostas do servidor. */
@@ -392,6 +411,9 @@ export class LiveConnection {
           this.log('Transport error', { transport: transport.kind, error: error.message })
           this.setState({ error: `${transport.kind} connection error`, connecting: false })
         },
+        onSendFailed: (data, error) => {
+          if (this.transport === transport) this.failRequest(data, error)
+        },
         onClose: (code, reason) => {
           if (this.transport !== transport) return
           this.transport = null
@@ -456,17 +478,18 @@ export class LiveConnection {
       this.handleBinaryMessage(new Uint8Array(data))
       return
     }
+    let parsed: WebSocketResponse | WebSocketResponse[]
     try {
-      const parsed = JSON.parse(data) as WebSocketResponse | WebSocketResponse[]
-      // Server may send batched messages as a JSON array
-      const messages = Array.isArray(parsed) ? parsed : [parsed]
-      for (const msg of messages) {
-        this.log('Received', { type: msg.type, componentId: msg.componentId })
-        this.handleMessage(msg)
-      }
+      parsed = JSON.parse(data) as WebSocketResponse | WebSocketResponse[]
     } catch {
       this.log('Failed to parse message')
       this.setState({ error: 'Failed to parse message' })
+      return
+    }
+    // Server may send batched messages as a JSON array
+    for (const msg of Array.isArray(parsed) ? parsed : [parsed]) {
+      this.log('Received', { type: msg.type, componentId: msg.componentId })
+      this.handleMessage(msg)
     }
   }
 
@@ -682,11 +705,17 @@ export class LiveConnection {
       return
     }
 
+    if (response.requestId && this.abandonedMounts.delete(response.requestId)) {
+      const id = mountedIdOf(response)
+      if (id) this.sendMessage(clientMessages.unmount(id)).catch(() => {})
+      return
+    }
+
     // Broadcast messages go to ALL components (not just sender)
     if (response.type === 'BROADCAST') {
       this.componentCallbacks.forEach((entries, compId) => {
         if (compId === response.componentId) return
-        for (const { callback } of entries) callback(response)
+        for (const { callback } of entries) deliver(callback, response)
       })
       return
     }
@@ -700,7 +729,7 @@ export class LiveConnection {
       }
       const entries = this.componentCallbacks.get(response.componentId)
       if (entries) {
-        for (const { callback } of entries) callback(response)
+        for (const { callback } of entries) deliver(callback, response)
       } else if (awaiting.length === 0) {
         this.bufferUnrouted(response.componentId, response)
       }
@@ -716,6 +745,21 @@ export class LiveConnection {
     if (request.uploadAlias && this.uploadAliases.get(request.uploadAlias) === requestId) {
       this.uploadAliases.delete(request.uploadAlias)
     }
+  }
+
+  /** O transporte não conseguiu entregar: rejeita já o pedido, em vez de esperar o prazo. */
+  private failRequest(data: string | ArrayBuffer, error: Error): void {
+    let message: unknown
+    try {
+      message = typeof data === 'string' ? JSON.parse(data) : readBinaryChunkHeader(data)
+    } catch {
+      return
+    }
+    if (!isRecord(message) || typeof message.requestId !== 'string') return
+    const request = this.pendingRequests.get(message.requestId)
+    if (!request) return
+    this.settlePending(message.requestId)
+    request.reject(error)
   }
 
   /** requestId pendente correspondente a uma resposta de upload sem requestId. */
@@ -739,9 +783,11 @@ export class LiveConnection {
     timeoutMs: number,
     timeoutMessage: string,
     uploadAlias: string | undefined,
+    onTimeout?: () => void,
   ): void {
     const timeout = setTimeout(() => {
       this.settlePending(requestId)
+      onTimeout?.()
       reject(new LiveError('TIMEOUT', timeoutMessage))
     }, timeoutMs)
     this.pendingRequests.set(requestId, { resolve, reject, timeout, uploadAlias })
@@ -754,12 +800,8 @@ export class LiveConnection {
    * tem o callback do primeiro uso, e a mensagem pareceria entregue.
    */
   private expectCallback(message: LiveOutgoingMessage, response: WebSocketResponse): void {
-    const componentId =
-      message.type === 'COMPONENT_MOUNT'
-        ? readMountResult(response)?.componentId
-        : message.type === 'COMPONENT_REHYDRATE'
-          ? readRehydrateResult(response)?.newComponentId
-          : undefined
+    if (message.type !== 'COMPONENT_MOUNT' && message.type !== 'COMPONENT_REHYDRATE') return
+    const componentId = mountedIdOf(response)
     if (!componentId) return
     for (const id of this.awaitingCallback.keys()) this.usesAwaitingCallback(id)
     const awaiting = this.usesAwaitingCallback(componentId)
@@ -828,6 +870,9 @@ export class LiveConnection {
         timeout,
         `Request timeout after ${timeout}ms`,
         uploadAliasOf(message),
+        message.type === 'COMPONENT_MOUNT' || message.type === 'COMPONENT_REHYDRATE'
+          ? () => this.abandonedMounts.add(requestId)
+          : undefined,
       )
 
       try {
@@ -886,7 +931,7 @@ export class LiveConnection {
       const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + idLen))
       const payload = buffer.subarray(2 + idLen)
 
-      for (const { callback } of this.binaryCallbacks.get(componentId) ?? []) callback(payload)
+      for (const { callback } of this.binaryCallbacks.get(componentId) ?? []) deliver(callback, payload)
     } else if (frameType === 0x02 || frameType === 0x03) {
       // BINARY_ROOM_EVENT (0x02) or BINARY_ROOM_STATE (0x03): mesmo cabeçalho de id.
       // Route to all registered room binary handlers (RoomManager instances)
@@ -933,13 +978,13 @@ export class LiveConnection {
           // O callback pode ter sido removido por uma mensagem anterior.
           if (!registration.active()) break
           if (msg instanceof Uint8Array) this.handleBinaryMessage(msg)
-          else callback(msg)
+          else deliver(callback, msg)
         }
       }
     }
     for (const msg of this.usesAwaitingCallback(componentId).shift()?.messages ?? []) {
       if (!registration.active()) break
-      callback(msg)
+      deliver(callback, msg)
     }
     return () => {
       registration.remove()
@@ -954,7 +999,8 @@ export class LiveConnection {
 
   /**
    * Authenticate (or re-authenticate) the connection. Accepted credentials are sent again after a
-   * reconnection; empty ones (`{}`) log out.
+   * reconnection; empty ones (`{}`) log out. Pass a function if they can be used only once: it is
+   * called now and on every new connection.
    */
   async authenticate(credentials: LiveAuthOptions): Promise<boolean> {
     try {
@@ -983,6 +1029,7 @@ export class LiveConnection {
       req.reject(new LiveError('CONNECTION_LOST', message))
     }
     this.pendingRequests.clear()
+    this.abandonedMounts.clear()
   }
 
   /** WebSocket nativo quando o transporte ativo é WebSocket (null em SSE/custom). */
