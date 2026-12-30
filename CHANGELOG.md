@@ -26,6 +26,10 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **react**: `autoMount` changing from `false` to `true` (a panel that opens) did not mount the component any more. Changing to `false` does not unmount it.
 - **client / react / vue**: with `auth` as a function, or a login that takes long, components mounted before it: `onMount` saw an anonymous user and protected ones were refused with `AUTH_DENIED` first. The mount now waits for the login in progress, automatic or from `authenticate()`, for up to 5 seconds, as resuming already did.
 - **client / react / vue**: `authenticate()` called before the connection opened (in a `useEffect` when the page opens) or interrupted by a disconnection returned `false`, as if refused, and the credentials were lost. The login now happens on the next connection and the promise resolves with the server's answer. It resolves with `false` if the connection is destroyed or gives up reconnecting, or after `authenticate({})`.
+- **client**: in Node.js 22, where a WebSocket that fails to open reports `error` without `close`, the client gave up after the first failed attempt and never came back when the server did.
+- **fastify**: `ws` was imported but not declared, so the package did not load with Yarn PnP or pnpm without hoisting.
+- **core**: `zod` is no longer a peer dependency. Nothing imports it, and projects with Zod 3 could not install the package. **What to do:** if you import `zod` without listing it in your `package.json`, add it.
+- **client / react / elysia / cli / spatial-room**: the tests no longer go in the npm package.
 
 ## [0.12.0]
 
