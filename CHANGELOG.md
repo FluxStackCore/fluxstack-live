@@ -18,6 +18,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: a room joined by an action was left on logout if another component of the same page had asked for the same room from the browser.
 - **core/build**: `static publicActions = [...Base.publicActions, 'x']` failed the build also when `Base` is a component of the same file, which worked in 0.11. `defaultState` accepts the same now.
 - **core**: a field cleared with `this.state.error = undefined` came back with its value of `defaultState` after a reconnection. The resumed component has `null` in it, as the browser already had.
+- **core**: taking an item out of a long list of the state (`this.state.items = this.state.items.slice(1)`) copied every item that changed position (5,000 items: 6 ms, now under 2 ms). They already belong to the state and are kept. Items that come from outside the state are still copied.
 
 ## [0.12.0]
 

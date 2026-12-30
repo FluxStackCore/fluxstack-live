@@ -70,7 +70,13 @@ function copyValue<T>(prev: unknown, next: T, register: boolean, sources: object
     const before = Array.isArray(prev) ? prev : []
     const items: unknown[] = new Array(next.length)
     copies.push((copy = items))
-    for (let i = 0; i < next.length; i++) items[i] = copyValue(before[i], next[i], false, sources, copies)
+    // Item do próprio estado que mudou de posição: já é dele, mas só uma vez, para dois lugares não o dividirem.
+    let moved: Set<unknown> | undefined
+    for (let i = 0; i < next.length; i++) {
+      const item: unknown = next[i]
+      if (typeof item === 'object' && item !== before[i]) moved ??= new Set(before.slice(i))
+      items[i] = moved?.delete(item) ? item : copyValue(moved ? undefined : before[i], item, false, sources, copies)
+    }
     // Dentro de um array a comparação é a do array inteiro.
     if (register) registerCopy(items, next)
   } else {

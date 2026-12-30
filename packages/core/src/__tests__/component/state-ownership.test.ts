@@ -174,3 +174,17 @@ describe('limpar com undefined pelo proxy chega ao navegador', () => {
     expect(deltas).toEqual([{ user: { phone: null } }])
   })
 })
+
+it('item do estado que muda de posição é reaproveitado, sem ficar em dois lugares', () => {
+  const { state, deltas } = create({ items: [{ id: 1 }, { id: 2 }, { id: 3 }] })
+  const [, two, three] = state.items
+  const added = { id: 4 }
+  state.items = [two, three, added, two]
+  expect(state.items[0]).toBe(two)
+  expect(state.items[1]).toBe(three)
+  expect(deltas.at(-1)).toEqual({ items: [{ id: 2 }, { id: 3 }, { id: 4 }, { id: 2 }] })
+
+  two.id = 20
+  added.id = 40
+  expect(state.items).toEqual([{ id: 20 }, { id: 3 }, { id: 4 }, { id: 2 }])
+})
