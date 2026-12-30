@@ -612,6 +612,22 @@ export function useLiveComponent<
     } catch {}
   }, [componentId, connected, sendMessage])
 
+  /** O usuário mudou e perdeu o acesso: some com o que era dele. Volta depois de outro login. */
+  const dropForeignState = () => {
+    mountedRef.current = false
+    lastComponentIdRef.current = null
+    for (const timer of debounceTimers.current.values()) clearTimeout(timer)
+    pendingChanges.current.clear()
+    localFieldValues.current.clear()
+    deferredKeys.current.clear()
+    updateState(mountPropsRef.current)
+    setComponentId(null)
+    setAuthDenied(true)
+    setMountFailed(true)
+  }
+  const dropForeignStateRef = useRef(dropForeignState)
+  dropForeignStateRef.current = dropForeignState
+
   // ===== Rehydrate =====
   /** `'retry'`: a conexão caiu no meio; o estado salvo continua bom e a próxima conexão tenta de novo. */
   const rehydrate = useCallback(async (): Promise<boolean | 'retry'> => {
@@ -891,6 +907,7 @@ export function useLiveComponent<
           const errorText = readErrorMessage(message) || 'Unknown error'
           const code = readErrorCode(message)
           setFailure({ message: errorText, code })
+          if (message.unmounted) dropForeignStateRef.current()
           handlersRef.current.onError?.(errorText, code)
           break
         }
@@ -967,14 +984,14 @@ export function useLiveComponent<
   }, [room, componentId, mountFailed, unmount, autoMount])
 
   // ===== Auto Re-mount on Auth Change =====
-  const prevAuthRef = useRef(wsAuthenticated)
+  const identity = wsAuthenticated ? (wsAuth.session?.id ?? '') : null
+  const prevIdentityRef = useRef(identity)
   useEffect(() => {
-    const wasNotAuthenticated = !prevAuthRef.current
-    const isNowAuthenticated = wsAuthenticated
-    prevAuthRef.current = wsAuthenticated
+    const changed = prevIdentityRef.current !== identity
+    prevIdentityRef.current = identity
 
-    if (wasNotAuthenticated && isNowAuthenticated && authDenied) {
-      log('Auth changed to authenticated, retrying mount...')
+    if (changed && identity !== null && authDenied) {
+      log('User changed, retrying mount...')
       setAuthDenied(false)
       setMountFailed(false)
       setFailure(null)
@@ -987,7 +1004,7 @@ export function useLiveComponent<
       return () => clearTimeout(timer)
     }
     return undefined
-  }, [wsAuthenticated, authDenied, log])
+  }, [identity, authDenied, log])
 
   // ===== Connection Changes =====
   const prevConnected = useRef(connected)

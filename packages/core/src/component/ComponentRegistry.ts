@@ -87,6 +87,7 @@ export interface ComponentRegistryDeps {
 /** Remote singleton proxy — represents a singleton owned by another server instance. */
 interface RemoteSingletonEntry {
   componentName: string
+  componentClass: LiveComponentClass
   componentId: string
   ownerInstanceId: string
   lastState: Record<string, unknown>
@@ -161,8 +162,8 @@ export class ComponentRegistry {
    * re-hidratação voltava ao snapshot do mount.
    */
   private signatureRenewer: SignedStateRenewer
-  /** Por componente: nome usado em `__componentName` e última versão assinada. */
-  private signatureMeta = new Map<string, { name: string; version: number }>()
+  /** Por componente: nome usado em `__componentName`, última versão assinada e dono do estado. */
+  private signatureMeta = new Map<string, { name: string; version: number; owner: string | undefined }>()
   /** Avisos de desenvolvimento já dados (`componente.campo`). */
   private warnedProps = new Set<string>()
 
@@ -498,6 +499,7 @@ export class ComponentRegistry {
 
               const remote: RemoteSingletonEntry = {
                 componentName,
+                componentClass: ComponentClass,
                 componentId: owner.componentId,
                 ownerInstanceId: owner.instanceId,
                 lastState: isRecord(stored?.state) ? stored.state : {},
@@ -710,6 +712,9 @@ export class ComponentRegistry {
       const authResult = await this.authManager.authorizeComponent(authContext, ComponentClass.auth)
       if (!authResult.allowed)
         return { success: false, error: `AUTH_DENIED: ${authResult.reason}`, code: 'AUTH_DENIED' }
+      // O dono do estado, conferido abaixo, é comparado com este usuário. O cliente monta do zero.
+      if (this.identityOf(ws) !== authContext)
+        return { success: false, error: 'AUTH_DENIED: the user changed meanwhile', code: 'AUTH_DENIED' }
 
       const clientState = this.stateSignature.extractData(signedState)
 
@@ -936,6 +941,60 @@ export class ComponentRegistry {
     return !!remote && remote.connections.has(connId)
   }
 
+  private identityOf(ws: GenericWebSocket): LiveAuthContext {
+    return ws.data?.authContext || ANONYMOUS_CONTEXT
+  }
+
+  /**
+   * A conexão fez login, logout ou trocou de usuário. Quem não passa mais em `static auth` é
+   * desmontado, e o cliente recebe um ERROR `AUTH_DENIED` com `unmounted: true`; os demais
+   * passam a ter a identidade nova em `$auth`. Devolve os ids desmontados.
+   */
+  async reauthorizeConnection(ws: GenericWebSocket): Promise<string[]> {
+    const connId = ws.data?.connectionId
+    const ids = [...(ws.data?.components?.keys() ?? [])]
+    for (const remote of this.remoteSingletons.values()) {
+      if (connId && remote.connections.has(connId)) ids.push(remote.componentId)
+    }
+    const kept = await Promise.all(ids.map((id) => this.reauthorizeComponent(ws, id)))
+    return ids.filter((_, i) => !kept[i])
+  }
+
+  /** `false` se o componente foi desmontado. */
+  private async reauthorizeComponent(ws: GenericWebSocket, componentId: string): Promise<boolean> {
+    const component = this.components.get(componentId)
+    const componentClass =
+      (component?.constructor as LiveComponentClass | undefined) ??
+      this.findRemoteSingleton(componentId)?.componentClass
+    const auth = this.identityOf(ws)
+    const result = await this.authManager.authorizeComponent(auth, componentClass?.auth)
+    // Durante o await o componente pode ter saído, ou a identidade mudado outra vez (e essa
+    // mudança reavalia de novo).
+    if (!this.ownsComponent(ws, componentId) || this.identityOf(ws) !== auth) return true
+
+    if (!result.allowed) {
+      if (!this.removeSingletonConnection(componentId, ws, 'disconnect')) this.unmountComponent(componentId, ws)
+      sendImmediate(
+        ws,
+        JSON.stringify({
+          type: 'ERROR',
+          componentId,
+          error: `AUTH_DENIED: ${result.reason}`,
+          code: 'AUTH_DENIED',
+          unmounted: true,
+        }),
+      )
+      return false
+    }
+    // O `$auth` de um singleton é o de quem o criou; cada action recebe o de quem chamou.
+    if (component && componentClass?.singleton !== true) {
+      component._resetAuthContext()
+      component.userId = undefined
+      component.setAuthContext(auth)
+    }
+    return true
+  }
+
   /** userId confiável: SÓ o que veio da autenticação da conexão (nunca do cliente). */
   private trustedUserId(ws: GenericWebSocket): string | undefined {
     const auth = ws.data?.authContext
@@ -1091,12 +1150,17 @@ export class ComponentRegistry {
     try {
       switch (message.type) {
         case 'COMPONENT_MOUNT': {
+          const identity = this.identityOf(ws)
           const mountResult = await this.mountComponent(ws, message.payload.component, message.payload.props, {
             room: message.payload.room,
             // userId enviado pelo cliente é IGNORADO (impersonação). Só auth do server.
             userId: this.trustedUserId(ws),
             debugLabel: message.payload.debugLabel,
           })
+          // Trocou de usuário durante o mount: a reavaliação feita na troca ainda não o via.
+          if (this.identityOf(ws) !== identity && !(await this.reauthorizeComponent(ws, mountResult.componentId))) {
+            throw new LiveError('AUTH_DENIED', 'AUTH_DENIED: the user changed while mounting')
+          }
           return { success: true, result: mountResult }
         }
 
@@ -1254,20 +1318,22 @@ export class ComponentRegistry {
   ): SignedState {
     const previous = this.signatureMeta.get(component.id)
     const version = opts.version ?? (previous ? previous.version + 1 : 1)
+    // Dono: só quem estava logado pode retomar este estado (ver rehydrateComponent). Fica o
+    // primeiro: trocar de usuário não passa ao novo o que o anterior escreveu.
+    // Singleton não tem dono: o estado e a assinatura são de todos os conectados.
+    const shared = (component.constructor as LiveComponentClass).singleton === true
+    const owner = shared ? undefined : (previous?.owner ?? component.$auth?.session?.id)
     const signedState = this.stateSignature.signState(
       component.id,
       {
         ...state,
         __componentName: componentName,
-        // Dono: só quem estava logado pode retomar este estado (ver rehydrateComponent).
-        // Singleton não tem dono: o estado e a assinatura são de todos os conectados.
-        __owner:
-          (component.constructor as LiveComponentClass).singleton === true ? undefined : component.$auth?.session?.id,
+        __owner: owner,
       },
       version,
       { compress: true, backup: opts.backup ?? true },
     )
-    this.signatureMeta.set(component.id, { name: componentName, version })
+    this.signatureMeta.set(component.id, { name: componentName, version, owner })
     this.signatureRenewer.markSigned(component.id)
     return signedState
   }

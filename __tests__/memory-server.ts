@@ -3,7 +3,7 @@
 import { LiveServer } from '../packages/core/src/server/LiveServer'
 import { LiveComponent } from '../packages/core/src/component/LiveComponent'
 import { AuthenticatedContext, ANONYMOUS_CONTEXT } from '../packages/core/src/auth/LiveAuthContext'
-import type { LiveAuthProvider } from '../packages/core/src/auth/types'
+import type { LiveAuthContext, LiveAuthProvider } from '../packages/core/src/auth/types'
 import type { GenericWebSocket, WebSocketConfig } from '../packages/core/src/transport/types'
 import { onTestFinished } from 'vitest'
 import { LiveConnection } from '../packages/client/src/connection'
@@ -26,6 +26,12 @@ export class Counter extends LiveComponent<CounterState> {
 export class Private extends Counter {
   static componentName = 'Private'
   static auth = { required: true }
+}
+
+/** Só a usuária 'ana' monta. */
+export class OnlyAna extends Counter {
+  static componentName = 'OnlyAna'
+  static auth = { authorize: (auth: LiveAuthContext) => auth.session?.id === 'ana' }
 }
 
 export class Board extends LiveComponent<CounterState> {
@@ -68,7 +74,7 @@ export async function startMemoryServer(): Promise<LiveServer> {
       },
       registerHttpRoutes() {},
     },
-    components: [Counter, Private, Board, Files],
+    components: [Counter, Private, OnlyAna, Board, Files],
     fileUpload: { assembleFile: async (upload) => `/ok/${upload.filename}` },
     stateSignature: { renewInterval: 1 },
   })
@@ -87,6 +93,12 @@ export function slowAuth(reply: () => 'ok' | 'refuse' | 'hang' = () => 'ok'): Li
       return outcome === 'ok' ? new AuthenticatedContext({ id: 'ana' }) : ANONYMOUS_CONTEXT
     },
   }
+}
+
+/** O token é o id do usuário; vazio = logout. */
+export const byToken: LiveAuthProvider = {
+  name: 'por-token',
+  authenticate: async ({ token }) => (token ? new AuthenticatedContext({ id: String(token) }) : null),
 }
 
 /** Liga cliente e servidor em memória; `drop()` derruba os dois lados. */

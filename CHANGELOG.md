@@ -16,6 +16,10 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **core**: **breaking** — the initial state sent on mount follows `updatableFields`, like every other write from the browser. Before, a forged mount could set `isAdmin` or `credits`. Fields that are not in `defaultState`, or that start with `$`, are dropped. The mount is not refused; in development the server warns once per field when it drops a value different from the default. **What to do:** if a component has `updatableFields` and receives other fields through `initialState` (`Live.use(Chat, { initialState: { username } })`), list them in the new `static mountFields = ['username']`. Resuming a signed state after a reconnection does not change.
 
+- **core**: logging out, or logging in as someone else, reaches the components already mounted. Those whose `static auth` refuses the new user are unmounted (a singleton only loses that connection) and their uploads are cancelled; the others see the new user in `this.$auth` and `this.userId`. Before, they went on running actions as the previous user. Messages sent after the login wait until the check ends. **What to do:** nothing, unless a component keeps data of the user in its state or in `$private` and has no `static auth`: it stays mounted, now with the new user, so check `this.$auth` in each action instead of remembering who mounted it.
+- **core**: the signed state keeps the user who wrote it as its owner, so whoever logs in next cannot resume it.
+- **client / react / vue**: a component unmounted this way goes back to its initial state, reports `AUTH_DENIED` and mounts again when a user who may see it logs in. In the protocol it is an `ERROR` with `code: 'AUTH_DENIED'` and `unmounted: true`.
+
 ### Added
 
 - **core**: `static mountFields` lists the fields the browser may set only while mounting, besides `updatableFields`.
@@ -25,6 +29,8 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Fixed
 
+- **vue**: a component refused for lack of login never tried again after the login.
+- **react**: a component refused to one user was not tried again when another one logged in without logging out first.
 - **react**: `useChunkedUpload` and `useLiveChunkedUpload` kept the component id and the callbacks of the first render, before the component was mounted: the upload was sent without a component and the server component was never told that it had finished.
 
 ## [0.11.1]

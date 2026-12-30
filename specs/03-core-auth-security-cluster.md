@@ -30,6 +30,12 @@ em camadas:
 Por-componente: `static auth = { required:true, roles:['admin'] }`.
 Por-action: `static actionAuth = { delete: { authorize: (auth, p) => auth.session?.id === p.ownerId } }`.
 
+**Troca de usuário** (`AUTH` numa conexão com componentes montados): `ComponentRegistry.reauthorizeConnection`
+reavalia `static auth` de cada um. Recusado → desmontado, com `ERROR { code: 'AUTH_DENIED', unmounted: true }`
+**antes** do `AUTH_RESPONSE`; aceito → `$auth`/`userId` novos (menos em singleton, onde `$auth` é o de quem o
+criou e cada action recebe o de quem chamou). As mensagens seguintes esperam a reavaliação. O dono do estado
+assinado (`__owner`) continua sendo o primeiro usuário. Salas em que o componente já entrou **não** são reavaliadas.
+
 ### 1.2 State signing + nonce híbrido — `security/StateSignature.ts`
 
 - **HMAC-SHA256** assina o state. Compressão (gzip) e cripto (AES-256-GCM, autenticada) **opcionais**.

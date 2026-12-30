@@ -53,6 +53,11 @@ import type {
   ClientTransportKind,
 } from '@fluxstack/live-client'
 
+/** Quem está logado na conexão; `null` = ninguém. */
+function identityOf({ authenticated, auth }: LiveConnectionState): string | null {
+  return authenticated ? String(auth.session?.id ?? '') : null
+}
+
 // ===== Deep Merge (handles null-as-deletion for STATE_DELTA) =====
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -333,6 +338,8 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
 
   // Reactive state
   const state = reactive<TState>({ ...initialState }) as TState
+  /** Cópia do estado inicial: os deltas alteram os objetos aninhados de `initialState`. */
+  const pristine = JSON.stringify(initialState)
   const isMounted = ref(false)
   const isMounting = ref(false)
   const isRehydrating = ref(false)
@@ -416,6 +423,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
       case 'ERROR': {
         const err = readErrorMessage(msg) || 'Unknown error'
         setFailure(err, readErrorCode(msg))
+        if (msg.unmounted) dropForeignState()
         log('Error', err)
         break
       }
@@ -441,6 +449,15 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     componentId.value = null
     boundConnectionId = null
     isMounted.value = false
+  }
+
+  /** O usuário mudou e perdeu o acesso: some com o que era dele. Volta depois de outro login. */
+  function dropForeignState() {
+    dropLocalMount()
+    lastComponentId = null
+    const initial: TState = JSON.parse(pristine)
+    for (const key of Object.keys(state)) if (!(key in initial)) Reflect.deleteProperty(state, key)
+    Object.assign(state, initial)
   }
 
   const busy = () => isMounted.value || isMounting.value || isRehydrating.value
@@ -656,6 +673,15 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
       if (isConnected && !busy()) {
         connectComponent()
       }
+    })
+
+    // Recusado por falta de acesso: tenta de novo quando outro usuário entrar.
+    let identity = identityOf(connection.state)
+    unsubConnection = connection.onStateChange((connState) => {
+      const previous = identity
+      identity = identityOf(connState)
+      if (identity === null || identity === previous) return
+      if (componentErrorCode.value === 'AUTH_DENIED' && !busy()) connectComponent()
     })
 
     onUnmounted(() => {

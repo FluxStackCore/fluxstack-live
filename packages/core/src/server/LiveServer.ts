@@ -166,6 +166,8 @@ export class LiveServer {
   private _pendingResync = new Set<GenericWebSocket>()
   /** Conexões abertas, por `connectionId`. */
   private open = new Map<string, OpenConnection>()
+  /** Troca de usuário ainda sendo aplicada, por conexão. */
+  private identityChanges = new WeakMap<GenericWebSocket, Promise<void>>()
   private silenceTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(options: LiveServerOptions) {
@@ -628,14 +630,19 @@ export class LiveServer {
     const message = validation.message
 
     try {
+      // Só roda com o acesso já reavaliado.
+      const identityChange = this.identityChanges.get(ws)
+      if (identityChange) await identityChange
       switch (message.type) {
         // Auth message
         case 'AUTH': {
           const authContext = await this.authManager.authenticate(message.payload || {})
+          const previous = ws.data?.authContext ?? ANONYMOUS_CONTEXT
           if (ws.data) {
             ws.data.authContext = authContext
             // userId da conexão vem EXCLUSIVAMENTE da autenticação (quota de upload etc.)
             ws.data.userId = authContext.authenticated ? authContext.session?.id : undefined
+            if (authContext !== previous) await this.applyIdentity(ws)
           }
           sendImmediate(
             ws,
@@ -753,6 +760,19 @@ export class LiveServer {
           requestId: message.requestId,
         }),
       )
+    }
+  }
+
+  /** Reavalia os componentes da conexão com o usuário novo; as mensagens seguintes esperam. */
+  private async applyIdentity(ws: GenericWebSocket): Promise<void> {
+    const change = this.registry.reauthorizeConnection(ws).then((unmounted) => {
+      for (const id of unmounted) this.fileUploadManager.cancelConnectionUploads(ws.data.connectionId, id)
+    })
+    this.identityChanges.set(ws, change)
+    try {
+      await change
+    } finally {
+      if (this.identityChanges.get(ws) === change) this.identityChanges.delete(ws)
     }
   }
 

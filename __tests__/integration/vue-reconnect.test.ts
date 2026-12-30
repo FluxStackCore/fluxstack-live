@@ -5,6 +5,7 @@ import { useLive } from '../../packages/vue/src/index'
 import { mountWithLive, type Mounted } from '../../packages/vue/src/__tests__/harness'
 import {
   MemoryLink,
+  byToken,
   limitAuthWait,
   links,
   settle,
@@ -44,6 +45,32 @@ afterEach(async () => {
   app?.unmount()
   app = null
   await server.shutdown()
+})
+
+describe('Vue: logout', () => {
+  it('desmonta quem exige login e limpa a tela; outro usuário monta do zero', async () => {
+    await server.shutdown()
+    server = await startMemoryServer()
+    server.useAuth(byToken)
+    const { child, ctx } = (app = mountWithLive(
+      { transport: () => new MemoryLink(), reconnectInterval: 10, auth: { token: 'ana' } },
+      () => useLive<CounterState>('Private', { count: 0, tags: {} }),
+    ))
+    await until(() => child.mounted.value)
+    await child.call('increment')
+    await until(() => child.state.count === 1)
+    await settle()
+
+    await ctx.connection.authenticate({})
+    await until(() => !child.mounted.value)
+    expect(child.errorCode.value).toBe('AUTH_DENIED')
+    expect(child.state).toEqual({ count: 0, tags: {} })
+
+    await ctx.connection.authenticate({ token: 'bia' })
+    await until(() => child.mounted.value)
+    expect(child.state.count).toBe(0)
+    expect(await child.call('increment')).toBe(1)
+  })
 })
 
 describe('Vue: usuário logado depois de uma queda', () => {

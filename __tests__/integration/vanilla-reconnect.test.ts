@@ -4,7 +4,16 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { LiveServer } from '../../packages/core/src/server/LiveServer'
 import { LiveConnection, type LiveConnectionOptions } from '../../packages/client/src/connection'
 import { LiveComponentHandle, type LiveComponentOptions } from '../../packages/client/src/component'
-import { MemoryLink, links, settle, slowAuth, startMemoryServer, until, type CounterState } from '../memory-server'
+import {
+  MemoryLink,
+  byToken,
+  links,
+  settle,
+  slowAuth,
+  startMemoryServer,
+  until,
+  type CounterState,
+} from '../memory-server'
 
 let server: LiveServer
 const open: LiveConnection[] = []
@@ -32,6 +41,28 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const conn of open.splice(0)) conn.destroy()
   await server.shutdown()
+})
+
+describe('LiveComponentHandle e logout', () => {
+  it('desmonta, limpa o estado e volta depois do login', async () => {
+    server.useAuth(byToken)
+    const conn = connection({ auth: { token: 'ana' } })
+    await until(() => conn.state.authenticated)
+    const handle = await counter(conn, { initialState: { count: 0, tags: {} } }, 'Private')
+    await handle.call('increment')
+    await until(() => handle.state.count === 1)
+    await settle()
+
+    await conn.authenticate({})
+    await until(() => !handle.mounted)
+    expect(handle.state).toEqual({ count: 0, tags: {} })
+    await settle()
+    expect(handle.mounted).toBe(false)
+
+    await conn.authenticate({ token: 'ana' })
+    await until(() => handle.mounted)
+    expect(await handle.call('increment')).toBe(2)
+  })
 })
 
 describe('LiveComponentHandle depois de uma queda', () => {

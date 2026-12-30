@@ -211,6 +211,8 @@ export interface WebSocketResponse {
   error?: string | undefined
   /** Código estável do erro (ver `LiveErrorCode`). */
   code?: AnyLiveErrorCode | undefined
+  /** ERROR: o servidor desmontou o componente (o usuário mudou e perdeu o acesso). */
+  unmounted?: boolean | undefined
   timestamp?: number | undefined
   connectionId?: string | undefined
   payload?: unknown

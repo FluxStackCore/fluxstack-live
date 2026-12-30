@@ -96,6 +96,8 @@ export class AdminPanel extends LiveComponent<typeof AdminPanel.defaultState> {
 
 `actionAuth` also takes `authorize: (auth, payload) => boolean` for rules such as "only the owner". Any object with a `safeParse` method works as a schema. Teach the server to recognize your users with `server.useAuth(provider)`, where the provider implements `LiveAuthProvider`.
 
+When the user logs out or changes, `static auth` is checked again: the components that refuse the new user are unmounted, and the others get the new user in `this.$auth`.
+
 ## Uploads
 
 Files are refused until a component declares that it takes them. Only whoever mounted the component can send, so `static auth` applies too.

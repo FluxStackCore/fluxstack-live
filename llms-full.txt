@@ -564,6 +564,7 @@ interface WebSocketResponse {
   result?: unknown
   error?: string
   code?: AnyLiveErrorCode  // Stable error code (see LiveErrorCode)
+  unmounted?: boolean      // ERROR: the server unmounted the component (user changed and lost access)
   requestId?: string
   timestamp?: number
   connectionId?: string

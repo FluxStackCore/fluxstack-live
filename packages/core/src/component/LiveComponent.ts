@@ -338,7 +338,7 @@ export abstract class LiveComponent<
     }
   }
 
-  /** @internal - Reset auth context (for registry use in reconnection) */
+  /** @internal - Reset auth context (the registry sets another one when the connection changes user) */
   public _resetAuthContext(): void {
     this._authContextSet = false
     this._authContext = ANONYMOUS_CONTEXT

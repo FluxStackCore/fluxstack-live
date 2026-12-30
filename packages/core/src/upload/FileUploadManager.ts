@@ -417,11 +417,12 @@ export class FileUploadManager {
     return upload
   }
 
-  /** Cancela todos os uploads iniciados por uma conexão (chamado no close). */
-  cancelConnectionUploads(connectionId: string): number {
+  /** Cancela os uploads iniciados por uma conexão: todos (no close) ou os de um componente. */
+  cancelConnectionUploads(connectionId: string, componentId?: string): number {
     let cancelled = 0
-    this.userUploadBytes.delete(`conn:${connectionId}`)
+    if (componentId === undefined) this.userUploadBytes.delete(`conn:${connectionId}`)
     for (const [uploadId, upload] of this.activeUploads) {
+      if (componentId !== undefined && upload.componentId !== componentId) continue
       if (upload.ownerConnectionId === connectionId) {
         this.activeUploads.delete(uploadId)
         cancelled++

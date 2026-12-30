@@ -10,6 +10,7 @@ import { useLiveChunkedUpload } from '../../packages/react/src/hooks/useLiveChun
 import { _resetPool } from '../../packages/react/src/connectionPool'
 import {
   MemoryLink,
+  byToken,
   limitAuthWait,
   links,
   settle,
@@ -124,6 +125,50 @@ describe('React: upload', () => {
     await upload.uploadFile(new File(['oi'], 'b.txt', { type: 'text/plain' }))
     expect(errors).toEqual([])
     await until(() => url() === '/ok/b.txt')
+  })
+})
+
+describe('React: logout e troca de usuário', () => {
+  it('logout desmonta quem exige login e limpa a tela; o mesmo usuário volta de onde estava', async () => {
+    server.useAuth(byToken)
+    await render(
+      <AfterLogin>
+        <Use component="Private" />
+        <Use component="Counter" />
+      </AfterLogin>,
+      { auth: { token: 'ana' } },
+    )
+    await until(() => mounted('Private') && mounted('Counter'))
+    await live.Private!.increment()
+    await until(() => live.Private!.count === 1)
+    await settle()
+
+    await context.authenticate({})
+    await until(() => !live.Private!.$componentId)
+    expect(live.Private!.$errorCode).toBe('AUTH_DENIED')
+    expect(live.Private!.count).toBe(0)
+    await expect(live.Private!.increment()).rejects.toThrow()
+    expect(mounted('Counter')).toBe(true)
+
+    await context.authenticate({ token: 'ana' })
+    await until(() => mounted('Private'))
+    await until(() => live.Private!.count === 1)
+  })
+
+  it('troca direta de usuário: quem perdeu o acesso volta quando o dono volta', async () => {
+    server.useAuth(byToken)
+    await render(
+      <AfterLogin>
+        <Use component="OnlyAna" />
+      </AfterLogin>,
+      { auth: { token: 'ana' } },
+    )
+    await until(() => mounted('OnlyAna'))
+    await context.authenticate({ token: 'bia' })
+    await until(() => !live.OnlyAna!.$componentId)
+    await settle()
+    await context.authenticate({ token: 'ana' })
+    await until(() => mounted('OnlyAna'))
   })
 })
 

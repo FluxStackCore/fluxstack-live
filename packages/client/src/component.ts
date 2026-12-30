@@ -475,6 +475,13 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       case 'ERROR': {
         const error = readErrorMessage(msg) || 'Unknown error'
         this._error = error
+        if (msg.unmounted) {
+          // O usuário mudou e perdeu o acesso: some com o que era dele. Volta depois de outro login.
+          this.cleanup()
+          this.lostConnection = true
+          this._state = this.options.initialState as TState
+          this.notifyStateChange(this._state, null)
+        }
         this.notifyError(error)
         break
       }
