@@ -5,7 +5,7 @@
 // ou custom) é plugável — ver ./transports.ts.
 
 import type { WebSocketResponse } from '@fluxstack/live'
-import { LiveError, responseError } from './errors'
+import { isLiveError, LiveError, responseError } from './errors'
 import { generateId } from './generateId'
 import {
   clientMessages,
@@ -89,6 +89,18 @@ export interface LiveAuthOptions {
   [key: string]: unknown
 }
 
+/**
+ * Função chamada a cada conexão para obter as credenciais. Necessária quando elas valem uma vez só
+ * (assinatura com nonce) ou vencem: o mesmo objeto seria recusado depois de uma queda.
+ */
+export type LiveAuthFactory = () => LiveAuthOptions | undefined | Promise<LiveAuthOptions | undefined>
+
+/** Credenciais fixas ou obtidas a cada conexão. */
+export type LiveAuthSource = LiveAuthOptions | LiveAuthFactory
+
+const hasAny = (auth: LiveAuthOptions | undefined): auth is LiveAuthOptions =>
+  !!auth && Object.values(auth).some(Boolean)
+
 /** Como `Required`, mas também remove o `| undefined` explícito (valores já com default aplicado). */
 type Resolved<T> = { [K in keyof T]-?: Exclude<T[K], undefined> }
 
@@ -106,8 +118,8 @@ export interface LiveConnectionOptions {
   sseUrl?: string | undefined
   /** URL base do HTTP long-polling. Default: derivada de `url` (`/api/live/ws` → `/api/live/http`). */
   httpUrl?: string | undefined
-  /** Auth credentials to send on connection */
-  auth?: LiveAuthOptions | undefined
+  /** Credentials sent on every connection. Pass a function (sync or async) to create them each time. */
+  auth?: LiveAuthSource | undefined
   /** Auto-connect on creation. Default: true */
   autoConnect?: boolean | undefined
   /** Reconnect interval in ms. Default: 1000 */
@@ -211,7 +223,7 @@ export class LiveConnection {
   private readonly proven = new Set<ClientTransportMode | ClientTransportFactory>()
   private options: Resolved<Omit<LiveConnectionOptions, 'url' | 'auth' | 'transport' | 'sseUrl' | 'httpUrl'>> & {
     url?: string | undefined
-    auth?: LiveAuthOptions | undefined
+    auth?: LiveAuthSource | undefined
     transport: ClientTransportOption
     sseUrl?: string | undefined
     httpUrl?: string | undefined
@@ -606,8 +618,8 @@ export class LiveConnection {
   private static AUTH_SETTLE_LIMIT_MS = 5000
 
   private hasCredentials(): boolean {
-    const auth = this.options.auth
-    return !!auth && Object.keys(auth).some((k) => auth[k])
+    const { auth } = this.options
+    return typeof auth === 'function' || hasAny(auth)
   }
 
   private beginAuthExchange(): void {
@@ -649,24 +661,7 @@ export class LiveConnection {
         this.resumeToken = established.resumeToken
 
       // Send AUTH message if credentials provided (always via socket, never in URL)
-      if (this.hasCredentials()) {
-        const settled = this.endAuthExchange
-        this.sendMessageAndWait(clientMessages.auth(this.options.auth))
-          .then((authResp) => {
-            const result = readAuthPayload(authResp)
-            if (result.authenticated) {
-              this.setState({
-                authenticated: true,
-                auth: {
-                  authenticated: true,
-                  session: freezeSession(result.session),
-                },
-              })
-            }
-          })
-          .catch(() => {})
-          .finally(settled)
-      }
+      if (this.hasCredentials()) void this.exchangeAuth(this.options.auth, true).finally(this.endAuthExchange)
     }
 
     if (response.type === 'PONG') this.serverAnswersPing = true
@@ -1002,24 +997,49 @@ export class LiveConnection {
    * reconnection; empty ones (`{}`) log out. Pass a function if they can be used only once: it is
    * called now and on every new connection.
    */
-  async authenticate(credentials: LiveAuthOptions): Promise<boolean> {
+  async authenticate(credentials: LiveAuthSource): Promise<boolean> {
+    // Antes do envio: sem conexão agora, a próxima não pode entrar de novo com a credencial antiga.
+    if (typeof credentials !== 'function' && !hasAny(credentials)) this.options.auth = credentials
+    const success = await this.exchangeAuth(credentials)
+    if (success) this.options.auth = credentials
+    return success
+  }
+
+  /**
+   * As credenciais do app mudaram (token renovado, login, logout): valem já nesta conexão e em
+   * todas as próximas, mesmo que o servidor as recuse. Sem credenciais = logout.
+   */
+  async setAuth(auth: LiveAuthSource | undefined): Promise<boolean> {
+    this.options.auth = auth
+    return this._state.connected ? this.exchangeAuth(auth) : false
+  }
+
+  /** `automatic`: login refeito pela conexão, que ninguém está esperando; a recusa vai para o console. */
+  private async exchangeAuth(source: LiveAuthSource | undefined, automatic = false): Promise<boolean> {
+    const { transport, options } = this
+    const { auth } = options
     try {
-      const response = await this.sendMessageAndWait(clientMessages.auth(credentials), 5000)
-      const { authenticated: success, session } = readAuthPayload(response)
-      this.setState({
-        authenticated: success,
-        auth: {
-          authenticated: success,
-          // Deep-freeze the mirror (see deepFreezeSession at top).
-          session: success ? freezeSession(session) : null,
-        },
-      })
-      const isLogout = !Object.values(credentials).some(Boolean)
-      if (success || isLogout) this.options.auth = credentials
-      return success
-    } catch {
+      const credentials = typeof source === 'function' ? await source() : source
+      // Enquanto a função respondia, a conexão caiu (a nova pede credenciais próprias) ou houve outro login.
+      if (this.transport !== transport || options.auth !== auth) return false
+      if (automatic && !hasAny(credentials)) return false
+      // O estado é atualizado ao receber AUTH_RESPONSE (ver handleMessage).
+      const response = await this.sendMessageAndWait(clientMessages.auth(credentials ?? {}), 10_000)
+      const { authenticated } = readAuthPayload(response)
+      if (automatic && !authenticated) this.warnLoginRefused('refused by the server')
+      return authenticated
+    } catch (error) {
+      if (automatic && !isLiveError(error, 'CONNECTION_LOST')) this.warnLoginRefused(error)
       return false
     }
+  }
+
+  private warnLoginRefused(reason: unknown): void {
+    console.warn(
+      '[LiveConnection] automatic login failed; this connection is anonymous. ' +
+        'If the credentials can be used only once or expire, pass a function in `auth`.',
+      reason,
+    )
   }
 
   /** Rejeita todos os pedidos pendentes (conexão caiu ou foi destruída). */

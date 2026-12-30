@@ -7,7 +7,7 @@ class FakeConn {
   static instances = 0
   id = ++FakeConn.instances
   disconnected = false
-  disconnect() {
+  destroy() {
     this.disconnected = true
   }
 }
@@ -82,10 +82,10 @@ describe('connection pool — concurrency (#34)', () => {
     expect(_refcount(key)).toBe(0)
   })
 
-  it('disconnect throw is swallowed (does not crash the pool)', () => {
+  it('destroy throw is swallowed (does not crash the pool)', () => {
     const key = poolKey({ url: 'ws://x/ws' })
     class BadConn {
-      disconnect() {
+      destroy() {
         throw new Error('boom')
       }
     }

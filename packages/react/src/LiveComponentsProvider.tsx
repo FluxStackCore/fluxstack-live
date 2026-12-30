@@ -11,15 +11,10 @@
 
 import type React from 'react'
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
-import type {
-  LiveAuthOptions,
-  LiveConnectionOptions,
-  LiveClientAuth,
-  LiveOutgoingMessage,
-} from '@fluxstack/live-client'
+import type { LiveAuthSource, LiveConnectionOptions, LiveClientAuth, LiveOutgoingMessage } from '@fluxstack/live-client'
 import { LiveError } from '@fluxstack/live-client'
 import type { WebSocketResponse } from '@fluxstack/live'
-import { acquire as poolAcquire, release as poolRelease, poolKey } from './connectionPool'
+import { acquire as poolAcquire, poolKey, rekey, releaseConnection } from './connectionPool'
 
 export interface LiveComponentsContextValue {
   connected: boolean
@@ -44,7 +39,7 @@ export interface LiveComponentsContextValue {
   reconnect: () => void
   /** Disconnect the WebSocket */
   disconnect: () => void
-  authenticate: (credentials: LiveAuthOptions) => Promise<boolean>
+  authenticate: (credentials: LiveAuthSource) => Promise<boolean>
   /**
    * @internal Espera o login automático da conexão atual (com prazo). `false` se ela caiu
    * ou foi trocada durante a espera.
@@ -55,6 +50,11 @@ export interface LiveComponentsContextValue {
 
 const LiveComponentsContext = createContext<LiveComponentsContextValue | null>(null)
 
+/**
+ * Só `auth` acompanha mudanças: a conexão troca de usuário sem reconectar. Uma função em `auth`
+ * é chamada a cada conexão; trocá-la por outra função não refaz o login. As outras opções valem
+ * as do primeiro render.
+ */
 export interface LiveComponentsProviderProps extends Omit<LiveConnectionOptions, 'autoConnect'> {
   children: React.ReactNode
   autoConnect?: boolean
@@ -96,6 +96,21 @@ export function LiveComponentsProvider({
   const [activeTransport, setActiveTransport] = useState<string | null>(null)
   const [$auth, set$auth] = useState<LiveClientAuth>({ authenticated: false, session: null })
 
+  const currentKey = poolKey({ url, auth, transport, sseUrl, httpUrl })
+  const authRef = useRef({ key: currentKey, auth })
+  authRef.current = { key: currentKey, auth }
+  /** Sempre a função do último render, sem prender a conexão à do primeiro. */
+  const latestAuth = (): LiveAuthSource | undefined => {
+    const { auth } = authRef.current
+    if (typeof auth !== 'function') return auth
+    return () => {
+      const { auth: current } = authRef.current
+      return typeof current === 'function' ? current() : current
+    }
+  }
+  /** Credenciais já entregues à conexão. */
+  const appliedKeyRef = useRef(currentKey)
+
   // Create connection in useEffect — SSR-safe (useEffect is skipped on the server)
   useEffect(() => {
     // `cancelled` guards the async import: if the effect cleanup runs before
@@ -107,11 +122,11 @@ export function LiveComponentsProvider({
     let localUnsub: (() => void) | null = null
     let localLoadCleanup: (() => void) | null = null
 
-    const key = poolKey({ url, auth, transport, sseUrl, httpUrl })
-    let acquired = false
-
     import('@fluxstack/live-client').then(({ LiveConnection }) => {
       if (cancelled) return
+      // As credenciais podem ter mudado durante o import.
+      const { key } = authRef.current
+      appliedKeyRef.current = key
 
       // Pool the connection so React StrictMode's mount → unmount → remount
       // cycle reuses the same socket instead of opening two simultaneous
@@ -123,7 +138,7 @@ export function LiveComponentsProvider({
         () =>
           new LiveConnection({
             url,
-            auth,
+            auth: latestAuth(),
             transport,
             sseUrl,
             httpUrl,
@@ -134,7 +149,6 @@ export function LiveComponentsProvider({
             debug,
           }),
       )
-      acquired = true
 
       localConn = conn
       connectionRef.current = conn
@@ -188,17 +202,25 @@ export function LiveComponentsProvider({
       if (localLoadCleanup) localLoadCleanup()
       // Release the pooled connection. The pool handles the actual
       // disconnect after a short grace window — see connectionPool.ts.
-      if (acquired) poolRelease(key)
+      if (localConn) releaseConnection(localConn)
       releasedConnRef.current = localConn
       if (connectionRef.current === localConn) connectionRef.current = null
     }
   }, [])
 
+  // Token que chega depois, muda ou some: a mesma conexão troca de usuário, sem reconectar.
+  useEffect(() => {
+    const conn = connectionRef.current
+    if (!conn || appliedKeyRef.current === currentKey) return
+    appliedKeyRef.current = currentKey
+    if (rekey(conn, currentKey)) void conn.setAuth(latestAuth())
+  }, [currentKey])
+
   // Helper to get current connection (may be null during SSR or before useEffect runs)
   const getConn = () => connectionRef.current
 
   const sendMessage = useCallback(async (message: LiveOutgoingMessage) => {
-    const conn = getConn() ?? (message.type === 'COMPONENT_UNMOUNT' ? releasedConnRef.current : null)
+    const conn = getConn() ?? releasedConnRef.current
     if (!conn) throw new LiveError('NOT_CONNECTED', 'Not connected')
     return conn.sendMessage(message)
   }, [])
@@ -264,7 +286,7 @@ export function LiveComponentsProvider({
     if (conn) conn.reconnect()
   }, [])
 
-  const authenticate = useCallback(async (credentials: LiveAuthOptions) => {
+  const authenticate = useCallback(async (credentials: LiveAuthSource) => {
     const conn = getConn()
     if (!conn) return false
     return conn.authenticate(credentials)

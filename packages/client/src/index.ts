@@ -33,7 +33,9 @@ export type {
   HttpPollingClientTransportOptions,
 } from './transports'
 export type {
+  LiveAuthFactory,
   LiveAuthOptions,
+  LiveAuthSource,
   LiveClientAuth,
   LiveConnectionOptions,
   LiveConnectionState,

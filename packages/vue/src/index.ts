@@ -15,6 +15,8 @@ import {
   ref,
   reactive,
   readonly,
+  isRef,
+  unref,
   watch,
   shallowRef,
   inject,
@@ -50,7 +52,7 @@ import {
 import type {
   LiveConnectionOptions,
   LiveConnectionState,
-  LiveAuthOptions,
+  LiveAuthSource,
   ClientTransportKind,
 } from '@fluxstack/live-client'
 
@@ -134,10 +136,18 @@ export interface LiveConnectionContext {
   /** Transporte que abriu por último ('websocket' | 'sse' | 'http' | custom) — null antes da 1ª conexão */
   transport: Ref<ClientTransportKind | null>
   reconnect: () => void
-  authenticate: (credentials: LiveAuthOptions) => Promise<boolean>
+  authenticate: (credentials: LiveAuthSource) => Promise<boolean>
 }
 
 const LIVE_CONNECTION_KEY: InjectionKey<LiveConnectionContext> = Symbol('fluxstack-live-connection')
+
+export interface ProvideLiveConnectionOptions extends Omit<LiveConnectionOptions, 'auth'> {
+  /**
+   * Credenciais, ou uma função chamada a cada conexão (login de uso único, token que vence).
+   * Num `ref`/`computed`, uma mudança troca o usuário da conexão aberta, sem reconectar.
+   */
+  auth?: LiveAuthSource | Ref<LiveAuthSource | undefined> | undefined
+}
 
 /**
  * Provide a LiveConnection to all child components.
@@ -161,8 +171,16 @@ export function provideLiveConnection(options: ProvideLiveConnectionOptions = {}
 
   const connection = new LiveConnection({
     ...options,
+    auth: unref(options.auth),
     autoConnect: false,
   })
+  if (isRef(options.auth)) {
+    // Pelo conteúdo: um `computed` que recria o mesmo objeto não refaz o login.
+    const identity = (auth: LiveAuthSource | undefined) => (typeof auth === 'function' ? auth : JSON.stringify(auth))
+    watch(options.auth, (auth, previous) => {
+      if (identity(auth) !== identity(previous)) void connection.setAuth(auth)
+    })
+  }
 
   const unsub = connection.onStateChange((state: LiveConnectionState) => {
     connected.value = state.connected
@@ -737,7 +755,13 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
 export { useLiveComponent as useLive }
 
 // Re-export client types for convenience
-export type { LiveConnectionOptions, LiveAuthOptions, LiveErrorCode, AnyLiveErrorCode } from '@fluxstack/live-client'
+export type {
+  LiveConnectionOptions,
+  LiveAuthOptions,
+  LiveAuthSource,
+  LiveErrorCode,
+  AnyLiveErrorCode,
+} from '@fluxstack/live-client'
 
 // Erros com código
 export { LiveError, isLiveError } from '@fluxstack/live-client'

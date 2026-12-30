@@ -6,13 +6,8 @@
 // - `FakeTransport`: ClientTransport controlado pelo teste, para dirigir o
 //   LiveConnection sem servidor (open/close/mensagens do servidor à mão).
 import { createRenderer, defineComponent, h, nextTick, ref, type App } from 'vue'
-import type {
-  ClientTransport,
-  ClientTransportFactory,
-  ClientTransportHandlers,
-  LiveConnectionOptions,
-} from '@fluxstack/live-client'
-import { provideLiveConnection, type LiveConnectionContext } from '../index'
+import type { ClientTransport, ClientTransportFactory, ClientTransportHandlers } from '@fluxstack/live-client'
+import { provideLiveConnection, type LiveConnectionContext, type ProvideLiveConnectionOptions } from '../index'
 
 type HostNode = { children: HostNode[]; parent: HostNode | null; text?: string }
 
@@ -69,7 +64,7 @@ export interface Mounted<T> {
 }
 
 /** Monta `provideLiveConnection(options)` na raiz e `useChild()` num filho. */
-export function mountWithLive<T>(options: LiveConnectionOptions, useChild: () => T): Mounted<T> {
+export function mountWithLive<T>(options: ProvideLiveConnectionOptions, useChild: () => T): Mounted<T> {
   let ctx!: LiveConnectionContext
   let child!: T
   const Child = defineComponent({
@@ -190,3 +185,4 @@ export async function until(cond: () => boolean, ms = 3000): Promise<void> {
     await new Promise((r) => setTimeout(r, 5))
   }
 }
+export { ref } from 'vue'
