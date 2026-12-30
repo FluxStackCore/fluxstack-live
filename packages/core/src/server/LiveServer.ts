@@ -12,11 +12,35 @@ import type {
   HttpRequest,
   HttpRouteDefinition,
 } from '../transport/types'
-import type { ClientMessageOf, FileUploadChunkMessage, WebSocketResponse } from '../protocol/messages'
+import type { ClientMessage, ClientMessageOf, FileUploadChunkMessage, WebSocketResponse } from '../protocol/messages'
 import { isRecord, parseClientMessage } from '../protocol/validation'
+
+/** O que pode ser respondido a uma mensagem que não chegou a rodar. */
+type Envelope = Pick<ClientMessage, 'componentId' | 'requestId'>
+
+/** Fila de cada mensagem numa conexão SSE/HTTP. */
+function laneOf(message: ClientMessage): LaneKind {
+  switch (message.type) {
+    case 'AUTH':
+      return 'global'
+    // O componente ainda não existe; o id que vem aqui é provisório e se repete.
+    case 'COMPONENT_MOUNT':
+    case 'COMPONENT_REHYDRATE':
+      return 'free'
+    case 'COMPONENT_UNMOUNT':
+      return { lane: message.componentId, last: true }
+    case 'FILE_UPLOAD_START':
+    case 'FILE_UPLOAD_CHUNK':
+    case 'FILE_UPLOAD_COMPLETE':
+      return { lane: `upload:${String(message.uploadId)}` }
+    default:
+      return { lane: message.componentId }
+  }
+}
 
 /** Mensagens de sala já validadas (roomId normalizado). */
 type RoomClientMessage = ClientMessageOf<'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_STATE_SET' | 'ROOM_STATE_GET'>
+import { MessageLanes, type LaneKind } from './MessageLanes'
 import { RoomEventBus } from '../rooms/RoomEventBus'
 import { LiveRoomManager } from '../rooms/LiveRoomManager'
 import { LiveAuthManager } from '../auth/LiveAuthManager'
@@ -71,6 +95,8 @@ interface OpenConnection {
   lastSeen: number
   /** Silêncio tolerado; 0 = cliente que não diz o intervalo do batimento (não é cobrado). */
   silenceLimit: number
+  /** Só nas conexões que pedem ordem por componente (`ws.ordered`). */
+  lanes?: MessageLanes | undefined
 }
 
 export interface LiveServerOptions {
@@ -412,7 +438,13 @@ export class LiveServer {
     }
 
     const resumeToken = randomToken()
-    this.open.set(connectionId, { ws, resumeToken, lastSeen: Date.now(), silenceLimit: 0 })
+    this.open.set(connectionId, {
+      ws,
+      resumeToken,
+      lastSeen: Date.now(),
+      silenceLimit: 0,
+      lanes: ws.ordered ? new MessageLanes() : undefined,
+    })
 
     sendImmediate(
       ws,
@@ -612,7 +644,9 @@ export class LiveServer {
     }
 
     if (parsed.type === 'CONNECTION_REPLACE') {
-      await this.replaceConnection(ws, parsed.token)
+      const replace = () => this.replaceConnection(ws, parsed.token)
+      if (connection?.lanes) connection.lanes.add('global', 0, () => this.guard(ws, {}, replace))
+      else await replace()
       return
     }
 
@@ -644,8 +678,54 @@ export class LiveServer {
       )
       return
     }
-    const message = validation.message
+    const { message } = validation
+    const lanes = connection?.lanes
+    if (!lanes) return this.dispatch(ws, message)
 
+    const kind = laneOf(message)
+    // A mensagem é de quem estava logado quando ela foi enviada, mesmo que rode depois de uma troca.
+    // O que chega durante um AUTH já é do usuário novo: a identidade é lida quando a vez dele passa.
+    let sender: string | undefined
+    const accepted = lanes.add(
+      kind,
+      str.length,
+      () =>
+        this.guard(ws, message, async () => {
+          if (kind !== 'global' && sender !== undefined && sender !== ws.data.authContext?.session?.id) {
+            throw new LiveError('AUTH_DENIED', 'AUTH_DENIED: the user changed before this message was processed')
+          }
+          await this.dispatch(ws, message)
+        }),
+      () => {
+        sender = ws.data.authContext?.session?.id
+      },
+    )
+    if (!accepted) this.refuse(ws, message, new LiveError('RATE_LIMITED', 'Too many messages waiting'))
+  }
+
+  /** Nunca rejeita: o erro vira resposta. */
+  private async guard(ws: GenericWebSocket, envelope: Envelope, run: () => Promise<void>): Promise<void> {
+    try {
+      await run()
+    } catch (error) {
+      this.refuse(ws, envelope, error)
+    }
+  }
+
+  private refuse(ws: GenericWebSocket, { componentId, requestId }: Envelope, error: unknown): void {
+    sendImmediate(
+      ws,
+      JSON.stringify({
+        type: 'ERROR',
+        componentId,
+        error: errorMessage(error),
+        code: errorCode(error, 'INTERNAL'),
+        requestId,
+      }),
+    )
+  }
+
+  private async dispatch(ws: GenericWebSocket, message: ClientMessage): Promise<void> {
     try {
       // Só roda com o acesso já reavaliado.
       const identityChange = this.identityChanges.get(ws)
@@ -771,16 +851,7 @@ export class LiveServer {
         }
       }
     } catch (error) {
-      sendImmediate(
-        ws,
-        JSON.stringify({
-          type: 'ERROR',
-          componentId: message.componentId,
-          error: errorMessage(error),
-          code: errorCode(error, 'INTERNAL'),
-          requestId: message.requestId,
-        }),
-      )
+      this.refuse(ws, message, error)
     }
   }
 
@@ -835,7 +906,12 @@ export class LiveServer {
   private async handleClose(ws: GenericWebSocket, _code: number, _reason: string): Promise<void> {
     const connectionId = ws.data?.connectionId
     // Já encerrada por `dropConnection`: este é o aviso atrasado do transporte.
-    if (connectionId && !this.open.delete(connectionId)) return
+    if (connectionId) {
+      const connection = this.open.get(connectionId)
+      if (!connection) return
+      this.open.delete(connectionId)
+      connection.lanes?.close()
+    }
     const componentCount = ws.data?.components?.size || 0
 
     // Clean up rooms for each componentId (NOT connectionId — rooms are keyed by componentId)

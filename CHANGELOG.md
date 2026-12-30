@@ -36,6 +36,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Changed
 
+- **core**: over SSE and HTTP, the server answers the POST (204) when it accepts the message, no longer when the action ends. Each component has its own queue on the server: an action that never ends blocks only its component, not the whole page, and two actions of the same component still never run together. Login, logout and unmount keep their place in the order. At most 100 messages wait per component; beyond that the call fails with `RATE_LIMITED`. 0.11 clients work without changes. With slow actions a page can now reach the message limit (`rateLimitMaxTokens`), as it already could over WebSocket.
 - **core**: the component state, in `this.state.x = value`, `setState` and `static defaultState`, and the room state keep a copy of the plain objects and arrays they receive. Functions, class instances, `Date` and `Map` are still kept by reference. **What to do:** code that changed an object after assigning it (`this.state.form = form; form.x = 1`) must change it before, or use `setState`.
 
 ### Fixed

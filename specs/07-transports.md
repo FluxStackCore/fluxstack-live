@@ -131,7 +131,16 @@ provideLiveConnection({ transport: 'sse' })
   entregar o evento `session`; isso conta como falha e a cadeia desce para HTTP.
 - O `SseClientTransport` usa `fetch` com stream (não `EventSource`): controla a
   reconexão, lê o status HTTP e roda em Bun/Node.
-- POSTs saem **em ordem**, um por vez (fila interna).
+- POSTs saem **em ordem**, um por vez (fila interna). O servidor responde 204 ao **aceitar** a mensagem; a
+  ordem de execução é dele (`server/MessageLanes.ts`, ligado por `GenericWebSocket.ordered`):
+  - uma fila por componente (actions, campos, salas, desmonte): uma por vez, na ordem de chegada;
+  - mount e re-hidratação não esperam nada; cada upload tem a sua fila;
+  - `AUTH` e `CONNECTION_REPLACE` esperam o que veio antes (até 2 s) e seguram o que vem depois. O que ainda
+    estiver na fila quando o usuário muda é recusado com `AUTH_DENIED`, nunca roda como o novo;
+  - o desmonte espera as actions já pedidas (até 30 s);
+  - teto de 100 mensagens paradas por componente, 1000 e 16 MB por conexão: acima, `ERROR RATE_LIMITED`;
+  - a queda da conexão descarta o que esperava.
+  No WebSocket nada disso se aplica: actions `async` do mesmo componente rodam juntas.
 - `LiveConnectionState.transport` e o `transport` do contexto React mostram o modo ativo.
 
 ### Transporte custom

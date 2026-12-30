@@ -65,7 +65,8 @@ async function readBodyCapped(request: Request, max: number): Promise<ArrayBuffe
 }
 
 /**
- * POST `.../send`: valida sessão, origem e tamanho, e entrega o frame ao LiveServer.
+ * POST `.../send`: valida sessão, origem e tamanho, e entrega o frame ao LiveServer. Responde assim que
+ * a mensagem é aceita: o cliente envia uma por vez, e esperar a action travaria todas as outras.
  * 404 = sessão inexistente/expirada (o cliente fecha e reconecta).
  */
 export async function handleSessionSend(
@@ -98,10 +99,12 @@ export async function handleSessionSend(
   const contentType = request.headers.get('content-type') ?? ''
   const isBinary = contentType.startsWith('application/octet-stream')
   const message = isBinary ? body : new TextDecoder().decode(body)
+  const fail = (err: unknown) => config.onError?.(socket, err instanceof Error ? err : new Error(String(err)))
   try {
-    await config.onMessage(socket, message, isBinary)
+    const work = config.onMessage(socket, message, isBinary)
+    if (work instanceof Promise) work.catch(fail)
   } catch (err) {
-    config.onError?.(socket, err instanceof Error ? err : new Error(String(err)))
+    fail(err)
   }
   return new Response(null, { status: 204 })
 }

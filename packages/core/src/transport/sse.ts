@@ -54,6 +54,7 @@ export function formatSseEvent(event: string, data: string): string {
 
 /** Conexão SSE vista pelo LiveServer como um WebSocket. */
 class SseSocket implements GenericWebSocket {
+  readonly ordered = true
   data: LiveWSData
   private state: 1 | 3 = 1
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null

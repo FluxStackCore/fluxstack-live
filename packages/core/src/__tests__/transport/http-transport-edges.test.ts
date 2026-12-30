@@ -126,6 +126,19 @@ describe('SseConnectionHub — bordas', () => {
     expect(rec.messages).toHaveLength(1)
   })
 
+  it('POST responde ao aceitar a mensagem, sem esperar a action; o erro dela vai para onError', async () => {
+    const rec = recorder()
+    const errors: string[] = []
+    let fail = (_: Error) => {}
+    const onMessage = () => new Promise<void>((_, reject) => (fail = reject))
+    hub = new SseConnectionHub({ ...rec.config, onMessage, onError: (_ws, e) => errors.push(e.message) }, { heartbeatMs: 0 })
+    const { token } = await openSse(hub)
+    expect((await hub.handleSend(post('/api/live/sse/send', token, '{}'))).status).toBe(204)
+    fail(new Error('quebrou'))
+    await until(() => errors.length > 0)
+    expect(errors).toEqual(['quebrou'])
+  })
+
   it('POST com Origin diferente da origem do stream → 403; mesma origem → 204', async () => {
     const rec = recorder()
     hub = new SseConnectionHub(rec.config, { heartbeatMs: 0 })
