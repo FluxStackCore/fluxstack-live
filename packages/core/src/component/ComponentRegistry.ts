@@ -144,6 +144,15 @@ function logSwallowed(context: string): (err: unknown) => void {
   }
 }
 
+/** Campo limpo com `undefined` some no JSON, e a retomada traria de volta o valor padrão: vai como `null`. */
+function withClearedFields(state: object, defaultState: object | undefined): Record<string, unknown> {
+  const signed: Record<string, unknown> = { ...state }
+  for (const [key, value] of Object.entries(defaultState ?? {})) {
+    if (value !== undefined && key in signed && signed[key] === undefined) signed[key] = null
+  }
+  return signed
+}
+
 export class ComponentRegistry {
   private components = new Map<string, AnyLiveComponent>()
   private definitions = new Map<string, ComponentDefinition<Record<string, unknown>>>()
@@ -1377,10 +1386,11 @@ export class ComponentRegistry {
     // Singleton não tem dono: o estado e a assinatura são de todos os conectados.
     const shared = (component.constructor as LiveComponentClass).singleton === true
     const owner = shared ? undefined : (previous?.owner ?? component.$auth?.session?.id)
+    const { defaultState } = component.constructor as LiveComponentClass
     const signedState = this.stateSignature.signState(
       component.id,
       {
-        ...state,
+        ...withClearedFields(state, defaultState),
         __componentName: componentName,
         __owner: owner,
       },
