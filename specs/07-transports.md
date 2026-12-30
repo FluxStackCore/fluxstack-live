@@ -132,6 +132,8 @@ provideLiveConnection({ transport: 'sse' })
 - O `SseClientTransport` usa `fetch` com stream (não `EventSource`): controla a
   reconexão, lê o status HTTP e roda em Bun/Node.
 - POSTs saem **em ordem**, um por vez (fila interna).
+- POST que falha rejeita na hora o pedido que levava (`onSendFailed`, opcional em transportes custom): 408, 429, 5xx e falha de
+  rede → `CONNECTION_LOST`; outros status (ex.: 413) → `INVALID_MESSAGE`. Antes só o prazo de 10 s avisava.
 - `LiveConnectionState.transport` e o `transport` do contexto React mostram o modo ativo.
 
 ### Transporte custom

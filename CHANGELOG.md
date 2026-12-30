@@ -20,15 +20,39 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: the signed state keeps the user who wrote it as its owner, so whoever logs in next cannot resume it.
 - **client / react / vue**: a component unmounted this way goes back to its initial state, reports `AUTH_DENIED` and mounts again when a user who may see it logs in. In the protocol it is an `ERROR` with `code: 'AUTH_DENIED'` and `unmounted: true`.
 
+### Changed
+
+- **react**: **breaking** — `$sync()` rejects when the server refuses a value or when there is no mounted component to receive it. Before, it resolved anyway and the action called next ran with the old value. **What to do:** call it inside the `try` of the action.
+- **react**: fields waiting for the debounce, or that already lost focus, are sent before any action you call. `syncOn: 'blur'` sends right away, and `debounce` is no longer added to a second 150 ms wait.
+- **react**: `$unmount()` keeps the component unmounted, even after a reconnection, until `$mount()`; before, it came back by itself. `autoMount: false` waits for `$mount()`; before, it mounted on connecting. `$mount()` also retries after a failure.
+- **react**: `$callAndWait()` rejects on every refusal, and its type says so. Only `REHYDRATION_REQUIRED` still resolved.
+- **client / react / vue**: mounting and resuming wait 10 seconds in all of them. Before, React gave up on resuming after 2 and on mounting after 5.
+- **client**: cancelling an upload calls `onError('Upload cancelled')` right away, once. Once the whole file was sent, `cancelUpload()` does nothing.
+
 ### Added
 
 - **core**: `static mountFields` lists the fields the browser may set only while mounting, besides `updatableFields`.
 - **core**: `fileUpload.publicPath` is the public address of `uploadsDir` in the returned `fileUrl` (default `/uploads`, as before).
 - **express / fastify**: the helpers accept `fileUpload`.
 - **client**: `ChunkedUploader.setComponentId(id)`.
+- **client / react / vue**: `auth` and `authenticate()` accept a function, sync or async, called on every connection. Credentials that work only once (a signature with a nonce) or expire were refused after a reconnection, and the person became anonymous without notice. A refused automatic login now warns in the console.
+- **react**: the `auth` prop of `LiveComponentsProvider` is followed: a token that arrives later, changes or goes away switches the user of the open connection. **vue**: the same with a `ref` or `computed`. **client**: `connection.setAuth(auth)`.
+- **client**: custom transports may call the optional `onSendFailed(data, error)` when a frame was not delivered.
 
 ### Fixed
 
+- **react**: typed text was lost or went to the wrong place. Changing `room` wrote the text of one room into the other; leaving the page during the debounce dropped it; a connection lost while sending erased it; text sent after a `reset()` action brought the old value back.
+- **react**: changing `room` while offline could resume the new room with the state of the old one. A room the server refuses no longer shows the data of the previous one.
+- **react**: with `syncOn: 'blur'`, undoing an edit froze the field, which ignored the server from then on. A value corrected by the server appears in the field at once, and `$dirty` goes back to `false`.
+- **client / react / vue**: a server that takes long to resume a component no longer costs the state, nor leaves two of them running. An answer that arrives after the deadline unmounts the component on the server.
+- **client**: cancelling an upload did not stop small files, nor the first one when another was chosen right after.
+- **client**: an error in a component's callback discarded the remaining messages of the batch, including those of other components, and was reported as "Failed to parse message". It now goes to the console.
+- **client**: over SSE and HTTP, a refused POST rejects its request at once, instead of after 10 seconds as `TIMEOUT`.
+- **client**: logging out while offline logged in again with the old credentials on reconnecting.
+- **react**: `await` on a component never finished, and `JSON.stringify` gave `{}`; both also called the server.
+- **react**: each page with a `LiveComponentsProvider` left a dead connection attached to the window.
+- **vue**: with `autoMount: false`, a dropped connection left the component marked as mounted and unusable.
+- **vue**: items removed from a nested object survived a full state update.
 - **core**: a connection lost while an asynchronous `authorize`, `authorizeRoom` or the cluster was answering left a component running on the server forever, with its `onMount` timers. The mount is now abandoned, and a singleton claimed in the cluster is released.
 - **core**: memory that was never released: the metadata and metrics of each unmounted component, the action rate limit of every connection that had passed by a singleton, and the time of every action ever run. The monitor now keeps the last 100 times of each action (`actionCount` and `renderCount` keep the totals) and groups refused action names, which come from the client, under `(rejected)`.
 - **vue**: a component refused for lack of login never tried again after the login.

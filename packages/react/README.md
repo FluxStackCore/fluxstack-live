@@ -150,7 +150,22 @@ export function Profile() {
 }
 ```
 
-The fields must be in the component's `updatableFields`. Text typed before the component mounts is kept and sent when it does. `await form.$sync()` sends what is pending right away.
+The fields must be in the component's `updatableFields`. Text typed before the component mounts is kept and sent when it does. What is waiting for the debounce, or already left the field, is sent before any action you call, and when the component leaves the screen (closing the tab is not covered).
+
+`await form.$sync()` sends everything right away, manual fields included. It rejects with a `LiveError` if the server refuses a value or if the component is not mounted, so keep it in the same `try` as the action:
+
+```tsx
+try {
+  await form.$sync()
+  await form.submit()
+} catch (error) {
+  setMessage(String(error))
+}
+```
+
+A value that was on its way when the connection dropped stays on screen and is sent again after the reconnection. **The last write wins**, as with text typed offline: it replaces what someone else saved in the meantime. If that matters, keep a version in the state and refuse the old one in `setValue`.
+
+Changing the `room` prop sends the pending text to the old room and starts the new one clean. Text typed while offline cannot be delivered to a room you already left, and is dropped.
 
 ## Errors
 
@@ -194,13 +209,24 @@ export function Realtime({ token, children }: { token: string; children: ReactNo
 }
 ```
 
+`auth` follows the prop: a token that arrives later, changes or goes away (logout) switches the user of the open connection, without reconnecting. The other options are read once.
+
+When credentials can be used only once (a signature with a nonce) or expire, pass a function, sync or async. It is called on every connection, so a reconnection logs in with fresh ones:
+
+```tsx
+<LiveComponentsProvider auth={async () => ({ token: await getFreshToken() })}>
+```
+
+A new function on each render does not log in again. `authenticate()` accepts a function too, and `authenticate({})` logs out.
+
 `useLiveComponents()` gives the connection itself: `connected`, `sendMessage`, `reconnect` and others.
 
 ## Also here
 
 - **Options of `Live.use`**: `room`, `userId`, `initialState`, `persistState`, `persistKey`, `onMount`, `onError`, `onStateChange`.
 - **`$onBroadcast(handler)`** receives the events the class declares in its third generic, typed by `event.type`.
-- **`$call`, `$callAndWait`, `$fire`** call an action by name.
+- **`$call`, `$callAndWait`, `$fire`** call an action by name. `$callAndWait` resolves with the whole response (the value is in `result`); like the others, it rejects when the server refuses.
+- **`$mount()`, `$unmount()`**: manual control. After `$unmount()` the component stays unmounted, even after a reconnection, until `$mount()`.
 - **Initial state**: `Live.use(Chat, { initialState: { username } })`. The server accepts only the fields in `updatableFields` or `mountFields` of the component; the others start from `defaultState`.
 - **Uploads**: `useChunkedUpload(componentId, options)` sends a file in pieces and reports `progress`, `uploading` and `error`. `useLiveChunkedUpload(live, options)` connects it to an upload component on the server, which must declare `static upload = true`.
 - **Server rendering**: `Live.use()` renders the initial state without connecting and hydrates without mismatches. That state ends up in the page's HTML, so never put protected data in `defaultState` or `initialState`.

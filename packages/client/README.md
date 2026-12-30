@@ -71,12 +71,26 @@ It connects and mounts on its own. `counter.call()` works once `counter.mounted`
 | -------------------------- | ------------- | -------------------------------------------------------------------- |
 | `transport`                | `'websocket'` | `'websocket'`, `'sse'`, `'http'`, `'auto'` (in that order) or a list |
 | `url`, `sseUrl`, `httpUrl` | current host  | Addresses; here `wss://` is picked on HTTPS pages                    |
-| `auth`                     |               | Credentials sent to the server's auth provider                       |
+| `auth`                     |               | Credentials for the server's auth provider, or a function (below)    |
 | `autoConnect`              | `true`        | Connect when created                                                 |
 | `reconnectInterval`        | `1000`        | Base delay between attempts, in ms                                   |
 | `maxReconnectAttempts`     | `Infinity`    | Leave it alone unless you really want to give up                     |
 | `heartbeatInterval`        | `30000`       | Ping interval, in ms                                                 |
 | `debug`                    | `false`       | Logs                                                                 |
+
+### Logging in
+
+`auth` logs in on every connection, and `connection.authenticate(credentials)` on an open one. `authenticate({})` logs out; reconnecting does not, because the last accepted credentials are sent again. When credentials can be used only once (a signature with a nonce) or expire, pass a function, sync or async. It is called on every connection, so a reconnection logs in with fresh ones:
+
+```ts
+import { LiveConnection } from '@fluxstack/live-client'
+
+const connection = new LiveConnection({
+  auth: async () => ({ token: await fetch('/api/live-token').then((r) => r.text()) }),
+})
+```
+
+`connection.setAuth(auth)` replaces them now and for the next connections. A refused automatic login leaves the connection anonymous and warns in the console.
 
 ## When an action fails
 

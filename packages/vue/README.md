@@ -79,15 +79,15 @@ The server class for this list is in the [`@fluxstack/live` README](https://gith
 
 `useLiveComponent` is the same function.
 
-| Returns                                | What it is                                                       |
-| -------------------------------------- | ---------------------------------------------------------------- |
-| `state`                                | Reactive and read-only. To change it, call an action             |
-| `call(action, payload?)`               | Calls an action and returns its result                           |
-| `mounted`                              | Ready to receive actions. `connected` only says the line is open |
-| `error`, `errorCode`                   | The last failure: text, and code such as `'AUTH_DENIED'`         |
-| `mounting`, `rehydrating`, `connected` | What is going on                                                 |
-| `componentId`, `signedState`           | Id given by the server, and the signed copy of the state         |
-| `mount()`, `unmount()`                 | Manual control, with `autoMount: false`                          |
+| Returns                                | What it is                                                                 |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `state`                                | Reactive and read-only. To change it, call an action                       |
+| `call(action, payload?)`               | Calls an action and returns its result                                     |
+| `mounted`                              | Ready to receive actions. `connected` only says the line is open           |
+| `error`, `errorCode`                   | The last failure: text, and code such as `'AUTH_DENIED'`                   |
+| `mounting`, `rehydrating`, `connected` | What is going on                                                           |
+| `componentId`, `signedState`           | Id given by the server, and the signed copy of the state                   |
+| `mount()`, `unmount()`                 | Manual control. Once mounted it comes back after a drop, until `unmount()` |
 
 | Option           | Default                     | Purpose                                                            |
 | ---------------- | --------------------------- | ------------------------------------------------------------------ |
@@ -132,7 +132,13 @@ const { connected, reconnect } = useLiveConnection()
 </template>
 ```
 
-`connecting`, `error`, `connectionId`, `authenticated`, `transport` and `authenticate(credentials)` are there too.
+`connecting`, `error`, `connectionId`, `authenticated`, `transport` and `authenticate(credentials)` are there too. `authenticate({})` logs out.
+
+`auth` can be a `ref` or `computed`: a token that arrives later, changes or goes away switches the user of the open connection. When credentials can be used only once (a signature with a nonce) or expire, pass a function, sync or async. It is called on every connection, so a reconnection logs in with fresh ones:
+
+```ts
+provideLiveConnection({ auth: async () => ({ token: await getFreshToken() }) })
+```
 
 ## Links
 

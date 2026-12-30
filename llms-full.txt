@@ -1583,8 +1583,8 @@ counter.$callAndWait('increment')             // By name, resolves with the full
 counter.$fire('increment')                    // Fire-and-forget (no response)
 counter.$set('count', 5)                      // Set a single value
 counter.$field('name')                        // Form field binding { value, onChange, onBlur }
-counter.$sync()                               // Force sync pending changes
-counter.$refresh()                            // Re-mount from server
+counter.$sync()                               // Send pending fields now; rejects if refused or not mounted
+counter.$refresh()                            // Like $sync, but failures only show in $error
 
 // Rooms
 counter.$room.join()                          // Join default room
@@ -1594,7 +1594,7 @@ counter.$room('other-room').join()            // Join a specific room
 
 // Lifecycle
 counter.$mount()                              // Manual mount
-counter.$unmount()                            // Manual unmount
+counter.$unmount()                            // Manual unmount; stays unmounted until $mount()
 counter.$updateLocal({ count: 5 })            // Local-only state update
 counter.$onBroadcast(handler)                 // Listen for broadcasts
 ```

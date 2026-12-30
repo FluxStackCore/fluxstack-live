@@ -56,7 +56,7 @@ const counter = Live.use(Counter, { initialState, room })
 counter.$state.count     // valor atual (ou otimista pendente)
 counter.increment()      // action → sendMessageAndWait
 counter.$fire('act', p)  // fire-and-forget (sem pendingRequest)
-counter.$field('name', { syncOn: 'blur', debounce: 500 })
+counter.$field('name', { syncOn: 'change', debounce: 500 })
 counter.$connected       // WS aberto? (transport)
 counter.$ready           // WS aberto + mount server concluído  ← gate de actions
 counter.$status          // 'synced'|'mounting'|'connecting'|'reconnecting'|'loading'|'disconnected'|'error'
@@ -82,7 +82,7 @@ documentados** fora desta spec (introduzidos em `feat(react): Live.Boundary e Li
 
 Pool module-level evita que o ciclo mount→unmount→remount do StrictMode abra **dois
 handshakes** WS simultâneos. Key = URL + hash(auth). `acquire()` incrementa refcount;
-`release()` agenda descarte após **grace window (50ms)**; reaquisição dentro da janela
+`release()` agenda o `destroy()` após **grace window (50ms)**; reaquisição dentro da janela
 reusa o socket. (Issue #34.)
 
 ### 1.8 SSR, hidratação e "ainda não montou"
@@ -107,9 +107,35 @@ entrega o estado inicial como `getServerSnapshot`.
 | `comp.action()`, `$call`, `$callAndWait` | rejeita com `LiveError` `NOT_CONNECTED` ou `NOT_MOUNTED`; nada é enfileirado |
 | `$fire` | ignorado |
 | `$field`, `$set`, `comp.x = v` | o valor aparece já e é enviado assim que montar |
+| `$sync()` | rejeita (`NOT_CONNECTED`/`NOT_MOUNTED`) se houver campo pendente; o valor sai quando montar |
 
 Para habilitar botões use `$componentId !== null`: `$ready` também fica `false` depois de um
 erro de action (`$status === 'error'`), com o componente ainda montado.
+
+### 1.8.1 Campos pendentes — `react/src/hooks/pendingFields.ts`
+
+Um lugar só guarda o que foi alterado e ainda não foi aceito, e todo envio passa por ele:
+
+- **Antes de uma action** (`comp.x()`, `$call`, `$callAndWait`, `$fire`) sai o que está agendado
+  ou esperando. Campo `blur` ainda em edição e campo `manual` não saem.
+- **Ao desmontar ou trocar de sala** sai tudo menos o `manual`, e só depois `COMPONENT_UNMOUNT`.
+- Cada valor leva a **sala** em que foi digitado e nunca vai para o componente de outra.
+- **Aceito** → o campo volta a mostrar o estado (que o servidor pode ter corrigido).
+  **Recusado** → idem, com `$error`; `$sync()` rejeita.
+- **`CONNECTION_LOST`, `NOT_CONNECTED`, `TIMEOUT`** → o valor continua na tela e sai ao remontar ou
+  antes da próxima action. Vale a **última escrita**: substitui o que outra pessoa gravou no intervalo.
+- A ordem é a de chegada das mensagens; um `setValue` assíncrono no servidor não segura a action seguinte.
+
+**Limite:** ao fechar o último Provider, a conexão dura mais 50 ms. Em SSE/HTTP, que mandam um POST
+por vez, numa rede lenta só o primeiro de vários campos pendentes é garantido.
+
+### 1.8.2 Montagem: prazo e credenciais
+
+- Montar e retomar esperam `MOUNT_TIMEOUT_MS` (10 s, com o `onMount()` do servidor) em React, Vue e
+  vanilla. Resposta que chega depois → `COMPONENT_UNMOUNT`. Retomada que não responde a tempo guarda
+  o estado assinado e tenta de novo na próxima conexão, em vez de montar do zero.
+- `auth` aceita objeto ou função (`LiveAuthSource`); a função é chamada a cada conexão. No React a prop
+  é acompanhada pelo conteúdo (função = sempre a mesma origem); no Vue, por `ref`/`computed`.
 
 ### 1.9 Upload adaptativo — `upload.ts:36-123`
 
