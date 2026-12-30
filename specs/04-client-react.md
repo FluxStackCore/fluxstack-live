@@ -121,9 +121,10 @@ Um lugar só guarda o que foi alterado e ainda não foi aceito, e todo envio pas
 - **Ao desmontar ou trocar de sala** sai tudo menos o `manual`, e só depois `COMPONENT_UNMOUNT`.
 - Cada valor leva a **sala** em que foi digitado e nunca vai para o componente de outra.
 - **Aceito** → o campo volta a mostrar o estado (que o servidor pode ter corrigido).
-  **Recusado** → idem, com `$error`; `$sync()` rejeita.
+  **Recusado** → idem, com `$error`; `$sync()` rejeita. `$error` some (e `$ready` volta) quando um envio posterior é
+  aceito ou o componente é retomado depois de uma queda.
 - **`CONNECTION_LOST`, `NOT_CONNECTED`, `TIMEOUT`, `RATE_LIMITED`** → o valor continua na tela e sai ao remontar ou
-  antes da próxima action. Vale a **última escrita**: substitui o que outra pessoa gravou no intervalo.
+  antes da próxima action. `RATE_LIMITED` também tenta sozinho em 1, 2, 4, 8 e 16 s. Vale a **última escrita**: substitui o que outra pessoa gravou no intervalo.
 - A ordem é a de chegada das mensagens; um `setValue` assíncrono no servidor não segura a action seguinte.
 
 **Limite:** ao fechar o último Provider, a conexão dura mais 50 ms. Em SSE/HTTP, que mandam um POST

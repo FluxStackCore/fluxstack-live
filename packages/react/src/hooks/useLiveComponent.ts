@@ -482,6 +482,8 @@ export function useLiveComponent<
   /** Id do componente vivo no servidor. Pelos refs: um handler pode ser de um render anterior à reconexão. */
   const liveId = useCallback(() => (mountedRef.current && connectedRef.current ? lastComponentIdRef.current : null), [])
 
+  /** A falha em `$error`, quando veio de um campo: some quando um envio posterior é aceito. */
+  const fieldFailureRef = useRef<Failure | null>(null)
   const pendingRef = useRef<PendingFields<keyof TState> | null>(null)
   pendingRef.current ??= new PendingFields<keyof TState>({
     target: () => {
@@ -491,7 +493,8 @@ export function useLiveComponent<
     send: (id, key, value) => sendMessageAndWait(clientMessages.callAction(id, 'setValue', { key, value }), 5000),
     notReady: () => notReadyError('$sync'),
     onChange: () => setLocalVersion((v) => v + 1),
-    onError: (err) => setFailure(toFailure(err)),
+    onError: (err) => setFailure((fieldFailureRef.current = toFailure(err))),
+    onRecovered: () => setFailure((current) => (current === fieldFailureRef.current ? null : current)),
   })
   const pending = pendingRef.current
 
@@ -665,6 +668,7 @@ export function useLiveComponent<
           release(result.newComponentId)
           return true
         }
+        setFailure(null)
         // O estado re-hidratado chega em STATE_REHYDRATED (entregue ao registrar o novo id);
         // o de um singleton vem na resposta.
         if (result.initialState) updateState(result.initialState as TState)

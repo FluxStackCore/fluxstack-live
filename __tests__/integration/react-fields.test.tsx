@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { StrictMode, type ReactNode } from 'react'
 import type { Root } from 'react-dom/client'
 import { LiveComponent } from '../../packages/core/src/component/LiveComponent'
+import { LiveError } from '../../packages/core/src/protocol/errors'
 import type { LiveServer } from '../../packages/core/src/server/LiveServer'
 import { LiveComponentsProvider } from '../../packages/react/src/LiveComponentsProvider'
 import { useLiveComponent, type UseLiveComponentOptions } from '../../packages/react/src/hooks/useLiveComponent'
@@ -16,6 +17,8 @@ type State = { text: string; other: string }
 const db: Record<string, string> = {}
 /** Tudo o que o servidor executou, em ordem. */
 const ran: string[] = []
+/** Quantos envios ainda serão recusados por excesso de mensagens. */
+let refusals = 0
 
 class Doc extends LiveComponent<State> {
   static componentName = 'Doc'
@@ -29,6 +32,10 @@ class Doc extends LiveComponent<State> {
     this.state.text = db[this.room ?? ''] ?? ''
   }
   override setValue<K extends keyof State>(payload: { key: K; value: State[K] }) {
+    if (refusals > 0) {
+      refusals--
+      throw new LiveError('RATE_LIMITED', 'Rate limit exceeded')
+    }
     if (payload.value === 'recusado') throw new Error('valor recusado')
     ran.push(`${this.room}:${payload.key}=${payload.value}`)
     if (payload.key === 'text') db[this.room ?? ''] = payload.value
@@ -83,6 +90,7 @@ afterAll(() => vi.unstubAllGlobals())
 beforeEach(async () => {
   for (const key of Object.keys(db)) delete db[key]
   ran.length = 0
+  refusals = 0
   doc = undefined as unknown as typeof doc
   server = await startMemoryServer([Doc])
   root = (await import('react-dom/client')).createRoot(container())
@@ -225,6 +233,44 @@ describe('resposta do servidor', () => {
     type('recusado', { syncOn: 'manual' })
     await expect(doc.$sync()).rejects.toMatchObject({ code: 'ACTION_FAILED', message: 'valor recusado' })
     await until(() => shown() === 'antigo' && doc.$error === 'valor recusado')
+  })
+
+  it.each(['valor recusado', 'queda durante o envio'])('%s: $error some e $ready volta quando dá certo', async (why) => {
+    await open()
+    type(why === 'valor recusado' ? 'recusado' : 'bom', { debounce: 0 })
+    if (why === 'valor recusado') {
+      await until(() => doc.$errorCode === 'ACTION_FAILED' && !doc.$ready)
+      type('bom', { debounce: 0 })
+    } else {
+      await until(() => links[0]!.sent.some((m) => m.action === 'setValue'))
+      links[0]!.drop()
+    }
+    await until(() => db.a === 'bom' && !doc.$dirty && doc.$connected)
+    await settle()
+    expect([doc.$error, doc.$ready]).toEqual([null, true])
+  })
+
+  it('um campo aceito que já estava a caminho não apaga a recusa de outro', async () => {
+    await open()
+    type('recusado', { syncOn: 'manual' })
+    type('bom', { syncOn: 'manual' }, 'other')
+    await expect(doc.$sync()).rejects.toMatchObject({ message: 'valor recusado' })
+    await until(() => !doc.$dirty)
+    await settle()
+    expect(doc.$error).toBe('valor recusado')
+  })
+
+  it('recusado por excesso de mensagens: sai sozinho quando o limite passa', async () => {
+    await open()
+    refusals = 2
+    type('importante', { debounce: 0 })
+    await until(() => refusals === 1)
+    await settle()
+    expect([db.a, shown(), doc.$dirty]).toEqual([undefined, 'importante', true])
+    await vi.waitFor(() => expect(db.a).toBe('importante'), 5000)
+    await until(() => !doc.$dirty && doc.$ready)
+    const sent = links[0]!.sent.filter((m) => m.action === 'setValue')
+    expect(sent).toHaveLength(3)
   })
 
   it('$sync rejeita sem componente montado, e o texto sai quando ele montar', async () => {

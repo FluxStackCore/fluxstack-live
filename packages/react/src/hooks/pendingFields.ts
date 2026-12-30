@@ -25,10 +25,15 @@ interface PendingField {
   /** Já devia ter saído, mas não havia componente ou a conexão caiu. */
   waiting?: boolean
   sending?: Promise<void> | undefined
+  /** Quantas vezes saiu sozinho depois de `RATE_LIMITED`. */
+  retries?: number
 }
 
 /** O servidor não julgou o valor: ele continua na tela e sai na próxima oportunidade. */
 const UNDELIVERED = ['CONNECTION_LOST', 'NOT_CONNECTED', 'TIMEOUT', 'RATE_LIMITED']
+/** Recusado por excesso de mensagens: tenta de novo em 1, 2, 4, 8 e 16 s; depois, só na próxima oportunidade. */
+const RETRY_MS = 1000
+const MAX_RETRIES = 5
 const undelivered = (error: unknown) => isLiveError(error) && UNDELIVERED.includes(error.code)
 
 export interface PendingFieldsHost<K> {
@@ -38,10 +43,13 @@ export interface PendingFieldsHost<K> {
   notReady(): Error
   onChange(): void
   onError(error: unknown): void
+  /** Um campo enviado depois do último `onError` foi aceito. */
+  onRecovered(): void
 }
 
 export class PendingFields<K> {
   private readonly fields = new Map<K, PendingField>()
+  private lastError: { error: unknown } | null = null
 
   constructor(private readonly host: PendingFieldsHost<K>) {}
 
@@ -82,19 +90,36 @@ export class PendingFields<K> {
       field.waiting = true
       return Promise.reject(this.host.notReady())
     }
+    // O que já estava a caminho quando outro campo foi recusado não apaga a recusa dele.
+    const errorBefore = this.lastError
     field.sending = this.host.send(target.id, key, field.value).then(
-      () => this.drop(key, field),
+      () => {
+        this.drop(key, field)
+        if (errorBefore && errorBefore === this.lastError) {
+          this.lastError = null
+          this.host.onRecovered()
+        }
+      },
       (error: unknown) => {
         field.sending = undefined
         if (this.fields.get(key) === field) {
           if (undelivered(error)) field.waiting = true
           else this.drop(key, field)
+          if (isLiveError(error, 'RATE_LIMITED')) this.retryLater(key, field)
+          this.lastError = { error }
           this.host.onError(error)
         }
         throw error
       },
     )
     return field.sending
+  }
+
+  private retryLater(key: K, field: PendingField): void {
+    const { retries = 0 } = field
+    if (retries >= MAX_RETRIES) return
+    field.retries = retries + 1
+    field.timer = setTimeout(() => void this.send(key).catch(() => {}), RETRY_MS * 2 ** retries)
   }
 
   /** Envia já o que estava agendado ou esperando. Chamar antes de uma action mantém a ordem no servidor. */
