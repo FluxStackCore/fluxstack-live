@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [0.12.1]
+
+### Security
+
+- **core**: after a logout, an action could still speak in the `room` of the mount with `this.$room.emit()` and `setState()` if the component had used `$room` before, although it had left the room. It now throws `ROOM_DENIED`, and `this.$room.state` is empty, until a user accepted by `authorizeRoom` logs in.
+
+### Fixed
+
+- **core**: after a logout and a new login, a component mounted with `room` stayed out of its room for good, and `this.$room` threw "is a LiveRoom and cannot be the default room". It now goes back to the room when `authorizeRoom` accepts the new user, and the client receives `ROOM_JOINED`. A component that had already left the room does not go back.
+- **core**: a room joined by an action was left on logout if another component of the same page had asked for the same room from the browser.
+
 ## [0.12.0]
 
 ### Security

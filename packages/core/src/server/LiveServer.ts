@@ -859,7 +859,7 @@ export class LiveServer {
   private async applyIdentity(ws: GenericWebSocket): Promise<void> {
     const change = this.registry.reauthorizeConnection(ws).then((unmounted) => {
       for (const id of unmounted) this.fileUploadManager.cancelConnectionUploads(ws.data.connectionId, id)
-      return this.leaveDeniedRooms(ws)
+      return this.reauthorizeRooms(ws)
     })
     this.identityChanges.set(ws, change)
     try {
@@ -954,20 +954,25 @@ export class LiveServer {
   /**
    * Repete `authorizeRoom` para as salas que o cliente pediu (ROOM_JOIN ou `room` do mount).
    * As que o servidor escolheu com `$room().join()`, com ou sem classe, são decisão da action.
+   * Sai das negadas; na do mount, volta se o usuário anterior não podia e este pode.
    */
-  private async leaveDeniedRooms(ws: GenericWebSocket): Promise<void> {
+  private async reauthorizeRooms(ws: GenericWebSocket): Promise<void> {
     if (!this.authManager.hasProviders()) return
     const auth = ws.data.authContext ?? ANONYMOUS_CONTEXT
     const checks: Promise<void>[] = []
     for (const [id, component] of ws.data.components) {
-      const asked = this.roomManager.getComponentRooms(id).filter((roomId) => ws.data.rooms?.has(roomId))
+      const asked = this.roomManager
+        .getComponentRooms(id)
+        .filter((roomId) => ws.data.rooms?.has(roomId) && component._wasRoomAsked(roomId))
       if (component.room) asked.push(component.room)
       for (const roomId of new Set(asked)) {
         if (!this.needsRoomAccess(roomId)) continue
         checks.push(
           this.authManager.authorizeRoom(auth, roomId).then(async ({ allowed }) => {
             // Mudou outra vez durante a resposta: essa mudança confere de novo.
-            if (!allowed && (ws.data.authContext ?? ANONYMOUS_CONTEXT) === auth) await component._refuseRoom(roomId, ws)
+            if ((ws.data.authContext ?? ANONYMOUS_CONTEXT) !== auth) return
+            if (allowed) await component._readmitRoom(roomId, ws)
+            else await component._refuseRoom(roomId, ws)
           }),
         )
       }
@@ -977,7 +982,7 @@ export class LiveServer {
 
   /** O usuário mudou enquanto a entrada (`before`) era processada: a conferência da troca ainda não a via. */
   private async recheckRooms(ws: GenericWebSocket, before: LiveAuthContext | undefined): Promise<void> {
-    if (ws.data?.authContext !== before) await this.leaveDeniedRooms(ws)
+    if (ws.data?.authContext !== before) await this.reauthorizeRooms(ws)
   }
 
   private async assertRoomAccess(ws: GenericWebSocket, roomId: string): Promise<void> {

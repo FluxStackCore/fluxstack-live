@@ -15,6 +15,7 @@ import type { AnyLiveRoom, InferRoomEvents, LiveRoomClass } from '../../rooms/Li
 import { liveLog, liveWarn } from '../../debug/LiveLogger'
 import { sendImmediate } from '../../transport/WsSendBatcher'
 import { errorMessage } from '../../utils/errors'
+import { LiveError } from '../../protocol/errors'
 
 export interface RoomProxyContext {
   componentId: string
@@ -167,6 +168,10 @@ export class ComponentRoomProxy {
   private warnedRooms = new Set<string>()
   /** Salas pedidas pelo cliente em que ele não pode estar. Valem de novo se o servidor puser o componente nelas. */
   private refused = new Set<string>()
+  /** Salas pedidas pelo navegador (ROOM_JOIN ou `room` do mount). As outras são decisão de uma action. */
+  private asked = new Set<string>()
+  /** Salas de onde a troca de usuário o tirou: volta se o próximo usuário puder estar nelas. */
+  private expelled = new Set<string>()
   private destroyed = false
   /** Salas cujo `onRoomJoin` já rodou e o `onRoomLeave` ainda não. */
   private announced = new Set<string>()
@@ -215,12 +220,18 @@ export class ComponentRoomProxy {
         `did not auto-join '${room}': it is a LiveRoom. Join it from the server: this.$room(RoomClass, id).join()`,
       )
     } else if (room) {
-      this.enter(room, undefined, this.untypedOptions(), undefined, false).then(
-        (result) => {
-          if (result.rejected) this.warn(`could not join default room '${room}': ${result.reason}`)
-        },
-        (err: unknown) => this.warn(`could not join default room ${JSON.stringify(room)}: ${errorMessage(err)}`),
-      )
+      this.asked.add(room)
+      void this.enterAsked(room, false)
+    }
+  }
+
+  /** Entrada que nenhuma action espera: a recusa vai para o console. */
+  private async enterAsked(roomId: string, notify: boolean): Promise<void> {
+    try {
+      const result = await this.enter(roomId, undefined, this.untypedOptions(), undefined, notify)
+      if (result.rejected) this.warn(`could not join default room '${roomId}': ${result.reason}`)
+    } catch (err) {
+      this.warn(`could not join default room ${JSON.stringify(roomId)}: ${errorMessage(err)}`)
     }
   }
 
@@ -231,8 +242,38 @@ export class ComponentRoomProxy {
 
   /** O cliente perdeu o direito de estar na sala que pediu (logout, troca de usuário). */
   async refuse(roomId: string): Promise<void> {
+    const wasInside = this.isInsideOrJoining(roomId) || this.expelled.has(roomId)
     this.refused.add(roomId)
-    await this.exit(roomId)
+    const leaving = this.exit(roomId)
+    // Só a sala padrão volta sozinha: a de ROOM_JOIN, quem pede de novo é o navegador.
+    if (wasInside && roomId === this.room) this.expelled.add(roomId)
+    await leaving
+  }
+
+  /** `authorizeRoom` aceitou o usuário atual: desfaz o `refuse` de um anterior. */
+  async readmit(roomId: string): Promise<void> {
+    this.refused.delete(roomId)
+    if (!this.expelled.delete(roomId)) return
+    this.asked.add(roomId)
+    await this.enterAsked(roomId, true)
+  }
+
+  /** O navegador pediu esta sala para este componente? */
+  wasAsked(roomId: string): boolean {
+    return this.asked.has(roomId)
+  }
+
+  /** O navegador entrou na sala, já autorizado, ou saiu dela. */
+  changedByClient(roomId: string, joined: boolean): void {
+    this.expelled.delete(roomId)
+    if (joined) {
+      this.refused.delete(roomId)
+      this.asked.add(roomId)
+      this.announceJoin(roomId)
+    } else {
+      this.asked.delete(roomId)
+      this.announceLeave(roomId)
+    }
   }
 
   /** Lazy context resolution — cached after first access */
@@ -324,6 +365,8 @@ export class ComponentRoomProxy {
 
   private async exit(roomId: string): Promise<void> {
     if (this.destroyed) return
+    this.asked.delete(roomId)
+    this.expelled.delete(roomId)
     const { roomManager } = this.ctx
     if (!this.isInsideOrJoining(roomId) && !roomManager.isInRoom(this.componentId, roomId)) return
     this.onMembershipFn?.()
@@ -341,13 +384,13 @@ export class ComponentRoomProxy {
     this.notifyClient('ROOM_LEFT', roomId, {})
   }
 
-  announceJoin(roomId: string): void {
+  private announceJoin(roomId: string): void {
     if (this.destroyed || this.announced.has(roomId)) return
     this.announced.add(roomId)
     this.onJoinFn?.(roomId)
   }
 
-  announceLeave(roomId: string): void {
+  private announceLeave(roomId: string): void {
     if (this.announced.delete(roomId)) this.onLeaveFn?.(roomId)
   }
 
@@ -469,58 +512,46 @@ export class ComponentRoomProxy {
     }) as LiveComponentRoomAccessor
 
     const { room } = this
-    const defaultRoomRefused = room !== undefined && this.refused.has(room)
-    const defaultRoom = defaultRoomRefused ? undefined : room
-    const defaultHandle = defaultRoom ? createHandle(defaultRoom) : null
-    const noDefaultRoom = () =>
-      new Error(
-        defaultRoomRefused
-          ? `Room '${room}' is a LiveRoom and cannot be the default room. Use this.$room(RoomClass, id).join()`
-          : 'No default room set',
-      )
+    const isTyped = room !== undefined && this.ctx.roomManager.isTypedRoom?.(room) === true
+    const defaultRoom = isTyped ? undefined : room
+    const handle = defaultRoom ? createHandle(defaultRoom) : null
+    // A cada uso, e não aqui: o acesso muda com o usuário, e `$room` fica guardado.
+    const isDenied = () => defaultRoom !== undefined && !self.canUse(defaultRoom)
+    const defaultHandle = (leaving = false) => {
+      if (isTyped) {
+        throw new Error(
+          `Room '${room}' is a LiveRoom and cannot be the default room. Use this.$room(RoomClass, id).join()`,
+        )
+      }
+      if (!handle) throw new Error('No default room set')
+      if (isDenied() && !leaving) throw new LiveError('ROOM_DENIED', `The current user has no access to room '${room}'`)
+      return handle
+    }
+    const defaultState = () => (isDenied() ? {} : (handle?.state ?? {}))
 
     Object.defineProperties(proxyFn, {
       id: { get: () => self.room },
-      state: { get: () => defaultHandle?.state ?? {} },
+      state: { get: defaultState },
       join: {
-        value: (initialState?: Record<string, unknown>) => {
-          if (!defaultHandle) throw noDefaultRoom()
-          return defaultHandle.join(initialState)
-        },
+        value: (initialState?: Record<string, unknown>) => defaultHandle().join(initialState),
       },
       leave: {
-        value: () => {
-          if (!defaultHandle) throw noDefaultRoom()
-          return defaultHandle.leave()
-        },
+        value: () => defaultHandle(true).leave(),
       },
       emit: {
-        value: (event: string, data: unknown, options?: RoomEmitOptions) => {
-          if (!defaultHandle) throw noDefaultRoom()
-          return defaultHandle.emit(event, data, options)
-        },
+        value: (event: string, data: unknown, options?: RoomEmitOptions) => defaultHandle().emit(event, data, options),
       },
       on: {
-        value: (event: string, handler: (data: unknown) => void) => {
-          if (!defaultHandle) throw noDefaultRoom()
-          return defaultHandle.on(event, handler)
-        },
+        value: (event: string, handler: (data: unknown) => void) => defaultHandle().on(event, handler),
       },
       setState: {
-        value: (updates: Record<string, unknown>) => {
-          if (!defaultHandle) throw noDefaultRoom()
-          defaultHandle.setState(updates)
-        },
+        value: (updates: Record<string, unknown>) => defaultHandle().setState(updates),
       },
     })
 
     // Wrap the top-level proxy so $room.players reads from default room state
     const wrapped = defaultRoom
-      ? wrapWithStateProxy(
-          proxyFn,
-          () => self.ctx.roomManager.getRoomState(defaultRoom),
-          (updates) => self.setStateOf(defaultRoom, updates),
-        )
+      ? wrapWithStateProxy(proxyFn, defaultState, (updates) => defaultHandle().setState(updates))
       : proxyFn
 
     this._roomProxy = wrapped

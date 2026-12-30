@@ -11,12 +11,18 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 class Open extends LiveComponent<{ n: number }> {
   static componentName = 'Open'
   static defaultState = { n: 0 }
-  static publicActions = ['who', 'enter', 'say'] as const
+  static publicActions = ['who', 'enter', 'say', 'speak', 'leave'] as const
   async enter(id: string) {
     await this.$room(id).join()
   }
   say(text: string) {
     this.broadcast('msg', text)
+  }
+  speak(text: string) {
+    return this.$room.emit('msg', text)
+  }
+  async leave() {
+    await this.$room.leave()
   }
   who() {
     return this.$auth.session?.id ?? null
@@ -175,7 +181,7 @@ describe('a conexão muda de identidade', () => {
 
 describe('salas de uma conexão que muda de usuário', () => {
   /** Só a Ana e a Bia entram na diretoria. */
-  async function board(authorizing: () => Promise<void> = async () => {}) {
+  async function board(authorizing: () => Promise<unknown> = async () => {}) {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     const { server, connect } = await startServer({ components: [Open] })
     server.useAuth({
@@ -249,5 +255,71 @@ describe('salas de uma conexão que muda de usuário', () => {
     await ana.login()
     await joining
     expect(rooms(server, ana.id)).toEqual([])
+  })
+
+  it.each(['$room usado antes do logout', '$room usado só depois'])(
+    'sala do mount: ninguém fala nela enquanto não puder, e volta com o login (%s)',
+    async (when) => {
+      const { server, client } = await board()
+      const ana = await client('ana', 'diretoria')
+      const bia = await client('bia', 'diretoria')
+      const heard = () => bia.ofType('ROOM_EVENT').map((m) => m.data)
+      if (when.includes('antes')) await ana.call(ana.id, 'speak', 'um')
+      const before = heard()
+
+      for (const user of [undefined, 'caio']) {
+        await ana.login(user)
+        expect(await ana.call(ana.id, 'speak', 'invasão')).toMatchObject({
+          success: false,
+          error: "The current user has no access to room 'diretoria'",
+        })
+      }
+      server.roomManager.emitToRoom('diretoria', 'msg', 'segredo', bia.id)
+      await wait(0)
+      expect(heard()).toEqual(before)
+      expect(ana.ofType('ROOM_EVENT')).toEqual([])
+
+      await ana.login('ana')
+      expect(rooms(server, ana.id)).toEqual(['diretoria'])
+      expect(ana.ofType('ROOM_JOINED')).toMatchObject([{ componentId: ana.id, roomId: 'diretoria' }])
+      expect(await ana.call(ana.id, 'speak', 'voltei')).toMatchObject({ success: true })
+      await bia.call(bia.id, 'say', 'oi')
+      await wait(0)
+      expect(heard()).toEqual([...before, 'voltei'])
+      expect(ana.ofType('BROADCAST').map((m) => m.payload.data)).toEqual(['oi'])
+    },
+  )
+
+  it('não volta à sala do mount de onde já tinha saído', async () => {
+    const { server, client } = await board()
+    const ana = await client('ana', 'diretoria')
+    await ana.call(ana.id, 'leave')
+    await ana.login()
+    await ana.login('ana')
+    expect(rooms(server, ana.id)).toEqual([])
+  })
+
+  it.each([0, 5, 15])('logins seguidos, com %i ms entre eles: só fica na sala quem pode', async (gap) => {
+    const { server, client } = await board(() => wait(10))
+    const ana = await client('ana', 'diretoria')
+    for (const last of ['ana', undefined]) {
+      const first = ana.login(last ? undefined : 'ana')
+      await wait(gap)
+      await Promise.all([first, ana.login(last)])
+      const { result: user } = await ana.call(ana.id, 'who')
+      if (gap > 0) expect(user).toBe(last ?? null)
+      expect(rooms(server, ana.id)).toEqual(user === 'ana' ? ['diretoria'] : [])
+      expect((await ana.call(ana.id, 'speak', 'oi')).success).toBe(user === 'ana')
+    }
+  })
+
+  it('sala escolhida por uma action fica, mesmo que outro componente da página a tenha pedido', async () => {
+    const { server, client } = await board()
+    const ana = await client('ana')
+    await ana.call(ana.id, 'enter', 'diretoria')
+    const other = await ana.mount('Open')
+    await ana.send({ type: 'ROOM_JOIN', componentId: other, roomId: 'diretoria', payload: {} })
+    await ana.login()
+    expect([rooms(server, ana.id), rooms(server, other)]).toEqual([['diretoria'], []])
   })
 })

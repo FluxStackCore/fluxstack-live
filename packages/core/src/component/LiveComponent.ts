@@ -356,6 +356,16 @@ export abstract class LiveComponent<
     if (this.ws === ws) await this._roomProxyManager.refuse(roomId)
   }
 
+  /** @internal - O usuário atual pode estar na sala: volta, se tinha saído por `_refuseRoom`. */
+  public async _readmitRoom(roomId: string, ws: GenericWebSocket): Promise<void> {
+    if (this.ws === ws) await this._roomProxyManager.readmit(roomId)
+  }
+
+  /** @internal - Sala pedida pelo navegador para este componente, e não por uma action. */
+  public _wasRoomAsked(roomId: string): boolean {
+    return this._roomProxyManager.wasAsked(roomId)
+  }
+
   /** @internal - A conexão `from` saiu de um singleton que continua: as salas dele seguem por `to`. */
   public _replaceConnection(from: GenericWebSocket, to: GenericWebSocket): void {
     if (this.ws !== from) return
@@ -523,8 +533,7 @@ export abstract class LiveComponent<
 
   /** @internal - O navegador entrou ou saiu da sala com ROOM_JOIN/ROOM_LEAVE. */
   public _roomChanged(roomId: string, joined: boolean): void {
-    if (joined) this._roomProxyManager.announceJoin(roomId)
-    else this._roomProxyManager.announceLeave(roomId)
+    this._roomProxyManager.changedByClient(roomId, joined)
   }
 
   public destroy() {
