@@ -36,6 +36,7 @@ export type LiveErrorCode =
   // Só no cliente
   | 'NOT_CONNECTED'
   | 'NOT_MOUNTED'
+  /** Também no log do servidor: a conexão caiu durante o mount. */
   | 'CONNECTION_LOST'
   | 'TIMEOUT'
   /** O servidor não informou o código (versão antiga). */

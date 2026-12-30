@@ -151,6 +151,8 @@ export class ComponentRegistry {
   /** Com cluster, criar um singleton espera a rede: quem chega no meio aguarda o primeiro. */
   private creatingSingletons = new Map<string, Promise<void>>()
   private cluster?: IClusterAdapter | undefined
+  /** Conexões cuja limpeza já passou: o que fosse criado nelas nunca mais sairia. */
+  private closedConnections = new WeakSet<GenericWebSocket>()
 
   private authManager: LiveAuthManager
   private stateSignature: StateSignatureManager
@@ -408,6 +410,7 @@ export class ComponentRegistry {
       // Auth check
       const authContext = ws.data?.authContext || ANONYMOUS_CONTEXT
       const authResult = await this.authManager.authorizeComponent(authContext, ComponentClass.auth)
+      this.assertOpen(ws)
       if (!authResult.allowed) throw new LiveError('AUTH_DENIED', `AUTH_DENIED: ${authResult.reason}`)
 
       // Singleton check
@@ -420,6 +423,7 @@ export class ComponentRegistry {
       if (isSingleton) {
         if (this.cluster) {
           while (this.creatingSingletons.has(componentName)) await this.creatingSingletons.get(componentName)
+          this.assertOpen(ws)
           this.creatingSingletons.set(
             componentName,
             new Promise<void>((resolve) => {
@@ -488,12 +492,15 @@ export class ComponentRegistry {
         if (this.cluster) {
           clusterSingletonId = this._generateId ? this._generateId() : defaultGenerateId()
           const claim = await this.cluster.claimSingleton(componentName, clusterSingletonId)
+          if (claim.claimed && this.closedConnections.has(ws)) await this.cluster.releaseSingleton(componentName)
+          this.assertOpen(ws)
           if (!claim.claimed) {
             clusterSingletonId = null
             // Another server owns this singleton — create remote proxy
             const owner = await this.cluster.getSingletonOwner(componentName)
             if (owner) {
               const stored = await this.cluster.loadState(owner.componentId)
+              this.assertOpen(ws)
               const connId = ws.data?.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
               this.ensureWsData(ws, options?.userId)
 
@@ -653,7 +660,9 @@ export class ComponentRegistry {
       // Acesso negado é fluxo normal de autorização (ex.: página monta componente
       // protegido antes do login): aviso curto, sem stack. O cliente recebe o erro.
       const message = errorMessage(error)
-      if (isLiveError(error, 'AUTH_DENIED')) {
+      if (isLiveError(error, 'CONNECTION_LOST')) {
+        liveLog('lifecycle', null, `Mount de ${componentName} abandonado: a conexão caiu`)
+      } else if (isLiveError(error, 'AUTH_DENIED')) {
         liveWarn('lifecycle', null, `Mount de ${componentName} negado: ${message}`)
       } else {
         console.error(`Failed to mount component ${componentName}:`, error)
@@ -710,6 +719,7 @@ export class ComponentRegistry {
       // Auth check
       const authContext = ws.data?.authContext || ANONYMOUS_CONTEXT
       const authResult = await this.authManager.authorizeComponent(authContext, ComponentClass.auth)
+      this.assertOpen(ws)
       if (!authResult.allowed)
         return { success: false, error: `AUTH_DENIED: ${authResult.reason}`, code: 'AUTH_DENIED' }
       // O dono do estado, conferido abaixo, é comparado com este usuário. O cliente monta do zero.
@@ -784,6 +794,11 @@ export class ComponentRegistry {
     } catch (error) {
       return { success: false, error: errorMessage(error), code: errorCode(error, 'INTERNAL') }
     }
+  }
+
+  /** Chamar depois de cada await que antecede a criação de algo ligado à conexão. */
+  private assertOpen(ws: GenericWebSocket): void {
+    if (this.closedConnections.has(ws)) throw new LiveError('CONNECTION_LOST', 'Connection closed while mounting')
   }
 
   private ensureWsData(ws: GenericWebSocket, userId?: string): void {
@@ -1235,6 +1250,7 @@ export class ComponentRegistry {
   }
 
   cleanupConnection(ws: GenericWebSocket) {
+    this.closedConnections.add(ws)
     if (!ws.data?.components) return
 
     const componentsToCleanup = Array.from(ws.data.components.keys()) as string[]

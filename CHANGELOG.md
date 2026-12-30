@@ -29,6 +29,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Fixed
 
+- **core**: a connection lost while an asynchronous `authorize`, `authorizeRoom` or the cluster was answering left a component running on the server forever, with its `onMount` timers. The mount is now abandoned, and a singleton claimed in the cluster is released.
 - **vue**: a component refused for lack of login never tried again after the login.
 - **react**: a component refused to one user was not tried again when another one logged in without logging out first.
 - **react**: `useChunkedUpload` and `useLiveChunkedUpload` kept the component id and the callbacks of the first render, before the component was mounted: the upload was sent without a component and the server component was never told that it had finished.

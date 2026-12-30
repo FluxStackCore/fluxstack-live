@@ -800,10 +800,14 @@ export class LiveServer {
         code: 'UPLOAD_DENIED',
       }
     }
-    return this.fileUploadManager.startUpload(message, ws.data.userId, ws.data.connectionId, {
+    const { connectionId, userId } = ws.data
+    const result = await this.fileUploadManager.startUpload(message, userId, connectionId, {
       ...(upload === true ? {} : upload),
       remoteAddress: ws.remoteAddress ?? '',
     })
+    // Caiu durante o await: os uploads dela já tinham sido cancelados.
+    if (!this.open.has(connectionId)) this.fileUploadManager.cancelConnectionUploads(connectionId)
+    return result
   }
 
   private async handleClose(ws: GenericWebSocket, _code: number, _reason: string): Promise<void> {

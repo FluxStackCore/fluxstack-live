@@ -60,6 +60,10 @@ abstract class LiveComponent<TState, TPrivate> {
 | `deepDiffDepth` | `3` | profundidade máx. da recursão do diff |
 | `serverOnlyRoomState` | `false` | rejeita `ROOM_STATE_SET` vindo do client |
 
+> **Mount e queda:** o mount espera `authorize`, `authorizeRoom` e o cluster. `cleanupConnection` marca a
+> conexão como encerrada, e `assertOpen()` depois de cada um desses awaits abandona o mount (ou a
+> re-hidratação) com `CONNECTION_LOST`. Await novo antes de criar o componente precisa da mesma conferência.
+
 ### 1.3 Lifecycle hooks (todos `protected`, no-op por padrão) — `LiveComponent.ts:287-295`
 
 `onConnect()` · `onMount(): void|Promise` · `onDisconnect()` · `onDestroy()` ·
