@@ -155,8 +155,9 @@ export class MemoryLink implements ClientTransport {
     void config.onClose(this.socket, 1006, '')
     this.handlers.onClose(1006, 'queda')
   }
+  /** Como num WebSocket: o que já foi enviado chega antes do fechamento. */
   close() {
-    this.drop()
+    setTimeout(() => this.drop(), 0)
   }
 }
 
