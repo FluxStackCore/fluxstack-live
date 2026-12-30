@@ -2,6 +2,7 @@
 // testar quedas de conexão sem abrir porta.
 import { LiveServer } from '../packages/core/src/server/LiveServer'
 import { LiveComponent } from '../packages/core/src/component/LiveComponent'
+import type { LiveComponentClass } from '../packages/core/src/component/types'
 import { AuthenticatedContext, ANONYMOUS_CONTEXT } from '../packages/core/src/auth/LiveAuthContext'
 import type { LiveAuthContext, LiveAuthProvider } from '../packages/core/src/auth/types'
 import type { GenericWebSocket, WebSocketConfig } from '../packages/core/src/transport/types'
@@ -65,7 +66,8 @@ let config: WebSocketConfig
 /** Conexões abertas desde o `startMemoryServer`, em ordem. */
 export const links: MemoryLink[] = []
 
-export async function startMemoryServer(): Promise<LiveServer> {
+/** `extra`: componentes só daquele arquivo de teste. */
+export async function startMemoryServer(extra: LiveComponentClass[] = []): Promise<LiveServer> {
   links.length = 0
   const server = new LiveServer({
     transport: {
@@ -74,7 +76,7 @@ export async function startMemoryServer(): Promise<LiveServer> {
       },
       registerHttpRoutes() {},
     },
-    components: [Counter, Private, OnlyAna, Board, Files],
+    components: [Counter, Private, OnlyAna, Board, Files, ...extra],
     fileUpload: { assembleFile: async (upload) => `/ok/${upload.filename}` },
     stateSignature: { renewInterval: 1 },
   })

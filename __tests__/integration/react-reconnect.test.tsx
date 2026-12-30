@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } 
 import type { Root } from 'react-dom/client'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { LiveServer } from '../../packages/core/src/server/LiveServer'
-import type { LiveConnectionOptions } from '../../packages/client/src/connection'
+import { MOUNT_TIMEOUT_MS, type LiveConnectionOptions } from '../../packages/client/src/connection'
 import { LiveComponentsProvider, useLiveComponents } from '../../packages/react/src/LiveComponentsProvider'
 import { useLiveComponent } from '../../packages/react/src/hooks/useLiveComponent'
 import { useLiveChunkedUpload } from '../../packages/react/src/hooks/useLiveChunkedUpload'
@@ -306,11 +306,11 @@ describe('React: problema durante o mount', () => {
     LosesFirstMount.onMount = () => {}
     await render(<Use component="Counter" />, { transport })
     await until(() => !!live.Counter)
-    await new Promise((r) => setTimeout(r, 5200))
+    await new Promise((r) => setTimeout(r, MOUNT_TIMEOUT_MS + 200))
     expect(live.Counter!.$status).toBe('error')
     links[0]!.drop()
     await until(() => mounted('Counter'))
-  }, 15_000)
+  }, 20_000)
 })
 
 describe('React: singleton usado duas vezes na página', () => {
