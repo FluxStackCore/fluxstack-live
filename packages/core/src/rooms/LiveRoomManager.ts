@@ -9,7 +9,7 @@ import { queuePreSerialized, sendBinaryImmediate } from '../transport/WsSendBatc
 import { liveLog } from '../debug/LiveLogger'
 import { MAX_ROOM_STATE_SIZE, ROOM_NAME_REGEX } from '../protocol/constants'
 import type { IRoomPubSubAdapter } from './adapters'
-import { computeDeepDiff, deepAssign } from '../utils/deepDiff'
+import { assignOwned, computeDeepDiff, isSameValue, toOwned } from '../utils/deepDiff'
 import type { AnyLiveRoom, LiveRoom, LiveRoomOptions, RoomLeaveContext } from './LiveRoom'
 import type { LiveRoomManagerInterface, RoomJoinExtra, RoomJoinOptions, RoomJoinOutcome } from '../component/context'
 import type { RoomRegistry } from './RoomRegistry'
@@ -267,7 +267,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       room = {
         id: roomId,
         // initialState vem de ROOM_JOIN (payload do cliente) ou do servidor
-        state: isPlainRecord(initialState) ? initialState : {},
+        state: isPlainRecord(initialState) ? toOwned(undefined, initialState) : {},
         members: new Map(),
         createdAt: now,
         lastActivity: now,
@@ -317,7 +317,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     room.serverOnlyState = true
     if (!room.clientState) return
     room.clientState = false
-    const state = isPlainRecord(initialState) ? initialState : {}
+    const state = isPlainRecord(initialState) ? toOwned(undefined, initialState) : {}
     const changes: Record<string, unknown> = { ...state }
     for (const key of Object.keys(room.state)) if (!(key in state)) changes[key] = null
     room.state = state
@@ -826,20 +826,20 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       actualChanges = diff
 
       // Mutate in-place with recursive merge
-      deepAssign(room.state, actualChanges)
+      assignOwned(room.state, toOwned(room.state, actualChanges))
     } else {
       // Shallow diff: reference equality
       actualChanges = {}
       let hasChanges = false
       for (const key of Object.keys(patch)) {
-        if (room.state[key] !== patch[key]) {
+        if (!isSameValue(room.state[key], patch[key])) {
           actualChanges[key] = patch[key]
           hasChanges = true
         }
       }
       if (!hasChanges) return
 
-      Object.assign(room.state, actualChanges)
+      for (const key of Object.keys(actualChanges)) room.state[key] = toOwned(room.state[key], actualChanges[key])
     }
 
     // Size check: recalculate actual size every 10 updates to prevent drift,

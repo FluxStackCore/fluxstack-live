@@ -5,7 +5,7 @@
 
 import type { GenericWebSocket } from '../../transport/types'
 import type { ComponentState } from '../../protocol/messages'
-import { computeDeepDiff, deepAssign } from '../../utils/deepDiff'
+import { assignOwned, computeDeepDiff, isSameValue, registerCopy, toOwned } from '../../utils/deepDiff'
 import { liveWarn } from '../../debug/LiveLogger'
 import { errorMessage } from '../../utils/errors'
 
@@ -58,10 +58,16 @@ export class ComponentStateManager<TState = ComponentState> {
     this._deepDiff = opts.deepDiff ?? true
     this._deepDiffDepth = opts.deepDiffDepth ?? 3
     this._recursiveProxy = opts.recursiveProxy ?? false
-    // When deepDiff is enabled, deep-clone initialState so deepAssign
-    // doesn't mutate shared references (e.g. static defaultState).
-    this._state = this._deepDiff ? structuredClone(opts.initialState) : opts.initialState
+    // O estado inicial inclui `static defaultState`, que é de todas as instâncias.
+    this._state = this._deepDiff ? structuredClone(opts.initialState) : this.copyFields(opts.initialState)
     this._proxyState = this.createStateProxy(this._state)
+  }
+
+  /** Copia campo a campo: no topo, um campo `undefined` continua existindo. */
+  private copyFields(state: TState): TState {
+    const copy = { ...state } as Record<string, unknown>
+    for (const key of Object.keys(copy)) copy[key] = toOwned(undefined, copy[key])
+    return copy as TState
   }
 
   get rawState(): TState {
@@ -90,9 +96,10 @@ export class ComponentStateManager<TState = ComponentState> {
     return new Proxy(state as Record<PropertyKey, unknown>, {
       set(target, prop, value) {
         const oldValue = target[prop]
-        if (oldValue !== value) {
-          target[prop] = value
-          const changes = { [prop]: value } as Partial<TState>
+        if (!isSameValue(oldValue, value)) {
+          const owned: unknown = toOwned(oldValue, value)
+          target[prop] = owned
+          const changes = { [prop]: owned } as Partial<TState>
           // Objeto inteiro trocado: o cliente aplica o delta com merge profundo,
           // então mandar o objeto novo cru deixaria chaves antigas vivas lá.
           // Com deepDiff, emite o diff (remoções viram null), como o setState.
@@ -100,11 +107,11 @@ export class ComponentStateManager<TState = ComponentState> {
             self._deepDiff &&
             typeof prop === 'string' &&
             isPlainObjectOrArray(oldValue) &&
-            isPlainObjectOrArray(value) &&
+            isPlainObjectOrArray(owned) &&
             !Array.isArray(oldValue) &&
-            !Array.isArray(value)
+            !Array.isArray(owned)
           ) {
-            const diff = computeDeepDiff({ [prop]: oldValue }, { [prop]: value }, 0, self._deepDiffDepth)
+            const diff = computeDeepDiff({ [prop]: oldValue }, { [prop]: owned }, 0, self._deepDiffDepth)
             if (diff === null) return true // igual em valor: nada a sincronizar
             self.emitDelta(diff as Partial<TState>)
           } else {
@@ -153,7 +160,7 @@ export class ComponentStateManager<TState = ComponentState> {
     /** Emit a delta for the nested mutation: snapshot the root, run the mutation,
      *  diff before/after, and emit only the changed sub-tree under rootKey. */
     const withDelta = (mutate: () => void) => {
-      const before = structuredClone(self.bag[rootKey])
+      const before = toOwned(undefined, self.bag[rootKey])
       mutate()
       const after = self.bag[rootKey]
       const subDiff = self._deepDiff
@@ -181,7 +188,7 @@ export class ComponentStateManager<TState = ComponentState> {
       set(target, prop, value) {
         if (target[prop] === value) return true
         withDelta(() => {
-          target[prop] = value
+          target[prop] = toOwned(undefined, value)
         })
         return true
       },
@@ -194,6 +201,7 @@ export class ComponentStateManager<TState = ComponentState> {
       },
     })
     this._childProxies.set(obj, proxy)
+    registerCopy(proxy, obj)
     return proxy
   }
 
@@ -262,7 +270,7 @@ export class ComponentStateManager<TState = ComponentState> {
       const changes: Record<string, unknown> = {}
       hasChanges = false
       for (const key of Object.keys(patch)) {
-        if (this.bag[key] !== patch[key]) {
+        if (!isSameValue(this.bag[key], patch[key])) {
           changes[key] = patch[key]
           hasChanges = true
         }
@@ -272,9 +280,10 @@ export class ComponentStateManager<TState = ComponentState> {
 
     if (!hasChanges) return
 
-    // Apply changes to internal state
+    // Apply changes to internal state (o delta aponta para as cópias, não para o objeto recebido)
+    actualChanges = this.ownChanges(actualChanges)
     if (this._deepDiff) {
-      deepAssign(this.bag, actualChanges)
+      assignOwned(this.bag, actualChanges)
     } else {
       Object.assign(this._state as object, actualChanges)
     }
@@ -292,12 +301,18 @@ export class ComponentStateManager<TState = ComponentState> {
     }
   }
 
+  private ownChanges(changes: Partial<TState>): Partial<TState> {
+    const owned: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(changes)) owned[key] = toOwned(this.bag[key], value)
+    return owned as Partial<TState>
+  }
+
   sendBinaryDelta(delta: Partial<TState>, encoder: (delta: Partial<TState>) => Uint8Array): void {
     const incoming = delta as Record<string, unknown>
     const changes: Record<string, unknown> = {}
     let hasChanges = false
     for (const key of Object.keys(incoming)) {
-      if (this.bag[key] !== incoming[key]) {
+      if (!isSameValue(this.bag[key], incoming[key])) {
         changes[key] = incoming[key]
         hasChanges = true
       }
@@ -305,8 +320,8 @@ export class ComponentStateManager<TState = ComponentState> {
 
     if (!hasChanges) return
 
-    Object.assign(this.bag, changes)
-    const actualChanges = changes as Partial<TState>
+    const actualChanges = this.ownChanges(changes as Partial<TState>)
+    Object.assign(this.bag, actualChanges)
 
     const payload = encoder(actualChanges)
 

@@ -91,8 +91,12 @@ A peça mais sutil do sistema, e **já corrigida** (era o bug #7/#8 de abril):
 | `undefined` | **skip** (JSON o removeria) | **skip** |
 | arrays/objetos não-plain | compara por **referência** (`===`) | idem |
 
-`deepAssign` aplica a inversa. Plain objects passam por `structuredClone()` antes
-de atribuir, para quebrar aliasing que corromperia diffs futuros (fix #13).
+`deepAssign` aplica a inversa.
+
+**Posse (0.12.0):** tudo que entra no estado (proxy, `setState`, `defaultState`, estado de sala) passa por
+`toOwned()`, que copia objetos planos e arrays e reaproveita do valor atual o que não mudou. Funções,
+instâncias de classe, `Date` e `Map` seguem por referência. A cópia lembra de onde veio (`isSameValue`):
+atribuir de novo a mesma referência só emite delta se o conteúdo mudou.
 Guarda contra referência circular via `seen` Set.
 
 > **Footgun documentado:** updates nested têm de ser **objetos completos**. Passar
