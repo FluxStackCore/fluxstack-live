@@ -69,6 +69,8 @@ app.listen(3000)
 | `this.$private` | Never sees it                                                                                     |
 | `this.$auth`    | Sees who is logged in. Set by the server's auth provider, cannot be changed                       |
 
+The list is also valid for the initial state sent by the page (`Live.use(Chat, { initialState })`): the other fields start from `defaultState`. To accept a field only when mounting, use `static mountFields = ['username']`.
+
 ## Who may do what
 
 ```ts

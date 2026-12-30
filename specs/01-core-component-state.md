@@ -29,6 +29,8 @@ abstract class LiveComponent<TState, TPrivate> {
   static actionAuth?: LiveActionAuthMap            // auth por action
   static actionSchemas?: Record<string, ZodLike>   // valida payload (safeParse)
   static actionRateLimit?: { maxCalls, windowMs, perAction? }
+  static updatableFields?: readonly string[]       // o que o cliente grava (mount, PROPERTY_UPDATE, setValue)
+  static mountFields?: readonly string[]           // o que ele define só no mount, além de updatableFields
   static upload?: boolean | { maxSize?, types? }   // sem isto, uploads são recusados (ver 03 §1.5)
   static singleton?: boolean                       // 1 instância p/ todos
   static logging?: boolean | LogCategory[]         // silencioso por padrão

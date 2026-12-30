@@ -163,6 +163,8 @@ export class ComponentRegistry {
   private signatureRenewer: SignedStateRenewer
   /** Por componente: nome usado em `__componentName` e última versão assinada. */
   private signatureMeta = new Map<string, { name: string; version: number }>()
+  /** Avisos de desenvolvimento já dados (`componente.campo`). */
+  private warnedProps = new Set<string>()
 
   constructor(deps: ComponentRegistryDeps) {
     this.authManager = deps.authManager
@@ -409,11 +411,12 @@ export class ComponentRegistry {
 
       // Singleton check
       const isSingleton = ComponentClass.singleton === true
+      // Num singleton as props viriam de quem montou primeiro, e o estado é de todos.
+      let initial = isSingleton
+        ? (options?.singletonSeed ?? {})
+        : this.clientInitialState(ComponentClass, componentName, initialState, props)
       let clusterSingletonId: string | null = null
       if (isSingleton) {
-        // As props vêm do navegador de quem montou primeiro; o estado é de todos.
-        props = options?.singletonSeed ?? {}
-
         if (this.cluster) {
           while (this.creatingSingletons.has(componentName)) await this.creatingSingletons.get(componentName)
           this.creatingSingletons.set(
@@ -518,13 +521,12 @@ export class ComponentRegistry {
 
           // Failover recovery: recovered state from adapter takes priority over client props
           if (isRecord(claim.recoveredState)) {
-            props = { ...props, ...claim.recoveredState }
+            initial = { ...initial, ...claim.recoveredState }
           }
         }
       }
 
-      // Create component with merged state (props may include recovered cluster state)
-      const component = new ComponentClass({ ...initialState, ...props }, ws, constructorOptions(options))
+      const component = new ComponentClass({ ...initialState, ...initial }, ws, constructorOptions(options))
       component.setAuthContext(authContext)
 
       // Cluster singleton: replace auto-generated ID with the one used for the atomic claim
@@ -963,6 +965,49 @@ export class ComponentRegistry {
     if (!component) throw new LiveError('COMPONENT_NOT_FOUND', `Component '${componentId}' not found`)
     this.assertClientWritable(component.constructor as LiveComponentClass, property)
     component.setState?.({ [property]: value })
+  }
+
+  /**
+   * Das props que o navegador mandou no mount, só o que ele pode definir. Não recusa o
+   * mount: os clientes mandam sempre o `defaultState` inteiro.
+   */
+  private clientInitialState(
+    componentClass: LiveComponentClass,
+    componentName: string,
+    definitionState: Record<string, unknown>,
+    props: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const defaults: Record<string, unknown> = { ...componentClass.defaultState, ...definitionState }
+    const { updatableFields, mountFields } = componentClass
+    const allowed = mountFields ? [...mountFields, ...(updatableFields ?? [])] : updatableFields
+    const accepted: Record<string, unknown> = {}
+    for (const [field, value] of Object.entries(props)) {
+      const known = Object.hasOwn(defaults, field) && !field.startsWith('$')
+      if (known && (!allowed || allowed.includes(field))) accepted[field] = value
+      else this.warnDroppedProp(componentName, field, value, defaults, known)
+    }
+    return accepted
+  }
+
+  private warnDroppedProp(
+    componentName: string,
+    field: string,
+    value: unknown,
+    defaults: Record<string, unknown>,
+    known: boolean,
+  ): void {
+    if (process.env.NODE_ENV === 'production') return
+    if (known && JSON.stringify(value) === JSON.stringify(defaults[field])) return
+    const name = field.slice(0, 100)
+    const key = `${componentName}.${name}`
+    if (this.warnedProps.has(key) || this.warnedProps.size >= 1000) return
+    this.warnedProps.add(key)
+    console.warn(
+      `[live] Mount of '${componentName}' ignored the initial value of '${name}' sent by the browser. ` +
+        (known
+          ? `To accept it, add the field to 'static mountFields' (only on mount) or 'static updatableFields'.`
+          : `Only fields of 'static defaultState' (and without the '$' prefix) can be sent.`),
+    )
   }
 
   private assertClientWritable(componentClass: LiveComponentClass, property: string): void {

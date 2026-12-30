@@ -39,6 +39,7 @@ export interface LiveComponentStatics {
   componentName?: string
   defaultState?: object
   updatableFields?: readonly string[]
+  mountFields?: readonly string[]
   upload?: boolean | LiveComponentUpload
   publicActions?: readonly string[]
   auth?: LiveComponentAuth
@@ -110,10 +111,19 @@ export abstract class LiveComponent<
   static defaultState: object
 
   /**
-   * Campos que o cliente pode escrever via PROPERTY_UPDATE.
-   * Quando ausente, vale a lista de chaves de `defaultState`.
+   * Campos que o cliente pode escrever, no estado inicial (`Live.use(X, { initialState })`)
+   * e depois de montado. Quando ausente, vale a lista de chaves de `defaultState`.
    */
   static updatableFields?: readonly string[]
+
+  /**
+   * Campos que o cliente pode definir só ao montar, além de `updatableFields`.
+   *
+   * @example
+   * static updatableFields = []
+   * static mountFields = ['username']
+   */
+  static mountFields?: readonly string[]
 
   /**
    * Aceita arquivos enviados pelo navegador. Sem isto, todo upload é recusado.

@@ -243,8 +243,10 @@ abstract class LiveComponent<
   static componentName: string
   /** Default initial state for new instances */
   static defaultState: object
-  /** Fields the client may write via PROPERTY_UPDATE. Default: the keys of defaultState */
+  /** Fields the client may write, in the mount's initial state and later. Default: the keys of defaultState */
   static updatableFields?: readonly string[]
+  /** Fields the client may set only on mount, besides updatableFields */
+  static mountFields?: readonly string[]
   /** Accept file uploads from whoever mounted the component. Without it they are refused (UPLOAD_DENIED) */
   static upload?: boolean | { maxSize?: number; types?: readonly string[] }
   /** List of action methods callable from the client */

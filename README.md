@@ -198,7 +198,7 @@ Register both: `new LiveServer({ transport, components: [LiveChat], rooms: [Chat
 ## Security
 
 - A browser can call only the methods in `publicActions`.
-- It can write only the fields in `updatableFields`. If you leave that out, every field of `defaultState` is writable, so set it.
+- It can write only the fields in `updatableFields`. If you leave that out, every field of `defaultState` is writable, so set it. `static mountFields` adds fields it can set only when mounting.
 - Login, roles, permissions and custom checks go in `static auth` and `static actionAuth`.
 - `static actionSchemas` validates payloads, `static actionRateLimit` limits calls, and `allowedOrigins` restricts who connects.
 - Uploads are refused until a component declares `static upload`.

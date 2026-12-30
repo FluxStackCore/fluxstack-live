@@ -14,8 +14,11 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: anonymous uploads also count against a quota per IP (`fileUpload.maxBytesPerIp`, 500 MB a day), so reconnecting no longer resets it. New limits for uploads in progress: `maxActiveUploads` (1000), `maxActiveUploadsPerClient` (100, per user or IP) and `maxActiveBytes` (1 GB). Simultaneous requests can no longer pass the same quota together, nor write the same file twice.
 - **core / elysia / express / fastify**: over SSE and HTTP the address of a connection is the one of the socket. Before it was the `x-real-ip` header, which any client can send. **Behind a proxy**, every visitor shares the proxy's address: pass `getRemoteAddress(request, socketAddress)` in `sse` and `http` to read the header your proxy overwrites, or raise `maxBytesPerIp`.
 
+- **core**: **breaking** — the initial state sent on mount follows `updatableFields`, like every other write from the browser. Before, a forged mount could set `isAdmin` or `credits`. Fields that are not in `defaultState`, or that start with `$`, are dropped. The mount is not refused; in development the server warns once per field when it drops a value different from the default. **What to do:** if a component has `updatableFields` and receives other fields through `initialState` (`Live.use(Chat, { initialState: { username } })`), list them in the new `static mountFields = ['username']`. Resuming a signed state after a reconnection does not change.
+
 ### Added
 
+- **core**: `static mountFields` lists the fields the browser may set only while mounting, besides `updatableFields`.
 - **core**: `fileUpload.publicPath` is the public address of `uploadsDir` in the returned `fileUrl` (default `/uploads`, as before).
 - **express / fastify**: the helpers accept `fileUpload`.
 - **client**: `ChunkedUploader.setComponentId(id)`.
