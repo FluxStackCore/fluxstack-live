@@ -14,11 +14,14 @@ import { ElysiaTransport } from '../index'
 class SseEcho extends LiveComponent<{ count: number; text: string }> {
   static componentName = 'SseEcho'
   static defaultState = { count: 0, text: '' }
-  static publicActions = ['increment', 'echo'] as const
+  static publicActions = ['increment', 'echo', 'address'] as const
 
   increment(payload: { by?: number } = {}) {
     this.state.count += payload.by ?? 1
     return this.state.count
+  }
+  address() {
+    return this.ws.remoteAddress
   }
   echo(payload: { text: string }) {
     this.state.text = payload.text
@@ -94,6 +97,9 @@ describe('ElysiaTransport — SSE sobre HTTP real', () => {
       payload: { text },
     } as never)
     expect(res.result).toBe(text)
+
+    const address = await conn.sendMessageAndWait({ type: 'CALL_ACTION', componentId, action: 'address' } as never)
+    expect(address.result).toMatch(/127\.0\.0\.1$/)
 
     for (let i = 0; i < 5; i++) {
       await conn.sendMessageAndWait({ type: 'CALL_ACTION', componentId, action: 'increment', payload: {} } as never)

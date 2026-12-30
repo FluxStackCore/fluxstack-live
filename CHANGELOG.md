@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [Unreleased]
+
+### Security
+
+- **core**: **breaking** — uploads are off until a component asks for them. `FILE_UPLOAD_START` needs the `componentId` of a component mounted on the same connection (so `static auth` applies) whose class declares `static upload = true`, or `{ maxSize, types }`. Before, any anonymous connection could store files, even in applications without uploads. **What to do:** add `static upload` to every component that receives files; without it the answer is `UPLOAD_DENIED` and says so.
+- **core**: anonymous uploads also count against a quota per IP (`fileUpload.maxBytesPerIp`, 500 MB a day), so reconnecting no longer resets it. New limits for uploads in progress: `maxActiveUploads` (1000), `maxActiveUploadsPerClient` (100, per user or IP) and `maxActiveBytes` (1 GB). Simultaneous requests can no longer pass the same quota together, nor write the same file twice.
+- **core / elysia / express / fastify**: over SSE and HTTP the address of a connection is the one of the socket. Before it was the `x-real-ip` header, which any client can send. **Behind a proxy**, every visitor shares the proxy's address: pass `getRemoteAddress(request, socketAddress)` in `sse` and `http` to read the header your proxy overwrites, or raise `maxBytesPerIp`.
+
+### Added
+
+- **core**: `fileUpload.publicPath` is the public address of `uploadsDir` in the returned `fileUrl` (default `/uploads`, as before).
+- **express / fastify**: the helpers accept `fileUpload`.
+- **client**: `ChunkedUploader.setComponentId(id)`.
+
+### Fixed
+
+- **react**: `useChunkedUpload` and `useLiveChunkedUpload` kept the component id and the callbacks of the first render, before the component was mounted: the upload was sent without a component and the server component was never told that it had finished.
+
 ## [0.11.1]
 
 ### Fixed

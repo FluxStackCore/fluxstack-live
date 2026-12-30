@@ -245,6 +245,8 @@ abstract class LiveComponent<
   static defaultState: object
   /** Fields the client may write via PROPERTY_UPDATE. Default: the keys of defaultState */
   static updatableFields?: readonly string[]
+  /** Accept file uploads from whoever mounted the component. Without it they are refused (UPLOAD_DENIED) */
+  static upload?: boolean | { maxSize?: number; types?: readonly string[] }
   /** List of action methods callable from the client */
   static publicActions?: readonly string[]
   /** Component-level auth requirements */
@@ -1029,17 +1031,22 @@ interface FileUploadConfig {
   maxUploadSize?: number        // Default: 50 MB
   chunkTimeout?: number         // Default: 30s
   maxBytesPerUser?: number      // Per-user upload quota. Default: 500 MB
+  maxBytesPerIp?: number        // Quota per IP for anonymous connections. Default: 500 MB
+  maxActiveUploads?: number     // Uploads in progress on the server. Default: 1000
+  maxActiveUploadsPerClient?: number // ...per user or IP. Default: 100
+  maxActiveBytes?: number       // Sum of the uploads in progress (kept in memory). Default: 1 GB
   quotaResetInterval?: number   // Quota reset interval. Default: 24h
   allowedTypes?: string[]       // Allowed MIME types (e.g. ['image/png', 'image/jpeg']). Default: common images, PDF, text, JSON, zip/gzip
   blockedExtensions?: string[]  // Blocked file extensions
   uploadsDir?: string           // Upload directory. Default: './uploads'
+  publicPath?: string           // Public address of uploadsDir in the returned fileUrl. Default: '/uploads'
   assembleFile?: (upload: ActiveUpload) => Promise<string>  // Custom file assembly
 }
 
 class FileUploadManager {
   constructor(config?: FileUploadConfig)
 
-  async startUpload(message: FileUploadStartMessage, userId?: string): Promise<{ success: boolean; error?: string }>
+  async startUpload(message: FileUploadStartMessage, userId?: string, connectionId?: string, options?: UploadStartOptions): Promise<{ success: boolean; error?: string; code?: AnyLiveErrorCode }>
   async receiveChunk(message: FileUploadChunkMessage, binaryData?: Buffer | null): Promise<FileUploadProgressResponse | null>
   async completeUpload(message: FileUploadCompleteMessage): Promise<FileUploadCompleteResponse>
 
@@ -1388,6 +1395,7 @@ Chunked upload with adaptive chunk sizing:
 ```typescript
 class ChunkedUploader {
   constructor(componentId: string, options: ChunkedUploadOptions)
+  setComponentId(componentId: string): void
   async uploadFile(file: File): Promise<void>
   cancelUpload(): void
   reset(): void

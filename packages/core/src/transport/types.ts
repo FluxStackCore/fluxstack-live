@@ -98,7 +98,8 @@ export interface WebSocketConfig {
 export interface RawHttpRoute {
   method: 'GET' | 'POST'
   path: string
-  handler: (request: Request) => Response | Promise<Response>
+  /** `remoteAddress`: IP do socket, que a Request padrão não traz. O adapter informa. */
+  handler: (request: Request, remoteAddress?: string) => Response | Promise<Response>
   metadata?: RouteMetadata
 }
 

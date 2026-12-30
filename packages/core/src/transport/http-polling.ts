@@ -35,8 +35,8 @@ export interface HttpPollingTransportOptions {
   maxBufferedBytes?: number
   /** Tamanho máximo do corpo de um POST. Default: 4MB */
   maxMessageSize?: number
-  /** Extrai o IP do cliente (Request padrão não expõe). */
-  getRemoteAddress?: (request: Request) => string
+  /** IP do cliente. Default: o do socket. Ver `SseTransportOptions.getRemoteAddress`. */
+  getRemoteAddress?: (request: Request, socketAddress: string) => string
 }
 
 /** Frame entregue no corpo do poll. */
@@ -158,7 +158,7 @@ export class HttpPollingHub {
   private readonly sessionTimeoutMs: number
   private readonly maxBufferedBytes: number
   private readonly maxMessageSize: number
-  private readonly getRemoteAddress: (request: Request) => string
+  private readonly getRemoteAddress: (request: Request, socketAddress: string) => string
   private sweeper: ReturnType<typeof setInterval> | null = null
 
   constructor(
@@ -170,7 +170,7 @@ export class HttpPollingHub {
     this.sessionTimeoutMs = Math.max(options.sessionTimeoutMs ?? 45000, this.pollTimeoutMs + 1000)
     this.maxBufferedBytes = options.maxBufferedBytes ?? 4 * 1024 * 1024
     this.maxMessageSize = options.maxMessageSize ?? 4 * 1024 * 1024
-    this.getRemoteAddress = options.getRemoteAddress ?? ((req) => req.headers.get('x-real-ip') ?? '')
+    this.getRemoteAddress = options.getRemoteAddress ?? ((_req, socketAddress) => socketAddress)
   }
 
   routes(): RawHttpRoute[] {
@@ -178,7 +178,7 @@ export class HttpPollingHub {
       {
         method: 'GET',
         path: this.path,
-        handler: (req) => this.handleConnect(req),
+        handler: (req, address) => this.handleConnect(req, address),
         metadata: {
           tags: ['Live'],
           summary: 'Abrir conexão por HTTP',
@@ -225,12 +225,12 @@ export class HttpPollingHub {
   }
 
   /** GET: abre a sessão. O CONNECTION_ESTABLISHED fica na fila para o 1º poll. */
-  handleConnect(request: Request): Response {
+  handleConnect(request: Request, socketAddress = ''): Response {
     const token = randomToken()
     const origin = request.headers.get('origin') ?? undefined
     const socket = new PollingSocket(
       token,
-      this.getRemoteAddress(request),
+      this.getRemoteAddress(request, socketAddress),
       origin,
       this.maxBufferedBytes,
       (s, code, reason) => {

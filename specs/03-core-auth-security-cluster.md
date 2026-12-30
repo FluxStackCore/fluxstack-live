@@ -125,6 +125,16 @@ PDF/ZIP/GZIP) · extensões bloqueadas (`.exe .sh .dll .ps1 .vbs .js`) · **dupl
 extensão** (`.bat.txt` bloqueado se `.bat` na lista) · **quota por usuário**
 (default 500MB/dia). Montagem via hook `assembleFile` ou fs.
 
+- **Quem pode:** `FILE_UPLOAD_START` exige o `componentId` de um componente montado **nesta**
+  conexão (logo, já aprovado por `static auth`) cuja classe declare `static upload = true` ou
+  `{ maxSize, types }`. Sem componente: `COMPONENT_NOT_FOUND`; sem a declaração: `UPLOAD_DENIED`.
+- **Cotas:** logado, por usuário; anônimo, por conexão **e por IP** (`maxBytesPerIp`; IPv6 conta por /64).
+  Em andamento: `maxActiveUploads`, `maxActiveUploadsPerClient`, `maxActiveBytes` (`RATE_LIMITED`).
+- **IP:** `ws.remoteAddress`. Em SSE/HTTP o adapter passa o do socket; atrás de proxy use
+  `getRemoteAddress(request, socketAddress)`. No WebSocket ainda não há como ler o header do proxy
+  (exceto no Fastify com `trustProxy`).
+- **URL:** `${publicPath}/<uuid>.<ext>`; `publicPath` default `/uploads`. Quem serve é a aplicação.
+
 ### 1.6 Rate limit — token bucket — `connection/RateLimiter.ts:20-44`
 
 Por conexão: `refillRate` tokens/s, cap. `tryConsume(count)` rejeita inputs

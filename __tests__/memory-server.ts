@@ -38,6 +38,23 @@ export class Board extends LiveComponent<CounterState> {
   }
 }
 
+/** O que `useLiveChunkedUpload` espera do componente do servidor. */
+export class Files extends LiveComponent<{ fileUrl: string; progress: number }> {
+  static componentName = 'Files'
+  static defaultState = { fileUrl: '', progress: 0 }
+  static publicActions = ['startUpload', 'updateProgress', 'completeUpload', 'failUpload', 'reset'] as const
+  static upload = true
+  startUpload() {}
+  updateProgress(p: { progress: number }) {
+    this.state.progress = p.progress
+  }
+  completeUpload(p: { fileUrl: string }) {
+    this.state.fileUrl = p.fileUrl
+  }
+  failUpload() {}
+  reset() {}
+}
+
 let config: WebSocketConfig
 /** Conexões abertas desde o `startMemoryServer`, em ordem. */
 export const links: MemoryLink[] = []
@@ -51,7 +68,8 @@ export async function startMemoryServer(): Promise<LiveServer> {
       },
       registerHttpRoutes() {},
     },
-    components: [Counter, Private, Board],
+    components: [Counter, Private, Board, Files],
+    fileUpload: { assembleFile: async (upload) => `/ok/${upload.filename}` },
     stateSignature: { renewInterval: 1 },
   })
   await server.start()

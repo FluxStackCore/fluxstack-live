@@ -7,6 +7,7 @@ export { LiveServer, type LiveServerOptions } from './server/LiveServer'
 
 // ===== LiveComponent Base Class =====
 export { LiveComponent, EMIT_OVERRIDE_KEY } from './component/LiveComponent'
+export type { LiveComponentUpload } from './component/LiveComponent'
 export type { ActionCaller } from './component/managers/ActionSecurityManager'
 
 // ===== Transport Types (for adapter authors) =====

@@ -662,11 +662,7 @@ export class LiveServer {
 
         // File upload messages
         case 'FILE_UPLOAD_START': {
-          // O upload precisa estar ligado a um componente desta conexão.
-          const ownsTarget = !message.componentId || !!ws.data?.components?.has(message.componentId)
-          const result: { success: boolean; error?: string; code?: AnyLiveErrorCode } = ownsTarget
-            ? await this.fileUploadManager.startUpload(message, ws.data?.userId, ws.data?.connectionId)
-            : { success: false, error: 'Component not found for upload', code: 'COMPONENT_NOT_FOUND' }
+          const result = await this.startUpload(ws, message)
           sendImmediate(
             ws,
             JSON.stringify({
@@ -758,6 +754,36 @@ export class LiveServer {
         }),
       )
     }
+  }
+
+  /** Só para um componente desta conexão (que já passou por `static auth`) que declare `static upload`. */
+  private async startUpload(
+    ws: GenericWebSocket,
+    message: ClientMessageOf<'FILE_UPLOAD_START'>,
+  ): Promise<{ success: boolean; error?: string; code?: AnyLiveErrorCode }> {
+    const { componentId } = message
+    const component = componentId ? ws.data?.components?.get(componentId) : undefined
+    if (!component) {
+      return {
+        success: false,
+        error: 'Component not found for upload: send the componentId of a component mounted on this connection',
+        code: 'COMPONENT_NOT_FOUND',
+      }
+    }
+    const { upload, componentName, name } = component.constructor as LiveComponentClass
+    if (!upload) {
+      return {
+        success: false,
+        error:
+          `'${componentName || name}' does not accept uploads. ` +
+          `Declare 'static upload = true' (or '{ maxSize, types }') in the component class to allow them.`,
+        code: 'UPLOAD_DENIED',
+      }
+    }
+    return this.fileUploadManager.startUpload(message, ws.data.userId, ws.data.connectionId, {
+      ...(upload === true ? {} : upload),
+      remoteAddress: ws.remoteAddress ?? '',
+    })
   }
 
   private async handleClose(ws: GenericWebSocket, _code: number, _reason: string): Promise<void> {

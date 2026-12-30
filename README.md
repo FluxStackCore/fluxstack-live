@@ -201,6 +201,7 @@ Register both: `new LiveServer({ transport, components: [LiveChat], rooms: [Chat
 - It can write only the fields in `updatableFields`. If you leave that out, every field of `defaultState` is writable, so set it.
 - Login, roles, permissions and custom checks go in `static auth` and `static actionAuth`.
 - `static actionSchemas` validates payloads, `static actionRateLimit` limits calls, and `allowedOrigins` restricts who connects.
+- Uploads are refused until a component declares `static upload`.
 - The routes that list components and publish into rooms answer 403 until you pass `authorizeHttp`.
 
 TypeScript types do not exist at run time: check payloads inside the action, or with a schema.

@@ -94,6 +94,24 @@ export class AdminPanel extends LiveComponent<typeof AdminPanel.defaultState> {
 
 `actionAuth` also takes `authorize: (auth, payload) => boolean` for rules such as "only the owner". Any object with a `safeParse` method works as a schema. Teach the server to recognize your users with `server.useAuth(provider)`, where the provider implements `LiveAuthProvider`.
 
+## Uploads
+
+Files are refused until a component declares that it takes them. Only whoever mounted the component can send, so `static auth` applies too.
+
+```ts
+export class Avatar extends LiveComponent<typeof Avatar.defaultState> {
+  static componentName = 'Avatar'
+  static defaultState = { url: '' }
+  static upload = { maxSize: 5 * 1024 * 1024, types: ['image/*'] } // or `true`
+}
+
+new LiveServer({ transport, fileUpload: { uploadsDir: './uploads', publicPath: '/files' } })
+```
+
+The server saves the file and answers with `${publicPath}/<name>` (default `/uploads`); serving that folder is up to your application. `fileUpload` also sets the limits: `maxUploadSize`, `allowedTypes`, `maxBytesPerUser`, `maxBytesPerIp` (for whoever is not logged in), `maxActiveUploads`, `maxActiveUploadsPerClient` and `maxActiveBytes`.
+
+Behind a proxy all visitors have the proxy's address. For SSE and HTTP, read the right one with `sse: { getRemoteAddress: (request, socketAddress) => ... }`; over WebSocket, raise `maxBytesPerIp` and `maxActiveUploadsPerClient`.
+
 ## Lifecycle
 
 | Hook                                        | When                                          |

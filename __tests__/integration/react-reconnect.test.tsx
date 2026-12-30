@@ -6,6 +6,7 @@ import type { LiveServer } from '../../packages/core/src/server/LiveServer'
 import type { LiveConnectionOptions } from '../../packages/client/src/connection'
 import { LiveComponentsProvider, useLiveComponents } from '../../packages/react/src/LiveComponentsProvider'
 import { useLiveComponent } from '../../packages/react/src/hooks/useLiveComponent'
+import { useLiveChunkedUpload } from '../../packages/react/src/hooks/useLiveChunkedUpload'
 import { _resetPool } from '../../packages/react/src/connectionPool'
 import {
   MemoryLink,
@@ -95,6 +96,35 @@ afterEach(async () => {
   await settle()
   _resetPool()
   await server.shutdown()
+})
+
+describe('React: upload', () => {
+  it('useLiveChunkedUpload envia pelo componente montado, também depois de uma queda', async () => {
+    let upload!: ReturnType<typeof useLiveChunkedUpload>
+    const errors: string[] = []
+    function Uploader() {
+      const files = useLiveComponent('Files', { fileUrl: '', progress: 0 })
+      live.Files = files as unknown as Live
+      upload = useLiveChunkedUpload(files as unknown as Parameters<typeof useLiveChunkedUpload>[0], {
+        useBinaryProtocol: false,
+        onError: (e) => errors.push(e),
+      })
+      return null
+    }
+    const url = () => (live.Files as unknown as { fileUrl: string }).fileUrl
+    await render(<Uploader />)
+    await until(() => mounted('Files'))
+    await upload.uploadFile(new File(['oi'], 'a.txt', { type: 'text/plain' }))
+    expect(errors).toEqual([])
+    await until(() => url() === '/ok/a.txt')
+
+    links[0]!.drop()
+    await until(() => !mounted('Files'))
+    await until(() => mounted('Files'))
+    await upload.uploadFile(new File(['oi'], 'b.txt', { type: 'text/plain' }))
+    expect(errors).toEqual([])
+    await until(() => url() === '/ok/b.txt')
+  })
 })
 
 describe('React: usuário logado depois de uma queda', () => {

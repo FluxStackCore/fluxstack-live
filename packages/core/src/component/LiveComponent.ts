@@ -39,6 +39,7 @@ export interface LiveComponentStatics {
   componentName?: string
   defaultState?: object
   updatableFields?: readonly string[]
+  upload?: boolean | LiveComponentUpload
   publicActions?: readonly string[]
   auth?: LiveComponentAuth
   actionAuth?: LiveActionAuthMap
@@ -84,6 +85,14 @@ export interface LiveComponentConstructorOptions {
   userId?: string
 }
 
+/** Limites de `static upload`; os de `LiveServer({ fileUpload })` continuam valendo. */
+export interface LiveComponentUpload {
+  /** Tamanho máximo de um arquivo, em bytes. */
+  maxSize?: number
+  /** Tipos aceitos: `'image/png'` ou `'image/*'`. */
+  types?: readonly string[]
+}
+
 /** Categorias aceitas em `static logging`. */
 export type LiveComponentLogCategory = 'lifecycle' | 'messages' | 'state' | 'performance' | 'rooms' | 'websocket'
 
@@ -105,6 +114,16 @@ export abstract class LiveComponent<
    * Quando ausente, vale a lista de chaves de `defaultState`.
    */
   static updatableFields?: readonly string[]
+
+  /**
+   * Aceita arquivos enviados pelo navegador. Sem isto, todo upload é recusado.
+   * Só envia quem montou o componente, então `static auth` vale também aqui.
+   *
+   * @example
+   * static upload = true
+   * static upload = { maxSize: 5 * 1024 * 1024, types: ['image/*'] }
+   */
+  static upload?: boolean | LiveComponentUpload
 
   /**
    * Per-component logging control. Silent by default.

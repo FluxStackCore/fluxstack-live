@@ -66,6 +66,12 @@ interface ElysiaRouteContext {
   }
 }
 
+/** Subconjunto do `Context` usado nas rotas Fetch. `server` só existe depois do `listen()`. */
+interface ElysiaRawContext {
+  request: Request
+  server?: { requestIP(request: Request): { address: string } | null } | null
+}
+
 function getRawWs(elysiaWs: ElysiaWsLike): LiveRawWs {
   return (elysiaWs.raw || elysiaWs) as LiveRawWs
 }
@@ -100,7 +106,10 @@ export class ElysiaTransport implements LiveTransport {
     for (const route of routes) {
       // Com `AnyElysia` o contexto chega como `{ [x: string]: any }`; recebemos
       // como `object` e estreitamos para o subconjunto que usamos.
-      const handler = (context: object) => route.handler((context as { request: Request }).request)
+      const handler = (context: object) => {
+        const { request, server } = context as ElysiaRawContext
+        return route.handler(request, server?.requestIP(request)?.address)
+      }
       const detail = route.metadata ?? {}
       if (route.method === 'GET') this.app.get(route.path, handler, { detail })
       else this.app.post(route.path, handler, { parse: 'none', detail })

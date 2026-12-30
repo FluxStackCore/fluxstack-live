@@ -14,6 +14,8 @@ import type {
   UntrustedFields,
 } from '../protocol/messages'
 import { errorMessage } from '../utils/errors'
+import { errorCode, LiveError, type AnyLiveErrorCode } from '../protocol/errors'
+import type { LiveComponentUpload } from '../component/LiveComponent'
 
 // Magic bytes mapping for content validation
 const MAGIC_BYTES: Record<string, { bytes: number[]; offset?: number }[]> = {
@@ -29,14 +31,51 @@ const MAGIC_BYTES: Record<string, { bytes: number[]; offset?: number }[]> = {
 export interface FileUploadConfig {
   maxUploadSize?: number
   chunkTimeout?: number
+  /** Bytes por usuário logado (ou por conexão anônima) a cada `quotaResetInterval`. Default: 500MB. */
   maxBytesPerUser?: number
+  /** O mesmo por endereço IP, para anônimos: reconectar não a zera. Default: 500MB. */
+  maxBytesPerIp?: number
+  /** Uploads em andamento no servidor inteiro. Default: 1000. */
+  maxActiveUploads?: number
+  /** Uploads em andamento por usuário logado ou, se anônimo, por IP. Default: 100. */
+  maxActiveUploadsPerClient?: number
+  /** Soma dos uploads em andamento, que ficam na memória até terminar. Default: 1GB. */
+  maxActiveBytes?: number
   quotaResetInterval?: number
   allowedTypes?: string[]
   blockedExtensions?: string[]
   uploadsDir?: string
+  /**
+   * Endereço público de `uploadsDir`: a URL devolvida é `${publicPath}/<arquivo>`.
+   * Quem serve a pasta é a sua aplicação. Default: '/uploads'.
+   */
+  publicPath?: string
   /** Custom file assembly handler - if not provided, uses default fs assembly */
   assembleFile?: (upload: ActiveUpload) => Promise<string>
 }
+
+/** Limites deste upload, além dos do servidor. */
+export interface UploadStartOptions extends LiveComponentUpload {
+  /** Endereço IP da conexão. */
+  remoteAddress?: string | undefined
+}
+
+/** Um cliente IPv6 recebe um /64 inteiro: trocar de endereço dentro dele não dá cota nova. */
+function addressKey(address: string): string {
+  const v4 = address.match(/(?:^|:)(\d+(?:\.\d+){3})$/)
+  if (v4) return `ip:${v4[1]}`
+  const [head = '', tail] = address.toLowerCase().split('::')
+  const groups = head.split(':').filter(Boolean)
+  if (tail !== undefined) {
+    const last = tail.split(':').filter(Boolean)
+    while (groups.length + last.length < 8) groups.push('0')
+    groups.push(...last)
+  }
+  return `ip:${groups.slice(0, 4).join(':')}`
+}
+
+const matchesType = (fileType: string, accepted: string) =>
+  accepted.endsWith('/*') ? fileType.startsWith(accepted.slice(0, -1)) : fileType === accepted
 
 export class FileUploadManager {
   private activeUploads = new Map<string, ActiveUpload>()
@@ -44,10 +83,15 @@ export class FileUploadManager {
   private readonly chunkTimeout: number
   private userUploadBytes = new Map<string, number>()
   private readonly maxBytesPerUser: number
+  private readonly maxBytesPerIp: number
+  private readonly maxActiveUploads: number
+  private readonly maxActiveUploadsPerClient: number
+  private readonly maxActiveBytes: number
   private readonly quotaResetInterval: number
   private readonly allowedTypes: string[]
   private readonly blockedExtensions: Set<string>
   private readonly uploadsDir: string
+  private readonly publicPath: string
   private readonly customAssembleFile?: ((upload: ActiveUpload) => Promise<string>) | undefined
 
   private cleanupTimer?: ReturnType<typeof setInterval>
@@ -57,6 +101,10 @@ export class FileUploadManager {
     this.maxUploadSize = config.maxUploadSize ?? 50 * 1024 * 1024
     this.chunkTimeout = config.chunkTimeout ?? 30000
     this.maxBytesPerUser = config.maxBytesPerUser ?? 500 * 1024 * 1024
+    this.maxBytesPerIp = config.maxBytesPerIp ?? 500 * 1024 * 1024
+    this.maxActiveUploads = config.maxActiveUploads ?? 1000
+    this.maxActiveUploadsPerClient = config.maxActiveUploadsPerClient ?? 100
+    this.maxActiveBytes = config.maxActiveBytes ?? 1024 * 1024 * 1024
     this.quotaResetInterval = config.quotaResetInterval ?? 24 * 60 * 60 * 1000
     this.allowedTypes = config.allowedTypes ?? [
       'image/jpeg',
@@ -102,6 +150,7 @@ export class FileUploadManager {
       ],
     )
     this.uploadsDir = config.uploadsDir ?? './uploads'
+    this.publicPath = (config.publicPath ?? '/uploads').replace(/\/+$/, '')
     this.customAssembleFile = config.assembleFile
 
     this.cleanupTimer = setInterval(() => this.cleanupStaleUploads(), 5 * 60 * 1000)
@@ -110,13 +159,15 @@ export class FileUploadManager {
 
   /**
    * @param userId       id AUTENTICADO do usuário (quota). Nunca o enviado pelo cliente.
-   * @param connectionId conexão dona do upload; sem userId, a quota é por conexão.
+   * @param connectionId conexão dona do upload; sem userId, a quota é por conexão e por IP.
+   * @param options      endereço da conexão e limites do componente (`static upload`).
    */
   async startUpload(
     message: UntrustedFields<FileUploadStartMessage>,
     userId?: string,
     connectionId?: string,
-  ): Promise<{ success: boolean; error?: string }> {
+    options: UploadStartOptions = {},
+  ): Promise<{ success: boolean; error?: string; code?: AnyLiveErrorCode }> {
     try {
       // Campos vêm do cliente: cada um é validado antes do uso.
       const { uploadId, componentId, filename, fileType, fileSize, chunkSize = 64 * 1024 } = message
@@ -151,24 +202,15 @@ export class FileUploadManager {
         throw new Error(`Invalid maxChunkSize: ${maxChunkSize} (allowed ${chunkSize}-${MAX_UPLOAD_CHUNK_SIZE})`)
       }
 
-      // Quota: usuário autenticado; senão, por conexão (anônimos não ficam sem limite).
-      const quotaKey = userId ?? (connectionId ? `conn:${connectionId}` : undefined)
-      userId = quotaKey
-
-      if (fileSize > this.maxUploadSize) {
-        throw new Error(`File too large: ${fileSize} bytes. Max: ${this.maxUploadSize} bytes`)
+      const maxSize = Math.min(this.maxUploadSize, options.maxSize ?? Infinity)
+      if (fileSize > maxSize) {
+        throw new LiveError('UPLOAD_DENIED', `File too large: ${fileSize} bytes. Max: ${maxSize} bytes`)
       }
 
-      if (userId) {
-        const currentUsage = this.userUploadBytes.get(userId) || 0
-        if (currentUsage + fileSize > this.maxBytesPerUser) {
-          throw new Error(`Upload quota exceeded for user.`)
-        }
-      }
-
-      if (this.allowedTypes.length > 0 && !this.allowedTypes.includes(fileType)) {
-        throw new Error(`File type not allowed: ${fileType}`)
-      }
+      const typeAllowed =
+        (this.allowedTypes.length === 0 || this.allowedTypes.includes(fileType)) &&
+        (!options.types || options.types.some((accepted) => matchesType(fileType, accepted)))
+      if (!typeAllowed) throw new LiveError('UPLOAD_DENIED', `File type not allowed: ${fileType}`)
 
       // Sanitize filename
       const pathModule = await import('path')
@@ -197,6 +239,12 @@ export class FileUploadManager {
         throw new Error(`Upload ${uploadId} already in progress`)
       }
 
+      // Daqui até registrar o upload não há await: dois pedidos juntos não passam pela mesma cota.
+      const ipKey = options.remoteAddress === undefined ? undefined : addressKey(options.remoteAddress)
+      const clientKey = userId ?? ipKey
+      this.assertCapacity(fileSize, clientKey)
+      this.consumeQuota(fileSize, userId, connectionId, ipKey)
+
       const totalChunks = Math.ceil(fileSize / chunkSize)
       const upload: ActiveUpload = {
         uploadId,
@@ -211,23 +259,49 @@ export class FileUploadManager {
         startTime: Date.now(),
         lastChunkTime: Date.now(),
         ...(connectionId !== undefined ? { ownerConnectionId: connectionId } : {}),
+        clientKey,
         chunkSize,
         maxChunkSize,
       }
 
       this.activeUploads.set(uploadId, upload)
 
-      if (userId) {
-        const currentUsage = this.userUploadBytes.get(userId) || 0
-        this.userUploadBytes.set(userId, currentUsage + fileSize)
-      }
-
       liveLog('messages', componentId ?? null, `Upload started: ${uploadId} (${filename}, ${fileSize} bytes)`)
 
       return { success: true }
     } catch (error) {
-      return { success: false, error: errorMessage(error) }
+      return { success: false, error: errorMessage(error), code: errorCode(error, 'INVALID_MESSAGE') }
     }
+  }
+
+  private assertCapacity(fileSize: number, clientKey: string | undefined): void {
+    let bytes = fileSize
+    let fromClient = 0
+    for (const upload of this.activeUploads.values()) {
+      bytes += upload.fileSize
+      if (clientKey !== undefined && upload.clientKey === clientKey) fromClient++
+    }
+    if (fromClient >= this.maxActiveUploadsPerClient) {
+      throw new LiveError('RATE_LIMITED', 'Too many uploads in progress from this client')
+    }
+    if (this.activeUploads.size >= this.maxActiveUploads || bytes > this.maxActiveBytes) {
+      throw new LiveError('RATE_LIMITED', 'Too many uploads in progress on the server')
+    }
+  }
+
+  /** Logado: cota do usuário. Anônimo: a da conexão e a do IP, que sobrevive à reconexão. */
+  private consumeQuota(bytes: number, userId?: string, connectionId?: string, ipKey?: string): void {
+    const quotas: [key: string, limit: number][] = []
+    if (userId) quotas.push([userId, this.maxBytesPerUser])
+    else {
+      if (connectionId) quotas.push([`conn:${connectionId}`, this.maxBytesPerUser])
+      if (ipKey) quotas.push([ipKey, this.maxBytesPerIp])
+    }
+    const used = (key: string) => this.userUploadBytes.get(key) ?? 0
+    if (quotas.some(([key, limit]) => used(key) + bytes > limit)) {
+      throw new LiveError('RATE_LIMITED', 'Upload quota exceeded for user.')
+    }
+    for (const [key] of quotas) this.userUploadBytes.set(key, used(key) + bytes)
   }
 
   async receiveChunk(
@@ -303,11 +377,11 @@ export class FileUploadManager {
 
       this.validateContentMagicBytes(upload)
 
+      // Antes do await: um segundo pedido não grava outra cópia do mesmo arquivo.
+      this.activeUploads.delete(upload.uploadId)
       const fileUrl = this.customAssembleFile
         ? await this.customAssembleFile(upload)
         : await this.defaultAssembleFile(upload)
-
-      this.activeUploads.delete(upload.uploadId)
 
       return {
         type: 'FILE_UPLOAD_COMPLETE',
@@ -346,6 +420,7 @@ export class FileUploadManager {
   /** Cancela todos os uploads iniciados por uma conexão (chamado no close). */
   cancelConnectionUploads(connectionId: string): number {
     let cancelled = 0
+    this.userUploadBytes.delete(`conn:${connectionId}`)
     for (const [uploadId, upload] of this.activeUploads) {
       if (upload.ownerConnectionId === connectionId) {
         this.activeUploads.delete(uploadId)
@@ -381,7 +456,7 @@ export class FileUploadManager {
     }
 
     await writeFile(filePath, Buffer.concat(chunks))
-    return `/uploads/${safeFilename}`
+    return `${this.publicPath}/${safeFilename}`
   }
 
   private validateContentMagicBytes(upload: ActiveUpload): void {

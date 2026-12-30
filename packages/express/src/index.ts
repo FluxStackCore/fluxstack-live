@@ -111,7 +111,7 @@ export class ExpressTransport implements LiveTransport {
   registerRawRoutes(routes: RawHttpRoute[]): void {
     for (const route of routes) {
       const handler = (req: Request, res: Response) => {
-        handleNodeWithFetch(req, res, route.handler).catch((error: unknown) => {
+        handleNodeWithFetch(req, res, (request) => route.handler(request, req.ip)).catch((error: unknown) => {
           if (!res.headersSent) res.status(500).json({ error: error instanceof Error ? error.message : String(error) })
         })
       }
@@ -219,6 +219,8 @@ export interface ExpressLiveOptions extends ExpressTransportOptions {
   sse?: import('@fluxstack/live').LiveServerOptions['sse']
   /** Also accept HTTP long-polling. */
   http?: import('@fluxstack/live').LiveServerOptions['http']
+  /** Upload limits, folder and public path. */
+  fileUpload?: import('@fluxstack/live').LiveServerOptions['fileUpload']
   /** Enable debug mode. Defaults to false. */
   debug?: boolean
   /** URL path to serve the browser client bundle. Defaults to '/live-client.js'. Set to false to disable. */
@@ -296,6 +298,7 @@ export async function expressLive(app: Express, options: ExpressLiveOptions = {}
     authorizeHttp,
     sse,
     http,
+    fileUpload,
     debug,
     clientPath,
     roomPubSub,
@@ -316,6 +319,7 @@ export async function expressLive(app: Express, options: ExpressLiveOptions = {}
     authorizeHttp,
     sse,
     http,
+    fileUpload,
     debug,
     roomPubSub,
     cluster,
@@ -377,6 +381,7 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
       authorizeHttp,
       sse,
       http,
+      fileUpload,
       debug,
       clientPath: _,
       roomPubSub,
@@ -394,6 +399,7 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
         authorizeHttp,
         sse,
         http,
+        fileUpload,
         debug,
         roomPubSub,
         cluster,

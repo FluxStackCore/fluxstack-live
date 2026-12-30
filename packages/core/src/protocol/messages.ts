@@ -457,6 +457,8 @@ export interface ActiveUpload {
   tempFilePath?: string | undefined
   /** connectionId que iniciou o upload — só ela pode enviar chunks / completar */
   ownerConnectionId?: string | undefined
+  /** de quem é o limite de uploads simultâneos: usuário logado ou endereço */
+  clientKey?: string | undefined
   /** tamanho de chunk acordado no start (validado pelo server) */
   chunkSize?: number | undefined
   /** maior pedaço aceito; igual a `chunkSize` se o cliente não declarou outro */

@@ -25,6 +25,8 @@ export type LiveErrorCode =
   | 'PROPERTY_REJECTED'
   /** Sala: sem acesso, não é membro, limite atingido ou estado só do servidor. */
   | 'ROOM_DENIED'
+  /** Upload: a classe não declara `static upload`, ou o arquivo passa do que ela aceita. */
+  | 'UPLOAD_DENIED'
   /** Mensagem malformada, grande demais ou de tipo desconhecido. */
   | 'INVALID_MESSAGE'
   /** Singleton: esta instância deixou de ser a dona. */

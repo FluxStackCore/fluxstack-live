@@ -36,8 +36,11 @@ export interface SseTransportOptions {
   maxBufferedBytes?: number
   /** Tamanho máximo do corpo de um POST. Default: 4MB. */
   maxMessageSize?: number
-  /** Extrai o IP do cliente (Request padrão não expõe). */
-  getRemoteAddress?: (request: Request) => string
+  /**
+   * IP do cliente. Default: o do socket. Atrás de um proxy ele é o do proxy: leia aqui o
+   * header que o SEU proxy sobrescreve (qualquer cliente pode enviar `x-forwarded-for`).
+   */
+  getRemoteAddress?: (request: Request, socketAddress: string) => string
 }
 
 export const DEFAULT_SSE_PATH = '/api/live/sse'
@@ -146,7 +149,7 @@ export class SseConnectionHub {
   private readonly heartbeatMs: number
   private readonly maxBufferedBytes: number
   private readonly maxMessageSize: number
-  private readonly getRemoteAddress: (request: Request) => string
+  private readonly getRemoteAddress: (request: Request, socketAddress: string) => string
   private heartbeat: ReturnType<typeof setInterval> | null = null
 
   constructor(
@@ -157,7 +160,7 @@ export class SseConnectionHub {
     this.heartbeatMs = options.heartbeatMs ?? 15000
     this.maxBufferedBytes = options.maxBufferedBytes ?? 4 * 1024 * 1024
     this.maxMessageSize = options.maxMessageSize ?? 4 * 1024 * 1024
-    this.getRemoteAddress = options.getRemoteAddress ?? ((req) => req.headers.get('x-real-ip') ?? '')
+    this.getRemoteAddress = options.getRemoteAddress ?? ((_req, socketAddress) => socketAddress)
   }
 
   /** Rotas a registrar no framework HTTP. */
@@ -166,7 +169,7 @@ export class SseConnectionHub {
       {
         method: 'GET',
         path: this.path,
-        handler: (req) => this.handleStream(req),
+        handler: (req, address) => this.handleStream(req, address),
         metadata: {
           tags: ['Live'],
           summary: 'Abrir conexão SSE',
@@ -194,12 +197,12 @@ export class SseConnectionHub {
   }
 
   /** GET: abre o stream de eventos. */
-  handleStream(request: Request): Response {
+  handleStream(request: Request, socketAddress = ''): Response {
     const token = randomToken()
     const origin = request.headers.get('origin') ?? undefined
     const socket = new SseSocket(
       token,
-      this.getRemoteAddress(request),
+      this.getRemoteAddress(request, socketAddress),
       origin,
       this.maxBufferedBytes,
       (s, code, reason) => {

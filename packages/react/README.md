@@ -201,7 +201,7 @@ export function Realtime({ token, children }: { token: string; children: ReactNo
 - **Options of `Live.use`**: `room`, `userId`, `initialState`, `persistState`, `persistKey`, `onMount`, `onError`, `onStateChange`.
 - **`$onBroadcast(handler)`** receives the events the class declares in its third generic, typed by `event.type`.
 - **`$call`, `$callAndWait`, `$fire`** call an action by name.
-- **Uploads**: `useChunkedUpload(componentId, options)` sends a file in pieces and reports `progress`, `uploading` and `error`. `useLiveChunkedUpload(live, options)` connects it to an upload component on the server.
+- **Uploads**: `useChunkedUpload(componentId, options)` sends a file in pieces and reports `progress`, `uploading` and `error`. `useLiveChunkedUpload(live, options)` connects it to an upload component on the server, which must declare `static upload = true`.
 - **Server rendering**: `Live.use()` renders the initial state without connecting and hydrates without mismatches. That state ends up in the page's HTML, so never put protected data in `defaultState` or `initialState`.
 
 ## Links

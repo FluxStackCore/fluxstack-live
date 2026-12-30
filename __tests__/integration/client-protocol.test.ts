@@ -51,6 +51,7 @@ class Tally extends LiveComponent<{ count: number }> {
   static componentName = 'Tally'
   static defaultState = { count: 0 }
   static publicActions = ['increment'] as const
+  static upload = true
   increment() {
     this.state.count += 1
     return this.state.count

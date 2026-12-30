@@ -245,6 +245,11 @@ export class ChunkedUploader {
     }
   }
 
+  /** O componente ganha outro id a cada montagem; vale a partir do próximo `uploadFile`. */
+  setComponentId(componentId: string): void {
+    this.componentId = componentId
+  }
+
   private get maxAdaptiveChunk(): number {
     return Math.min(this.options.adaptiveConfig?.maxChunkSize ?? MAX_CHUNK_SIZE, MAX_CHUNK_SIZE)
   }

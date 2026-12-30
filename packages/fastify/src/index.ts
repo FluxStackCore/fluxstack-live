@@ -110,7 +110,7 @@ export class FastifyTransport implements LiveTransport {
         const handler = async (req: FastifyRequest, reply: FastifyReply) => {
           reply.hijack()
           try {
-            await handleNodeWithFetch(req.raw, reply.raw, route.handler)
+            await handleNodeWithFetch(req.raw, reply.raw, (request) => route.handler(request, req.ip))
           } catch (error: unknown) {
             if (!reply.raw.headersSent) {
               reply.raw.writeHead(500, { 'Content-Type': 'application/json' })
@@ -218,6 +218,8 @@ export interface FastifyLiveOptions extends FastifyTransportOptions {
   sse?: import('@fluxstack/live').LiveServerOptions['sse']
   /** Also accept HTTP long-polling. */
   http?: import('@fluxstack/live').LiveServerOptions['http']
+  /** Upload limits, folder and public path. */
+  fileUpload?: import('@fluxstack/live').LiveServerOptions['fileUpload']
   /** Enable debug mode. Defaults to false. */
   debug?: boolean
   /** URL path to serve the browser client bundle. Defaults to '/live-client.js'. Set to false to disable. */
@@ -298,6 +300,7 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     authorizeHttp,
     sse,
     http,
+    fileUpload,
     debug,
     clientPath,
     roomPubSub,
@@ -317,6 +320,7 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     authorizeHttp,
     sse,
     http,
+    fileUpload,
     debug,
     roomPubSub,
     cluster,
