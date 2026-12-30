@@ -504,6 +504,8 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     log('Mounting...')
 
     try {
+      await connection.whenAuthSettled()
+      if (disposed) return
       const response = await connection.sendMessageAndWait(
         clientMessages.mount(instanceId, {
           component: componentName,

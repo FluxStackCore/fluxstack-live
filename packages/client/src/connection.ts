@@ -408,7 +408,7 @@ export class LiveConnection {
             this.sendMessage(clientMessages.replaceConnection(this.resumeToken)).catch(() => {})
             this.resumeToken = null
           }
-          this.beginAuthExchange()
+          if (this.waitingLogins.length > 0 || this.hasCredentials()) this.beginAuthExchange()
           this.setState({ connected: true, connecting: false, transport: transport.kind })
           this.startHeartbeat()
         },
@@ -446,6 +446,7 @@ export class LiveConnection {
           // Server rejected connection due to CSRF origin validation — don't retry
           if (code === 4003) {
             this.setState({ error: 'Connection rejected: origin not allowed' })
+            this.dropWaitingLogins()
             return
           }
 
@@ -560,6 +561,7 @@ export class LiveConnection {
       this.reconnectTimeout = setTimeout(() => this.connect(), delay)
     } else {
       this.setState({ error: 'Max reconnection attempts reached' })
+      this.dropWaitingLogins()
     }
   }
 
@@ -623,6 +625,8 @@ export class LiveConnection {
     this.reconnect()
   }
 
+  /** Logins pedidos sem conexão (ou que ela interrompeu), na ordem. */
+  private waitingLogins: { source: LiveAuthSource; answer: (accepted: boolean) => void }[] = []
   private authExchange: Promise<void> = Promise.resolve()
   private endAuthExchange: () => void = () => {}
   /** Quanto esperar pelo login automático antes de seguir sem ele. */
@@ -633,23 +637,31 @@ export class LiveConnection {
     return typeof auth === 'function' || hasAny(auth)
   }
 
-  private beginAuthExchange(): void {
-    if (!this.hasCredentials()) return
+  /** Devolve a função que encerra esta troca. */
+  private beginAuthExchange(): () => void {
+    let end = () => {}
     this.authExchange = new Promise((resolve) => {
       const limit = setTimeout(resolve, LiveConnection.AUTH_SETTLE_LIMIT_MS)
-      this.endAuthExchange = () => {
+      end = () => {
         clearTimeout(limit)
         resolve()
       }
     })
+    this.endAuthExchange = end
+    return end
   }
 
   /**
-   * @internal Espera a resposta ao AUTH automático desta conexão (ou a queda dela, ou o prazo).
-   * Sem credenciais, resolve logo. Estado assinado por um usuário logado só é aceito depois.
+   * @internal Espera o login em andamento, automático ou de `authenticate()` (ou a queda, ou o prazo).
+   * Sem login, resolve logo. Quem monta antes seria visto como anônimo, e o estado assinado por um
+   * usuário logado só é aceito depois.
    */
-  whenAuthSettled(): Promise<void> {
-    return this.authExchange
+  async whenAuthSettled(): Promise<void> {
+    let settled: Promise<void>
+    do {
+      settled = this.authExchange
+      await settled
+    } while (settled !== this.authExchange)
   }
 
   private stopHeartbeat(): void {
@@ -672,7 +684,8 @@ export class LiveConnection {
         this.resumeToken = established.resumeToken
 
       // Send AUTH message if credentials provided (always via socket, never in URL)
-      if (this.hasCredentials()) void this.exchangeAuth(this.options.auth, true).finally(this.endAuthExchange)
+      if (this.waitingLogins.length > 0) void this.runWaitingLogins().finally(this.endAuthExchange)
+      else if (this.hasCredentials()) void this.exchangeAuth(this.options.auth, true).finally(this.endAuthExchange)
     }
 
     if (response.type === 'PONG') {
@@ -1010,14 +1023,48 @@ export class LiveConnection {
   /**
    * Authenticate (or re-authenticate) the connection. Accepted credentials are sent again after a
    * reconnection; empty ones (`{}`) log out. Pass a function if they can be used only once: it is
-   * called now and on every new connection.
+   * called now and on every new connection. Without a connection, the login waits for it: the promise
+   * resolves with the server's answer, or `false` if the connection is destroyed first.
    */
   async authenticate(credentials: LiveAuthSource): Promise<boolean> {
     // Antes do envio: sem conexão agora, a próxima não pode entrar de novo com a credencial antiga.
-    if (typeof credentials !== 'function' && !hasAny(credentials)) this.options.auth = credentials
-    const success = await this.exchangeAuth(credentials)
-    if (success) this.options.auth = credentials
-    return success
+    if (typeof credentials !== 'function' && !hasAny(credentials)) {
+      this.options.auth = credentials
+      this.dropWaitingLogins()
+      return (await this.login(credentials)) ?? false
+    }
+    const accepted = this._state.connected ? await this.login(credentials) : undefined
+    if (accepted !== undefined || this.destroyed) return accepted ?? false
+    return new Promise((answer) => {
+      this.waitingLogins.push({ source: credentials, answer })
+    })
+  }
+
+  private async login(credentials: LiveAuthSource): Promise<boolean | undefined> {
+    const end = this.beginAuthExchange()
+    try {
+      const accepted = await this.exchangeAuth(credentials)
+      if (accepted) this.options.auth = credentials
+      return accepted
+    } finally {
+      end()
+    }
+  }
+
+  private async runWaitingLogins(): Promise<void> {
+    for (let next = this.waitingLogins[0]; next; next = this.waitingLogins[0]) {
+      const accepted = await this.exchangeAuth(next.source)
+      // Caiu outra vez: continua esperando a próxima conexão.
+      if (accepted === undefined) return
+      if (this.waitingLogins[0] !== next) continue
+      this.waitingLogins.shift()
+      if (accepted) this.options.auth = next.source
+      next.answer(accepted)
+    }
+  }
+
+  private dropWaitingLogins(): void {
+    for (const { answer } of this.waitingLogins.splice(0)) answer(false)
   }
 
   /**
@@ -1026,17 +1073,24 @@ export class LiveConnection {
    */
   async setAuth(auth: LiveAuthSource | undefined): Promise<boolean> {
     this.options.auth = auth
-    return this._state.connected ? this.exchangeAuth(auth) : false
+    this.dropWaitingLogins()
+    if (!this._state.connected) return false
+    const end = this.beginAuthExchange()
+    return (await this.exchangeAuth(auth).finally(end)) ?? false
   }
 
-  /** `automatic`: login refeito pela conexão, que ninguém está esperando; a recusa vai para o console. */
-  private async exchangeAuth(source: LiveAuthSource | undefined, automatic = false): Promise<boolean> {
+  /**
+   * `undefined` se a conexão caiu antes da resposta. `automatic`: login refeito pela conexão, que ninguém
+   * está esperando; a recusa vai para o console.
+   */
+  private async exchangeAuth(source: LiveAuthSource | undefined, automatic = false): Promise<boolean | undefined> {
     const { transport, options } = this
     const { auth } = options
     try {
       const credentials = typeof source === 'function' ? await source() : source
       // Enquanto a função respondia, a conexão caiu (a nova pede credenciais próprias) ou houve outro login.
-      if (this.transport !== transport || options.auth !== auth) return false
+      if (this.transport !== transport) return undefined
+      if (options.auth !== auth) return false
       if (automatic && !hasAny(credentials)) return false
       // O estado é atualizado ao receber AUTH_RESPONSE (ver handleMessage).
       const response = await this.sendMessageAndWait(clientMessages.auth(credentials ?? {}), 10_000)
@@ -1044,7 +1098,8 @@ export class LiveConnection {
       if (automatic && !authenticated) this.warnLoginRefused('refused by the server')
       return authenticated
     } catch (error) {
-      if (automatic && !isLiveError(error, 'CONNECTION_LOST')) this.warnLoginRefused(error)
+      if (isLiveError(error, 'CONNECTION_LOST') || isLiveError(error, 'NOT_CONNECTED')) return undefined
+      if (automatic) this.warnLoginRefused(error)
       return false
     }
   }
@@ -1081,6 +1136,7 @@ export class LiveConnection {
   destroy(): void {
     this.destroyed = true
     this.rejectPendingRequests('Connection destroyed')
+    this.dropWaitingLogins()
     this.removeNetworkListeners()
     this.disconnect()
     this.componentCallbacks.clear()

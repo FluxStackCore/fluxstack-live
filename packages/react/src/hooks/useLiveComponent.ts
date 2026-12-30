@@ -25,6 +25,7 @@ import {
   readErrorMessage,
   readErrorCode,
   isLiveError,
+  LiveError,
   MOUNT_TIMEOUT_MS,
   responseError,
   readMountResult,
@@ -538,6 +539,11 @@ export function useLiveComponent<
     setFailure(null)
 
     try {
+      // Antes do login terminar, `onMount` veria um anônimo e o componente protegido seria recusado.
+      if (whenAuthSettled && !(await whenAuthSettled())) {
+        throw new LiveError('CONNECTION_LOST', 'Connection lost before mounting')
+      }
+      if (!hookAliveRef.current || !wantedRef.current) return
       const response = await sendMessageAndWait(
         clientMessages.mount(instanceId.current, {
           component: componentName,
@@ -593,6 +599,7 @@ export function useLiveComponent<
     room,
     userId,
     sendMessageAndWait,
+    whenAuthSettled,
     updateState,
     log,
     onMount,

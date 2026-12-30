@@ -280,6 +280,11 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this.log('Mounting...')
 
     try {
+      await this.connection.whenAuthSettled()
+      if (this.destroyed) {
+        this._mounting = false
+        return
+      }
       const response = await this.connection.sendMessageAndWait(
         clientMessages.mount(`mount-${this.componentName}`, {
           component: this.componentName,

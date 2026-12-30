@@ -11,7 +11,13 @@
 
 import type React from 'react'
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react'
-import type { LiveAuthSource, LiveConnectionOptions, LiveClientAuth, LiveOutgoingMessage } from '@fluxstack/live-client'
+import type {
+  LiveAuthSource,
+  LiveConnection,
+  LiveConnectionOptions,
+  LiveClientAuth,
+  LiveOutgoingMessage,
+} from '@fluxstack/live-client'
 import { LiveError } from '@fluxstack/live-client'
 import type { WebSocketResponse } from '@fluxstack/live'
 import { acquire as poolAcquire, poolKey, rekey, releaseConnection } from './connectionPool'
@@ -108,6 +114,8 @@ export function LiveComponentsProvider({
       return typeof current === 'function' ? current() : current
     }
   }
+  /** Chamadas a `authenticate()` feitas antes de a conexão existir. */
+  const awaitingConnRef = useRef<((conn: LiveConnection) => void)[]>([])
   /** Credenciais já entregues à conexão. */
   const appliedKeyRef = useRef(currentKey)
 
@@ -152,6 +160,7 @@ export function LiveComponentsProvider({
 
       localConn = conn
       connectionRef.current = conn
+      for (const resolve of awaitingConnRef.current.splice(0)) resolve(conn)
 
       // Drain any handlers registered before the connection existed.
       // Each pending handler is subscribed now and its real unsub stored so
@@ -287,8 +296,12 @@ export function LiveComponentsProvider({
   }, [])
 
   const authenticate = useCallback(async (credentials: LiveAuthSource) => {
-    const conn = getConn()
-    if (!conn) return false
+    let conn = getConn()
+    if (!conn) {
+      // Já saiu da página; senão, os efeitos dos filhos rodam antes de a conexão ser criada.
+      if (releasedConnRef.current) return false
+      conn = await new Promise<LiveConnection>((resolve) => awaitingConnRef.current.push(resolve))
+    }
     return conn.authenticate(credentials)
   }, [])
 

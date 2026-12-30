@@ -217,7 +217,7 @@ When credentials can be used only once (a signature with a nonce) or expire, pas
 <LiveComponentsProvider auth={async () => ({ token: await getFreshToken() })}>
 ```
 
-A new function on each render does not log in again. `authenticate()` accepts a function too, and `authenticate({})` logs out.
+A new function on each render does not log in again. `authenticate()` accepts a function too, and `authenticate({})` logs out. It can be called before the connection opens, in a `useEffect` for example: the promise resolves with the server's answer. Components mount after the login in progress (up to 5 seconds), so `onMount` sees the user.
 
 `useLiveComponents()` gives the connection itself: `connected`, `sendMessage`, `reconnect` and others.
 

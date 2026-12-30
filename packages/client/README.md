@@ -80,7 +80,7 @@ It connects and mounts on its own. `counter.call()` works once `counter.mounted`
 
 ### Logging in
 
-`auth` logs in on every connection, and `connection.authenticate(credentials)` on an open one. `authenticate({})` logs out; reconnecting does not, because the last accepted credentials are sent again. When credentials can be used only once (a signature with a nonce) or expire, pass a function, sync or async. It is called on every connection, so a reconnection logs in with fresh ones:
+`auth` logs in on every connection, and `connection.authenticate(credentials)` on an open one; called without a connection, it waits for the next one and resolves with the server's answer. Components mount after the login in progress (up to 5 seconds), so `onMount` sees the user. `authenticate({})` logs out; reconnecting does not, because the last accepted credentials are sent again. When credentials can be used only once (a signature with a nonce) or expire, pass a function, sync or async. It is called on every connection, so a reconnection logs in with fresh ones:
 
 ```ts
 import { LiveConnection } from '@fluxstack/live-client'

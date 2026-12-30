@@ -24,6 +24,8 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **react**: `$ready` stayed `false`, and `$error` on screen, after everything was fine again: a value refused by the server and then corrected, a connection lost while a field was being sent, or a resume that timed out and worked on the next connection.
 - **react**: text refused with `RATE_LIMITED` waited for the next action or key. It is now sent again after 1, 2, 4, 8 and 16 seconds.
 - **react**: `autoMount` changing from `false` to `true` (a panel that opens) did not mount the component any more. Changing to `false` does not unmount it.
+- **client / react / vue**: with `auth` as a function, or a login that takes long, components mounted before it: `onMount` saw an anonymous user and protected ones were refused with `AUTH_DENIED` first. The mount now waits for the login in progress, automatic or from `authenticate()`, for up to 5 seconds, as resuming already did.
+- **client / react / vue**: `authenticate()` called before the connection opened (in a `useEffect` when the page opens) or interrupted by a disconnection returned `false`, as if refused, and the credentials were lost. The login now happens on the next connection and the promise resolves with the server's answer. It resolves with `false` if the connection is destroyed or gives up reconnecting, or after `authenticate({})`.
 
 ## [0.12.0]
 

@@ -132,7 +132,7 @@ const { connected, reconnect } = useLiveConnection()
 </template>
 ```
 
-`connecting`, `error`, `connectionId`, `authenticated`, `transport` and `authenticate(credentials)` are there too. `authenticate({})` logs out.
+`connecting`, `error`, `connectionId`, `authenticated`, `transport` and `authenticate(credentials)` are there too. `authenticate({})` logs out. Called before the connection opens, it waits for it and resolves with the server's answer. Components mount after the login in progress (up to 5 seconds).
 
 `auth` can be a `ref` or `computed`: a token that arrives later, changes or goes away switches the user of the open connection. When credentials can be used only once (a signature with a nonce) or expire, pass a function, sync or async. It is called on every connection, so a reconnection logs in with fresh ones:
 

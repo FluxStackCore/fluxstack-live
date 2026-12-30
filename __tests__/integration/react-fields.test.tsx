@@ -235,20 +235,22 @@ describe('resposta do servidor', () => {
     await until(() => shown() === 'antigo' && doc.$error === 'valor recusado')
   })
 
-  it.each(['valor recusado', 'queda durante o envio'])('%s: $error some e $ready volta quando dá certo', async (why) => {
-    await open()
-    type(why === 'valor recusado' ? 'recusado' : 'bom', { debounce: 0 })
-    if (why === 'valor recusado') {
-      await until(() => doc.$errorCode === 'ACTION_FAILED' && !doc.$ready)
-      type('bom', { debounce: 0 })
-    } else {
-      await until(() => links[0]!.sent.some((m) => m.action === 'setValue'))
-      links[0]!.drop()
-    }
-    await until(() => db.a === 'bom' && !doc.$dirty && doc.$connected)
-    await settle()
-    expect([doc.$error, doc.$ready]).toEqual([null, true])
-  })
+  it.each(['valor recusado', 'queda durante o envio'])(
+    '%s: $error some e $ready volta quando dá certo',
+    async (why) => {
+      await open()
+      type(why === 'valor recusado' ? 'recusado' : 'bom', { debounce: 0 })
+      if (why === 'valor recusado') {
+        await until(() => doc.$errorCode === 'ACTION_FAILED' && !doc.$ready)
+        type('bom', { debounce: 0 })
+      } else {
+        await until(() => links[0]!.sent.some((m) => m.action === 'setValue'))
+        links[0]!.drop()
+      }
+      await until(() => db.a === 'bom' && doc.$error === null && doc.$ready)
+      expect(doc.$dirty).toBe(false)
+    },
+  )
 
   it('um campo aceito que já estava a caminho não apaga a recusa de outro', async () => {
     await open()
