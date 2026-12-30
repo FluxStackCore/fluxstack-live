@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { StateSignatureManager } from '../../security/StateSignature'
 
 describe('StateSignatureManager - Encryption key derivation', () => {
@@ -153,5 +153,23 @@ describe('StateSignatureManager - Encryption key derivation', () => {
 
     // Should be the exact same Buffer reference (cached)
     expect(key1).toBe(key2)
+  })
+
+  it('abre o que foi cifrado antes de uma rotação, enquanto a assinatura antiga vale', () => {
+    vi.useFakeTimers()
+    try {
+      const manager = create({ secret: 's', encryptionEnabled: true, rotationEnabled: true, rotationInterval: 1000 })
+      const signed = manager.signState('c', { n: 1 }, 1)
+      for (let rotation = 1; rotation <= 3; rotation++) {
+        vi.advanceTimersByTime(1000)
+        manager.signState('c', { n: 2 }, 2)
+        expect(manager.validateState(signed).valid).toBe(true)
+        expect(manager.extractData(signed)).toEqual({ n: 1 })
+      }
+      vi.advanceTimersByTime(1000)
+      expect(manager.validateState(signed).valid).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
