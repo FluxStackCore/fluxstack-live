@@ -20,6 +20,10 @@ export function randomToken(): string {
 
 export function toBase64(data: ArrayBuffer | Uint8Array): string {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
+  // Numa sala, roda uma vez por membro (o quadro leva o id de cada um). O nativo é ~50x mais rápido.
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
+  }
   let bin = ''
   const CHUNK = 0x8000
   for (let i = 0; i < bytes.length; i += CHUNK) {

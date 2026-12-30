@@ -50,6 +50,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: `sendBinaryDelta` could arrive before changes made earlier in the same action and be undone by them in the browser. If the encoder throws, the state no longer changes.
 - **core**: room events and state changes sent together keep their order.
 - **core**: `onRoomJoin(roomId)` and `onRoomLeave(roomId)` were documented but never called. They now run once for each time the component joins or leaves a room, from the server, the browser or the `room` of the mount. When the component is unmounted or the connection is lost, `onRoomLeave` runs before `onDestroy`. **What to do:** if a component already has these methods, check them: they start to run.
+- **core**: over SSE and HTTP, sending an event to a large room spent most of its time encoding base64 (500 members, 20 KB: 209 ms, now 4 ms).
 - **core**: `LiveRoom.onEvent` never received `ctx.session` and `ctx.userId`, promised in its type.
 - **core**: `BinaryStateCodec` corrupted the fields after a text of more than 65,535 bytes and turned `null` into `"null"` or `0`. `encodeDelta` now throws and names the field; send it with `setState`.
 - **core**: a page left open for more than 30 minutes without changes lost its state in the first short disconnection ("State expired"). The signed state is now renewed at half of `maxStateAge`, even without changes.
