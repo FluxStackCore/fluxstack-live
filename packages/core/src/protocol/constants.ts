@@ -23,6 +23,11 @@ export const DEFAULT_RATE_LIMIT_REFILL_RATE = 50
  * `LiveServerOptions.maxMessageSize`.
  */
 export const MAX_MESSAGE_SIZE = 4 * 1024 * 1024
+/**
+ * Bytes parados para um cliente WebSocket que não está lendo. Acima disso a conexão é encerrada (1008) e
+ * ele volta com o estado inteiro. É o mesmo limite do Bun, que passa a descartar mensagens.
+ */
+export const MAX_WS_BUFFERED_BYTES = 16 * 1024 * 1024
 /** Limites aceitos para o chunkSize de upload declarado pelo cliente. */
 export const MIN_UPLOAD_CHUNK_SIZE = 1
 export const MAX_UPLOAD_CHUNK_SIZE = 1024 * 1024

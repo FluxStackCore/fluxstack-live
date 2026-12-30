@@ -264,7 +264,10 @@ function wrapElysiaWs(elysiaWs: ElysiaWsLike): GenericWebSocket {
   const ws: GenericWebSocket = {
     send(data: string | ArrayBuffer | Uint8Array, compress?: boolean) {
       if (raw.readyState === 1) {
-        return raw.send(data, compress)
+        const sent = raw.send(data, compress)
+        // 0 = o Bun descartou a mensagem: o cliente não está lendo. Voltar do zero é melhor que faltar uma.
+        if (sent === 0) raw.close(1008, 'WebSocket backpressure: client too slow')
+        return sent
       }
     },
     close(code?: number, reason?: string) {

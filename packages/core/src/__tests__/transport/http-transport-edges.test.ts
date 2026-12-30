@@ -131,7 +131,10 @@ describe('SseConnectionHub — bordas', () => {
     const errors: string[] = []
     let fail = (_: Error) => {}
     const onMessage = () => new Promise<void>((_, reject) => (fail = reject))
-    hub = new SseConnectionHub({ ...rec.config, onMessage, onError: (_ws, e) => errors.push(e.message) }, { heartbeatMs: 0 })
+    hub = new SseConnectionHub(
+      { ...rec.config, onMessage, onError: (_ws, e) => errors.push(e.message) },
+      { heartbeatMs: 0 },
+    )
     const { token } = await openSse(hub)
     expect((await hub.handleSend(post('/api/live/sse/send', token, '{}'))).status).toBe(204)
     fail(new Error('quebrou'))
