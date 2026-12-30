@@ -98,6 +98,13 @@ export interface LiveAuthProvider {
   authenticate(credentials: LiveAuthCredentials): Promise<LiveAuthContext | null>
 
   /**
+   * (Optional) Checks again a login this provider accepted, for `liveServer.refreshAuth()`: the session
+   * may have ended or the roles changed. Returns the current context, or null if the login is over.
+   * `usedAt`: last time (ms) the user did something on that connection.
+   */
+  refresh?(context: LiveAuthContext, usedAt: number): Promise<LiveAuthContext | null>
+
+  /**
    * (Optional) Custom per-action authorization.
    * Returns true if the user can execute the action.
    */

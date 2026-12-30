@@ -36,6 +36,12 @@ reavalia `static auth` de cada um. Recusado → desmontado, com `ERROR { code: '
 criou e cada action recebe o de quem chamou). As mensagens seguintes esperam a reavaliação. O dono do estado
 assinado (`__owner`) continua sendo o primeiro usuário.
 
+**Login que muda fora da conexão** (sessão encerrada, papel trocado): `liveServer.refreshAuth(where?)` chama o
+`refresh(context, usedAt)` opcional do provider que aceitou cada login (`LiveAuthManager.issuers`). Sessão igual =
+nada acontece; diferente ou `null` = o mesmo caminho da troca de usuário, com um `AUTH_RESPONSE` sem `requestId`.
+Se `refresh` lança, o login fica como está. `usedAt` é a última mensagem que a pessoa causou (action, campo, sala,
+upload), para sessões que renovam com o uso. O core não chama sozinho: quem sabe quando conferir é a aplicação.
+
 **Salas na troca de usuário:** `LiveServer.reauthorizeRooms` repete `authorizeRoom` para as salas que o
 navegador pediu (ROOM_JOIN ou `room` do mount) e sai das negadas; o cliente recebe `ROOM_LEFT`. Da
 sala do mount o componente volta sozinho (`ROOM_JOINED`) quando entra um usuário que `authorizeRoom` aceita, a menos que
