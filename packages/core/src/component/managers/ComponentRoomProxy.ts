@@ -33,6 +33,9 @@ export interface RoomProxyContext {
   componentName?: string | undefined
   /** O componente entrou ou saiu de uma sala. */
   onMembershipFn?: (() => void) | undefined
+  /** Hooks do desenvolvedor: uma vez por entrada e uma por saída. */
+  onJoinFn?: ((roomId: string) => void) | undefined
+  onLeaveFn?: ((roomId: string) => void) | undefined
 }
 
 interface RoomListener {
@@ -165,6 +168,10 @@ export class ComponentRoomProxy {
   /** Salas pedidas pelo cliente em que ele não pode estar. Valem de novo se o servidor puser o componente nelas. */
   private refused = new Set<string>()
   private destroyed = false
+  /** Salas cujo `onRoomJoin` já rodou e o `onRoomLeave` ainda não. */
+  private announced = new Set<string>()
+  private readonly onJoinFn: ((roomId: string) => void) | undefined
+  private readonly onLeaveFn: ((roomId: string) => void) | undefined
   private roomHandles: Map<string, ServerRoomHandle> = new Map()
   /** Separado de `roomHandles`: `$room('chat:1')` não pode fazer `$room(ChatRoom, '1')` perder os métodos da sala. */
   private typedHandles: Map<string, TypedRoomHandle<AnyLiveRoom>> = new Map()
@@ -195,6 +202,8 @@ export class ComponentRoomProxy {
     this._serverOnlyState = rctx.serverOnlyState ?? false
     this.componentName = rctx.componentName ?? rctx.componentId
     this.onMembershipFn = rctx.onMembershipFn
+    this.onJoinFn = rctx.onJoinFn
+    this.onLeaveFn = rctx.onLeaveFn
 
     // Auto-join default room if specified
     const { room } = this
@@ -304,6 +313,7 @@ export class ComponentRoomProxy {
       }
       if (inside) this.onMembershipFn?.()
       if (notify && inside) this.notifyClient('ROOM_JOINED', roomId, { state: result.state })
+      if (inside) this.announceJoin(roomId)
       return {}
     } finally {
       const pending = (this.joining.get(roomId) ?? 1) - 1
@@ -323,11 +333,27 @@ export class ComponentRoomProxy {
     this.stays.set(roomId, (this.stays.get(roomId) ?? 0) + 1)
 
     await roomManager.leaveRoom(this.componentId, roomId, 'leave')
+    if (!this.destroyed) this.announceLeave(roomId)
     this.onMembershipFn?.()
     // Pode ter entrado de novo enquanto o onLeave rodava.
     if (this.destroyed || this.syncMembership(roomId)) return
     if (!this.joining.has(roomId)) this.outside.set(roomId, 'it left the room')
     this.notifyClient('ROOM_LEFT', roomId, {})
+  }
+
+  announceJoin(roomId: string): void {
+    if (this.destroyed || this.announced.has(roomId)) return
+    this.announced.add(roomId)
+    this.onJoinFn?.(roomId)
+  }
+
+  announceLeave(roomId: string): void {
+    if (this.announced.delete(roomId)) this.onLeaveFn?.(roomId)
+  }
+
+  /** O componente vai ser destruído, ou a conexão dele caiu. */
+  announceLeaveAll(): void {
+    for (const roomId of [...this.announced]) this.announceLeave(roomId)
   }
 
   private isInsideOrJoining(roomId: string): boolean {
@@ -409,7 +435,6 @@ export class ComponentRoomProxy {
           const result = await self.enter(roomId, initialState, self.untypedOptions(), undefined)
           // Este handle não devolve o resultado (o tipado sim): a recusa não pode passar em branco.
           if (result.rejected) self.warn(`could not join room '${roomId}': ${result.reason}`)
-          // onRoomJoin hook is called from LiveComponent
         },
 
         leave: () => self.exit(roomId),

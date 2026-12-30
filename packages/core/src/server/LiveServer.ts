@@ -1011,6 +1011,7 @@ export class LiveServer {
             requestId: message.requestId,
           }),
         )
+        this.registry.getComponent(componentId)?._roomChanged(roomId, true)
         await this.recheckRooms(ws, identity)
         break
       }
@@ -1026,6 +1027,7 @@ export class LiveServer {
             requestId: message.requestId,
           }),
         )
+        this.registry.getComponent(componentId)?._roomChanged(roomId, false)
         break
       case 'ROOM_EMIT': {
         // Security: must be a member of the room to emit

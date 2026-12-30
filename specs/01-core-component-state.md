@@ -71,6 +71,10 @@ abstract class LiveComponent<TState, TPrivate> {
 `onRehydrate(prev)` · `onAction(action, payload): void|false|Promise<void|false>`
 (retornar `false` cancela a action).
 
+`onRoomJoin`/`onRoomLeave` rodam uma vez por entrada e por saída (`$room().join()`, ROOM_JOIN do navegador,
+`room` do mount). O da sala do mount roda depois que `onMount()` começou. Na queda: `onDisconnect()` →
+`onRoomLeave()` de cada sala → `onDestroy()`; no unmount, igual sem o `onDisconnect()`.
+
 ### 1.4 State proxy — `ComponentStateManager.ts:58-80, 214-239`
 
 Proxy **shallow** sobre `_state`. Atribuir uma propriedade (`this.state.x = y`,
