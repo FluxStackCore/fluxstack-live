@@ -703,3 +703,27 @@ describe('FileUploadManager — posse e limites', () => {
     expect(mgr.getUploadStatus('u1')).toBeNull()
   })
 })
+
+describe('vagas presas por uploads abandonados', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  it('um upload parado além de chunkTimeout cede a vaga; o que está recebendo, não', async () => {
+    const mgr = new FileUploadManager({ maxActiveBytes: 20, chunkTimeout: 1000 })
+    const start = (uploadId: string) =>
+      mgr.startUpload({ uploadId, filename: 'a.txt', fileType: 'text/plain', fileSize: 10, chunkSize: 5 } as any)
+    const send = (uploadId: string) =>
+      mgr.receiveChunk({ uploadId, chunkIndex: 0, data: Buffer.from('12345').toString('base64') } as any)
+    await start('abandonado')
+    await start('ativo')
+    vi.advanceTimersByTime(900)
+    await send('ativo')
+    expect(await start('novo')).toMatchObject({ success: false, code: 'RATE_LIMITED' })
+
+    vi.advanceTimersByTime(200)
+    expect(await start('novo')).toEqual({ success: true })
+    expect(mgr.getUploadStatus('abandonado')).toBeNull()
+    expect(mgr.getUploadStatus('ativo')).not.toBeNull()
+    mgr.shutdown()
+  })
+})

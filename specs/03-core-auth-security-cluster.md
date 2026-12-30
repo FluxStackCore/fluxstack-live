@@ -143,6 +143,7 @@ extensão** (`.bat.txt` bloqueado se `.bat` na lista) · **quota por usuário**
   `{ maxSize, types }`. Sem componente: `COMPONENT_NOT_FOUND`; sem a declaração: `UPLOAD_DENIED`.
 - **Cotas:** logado, por usuário; anônimo, por conexão **e por IP** (`maxBytesPerIp`; IPv6 conta por /64).
   Em andamento: `maxActiveUploads`, `maxActiveUploadsPerClient`, `maxActiveBytes` (`RATE_LIMITED`).
+  Quem está há mais de `chunkTimeout` sem receber nada cede a vaga quando um limite é atingido.
 - **IP:** `ws.remoteAddress`. Em SSE/HTTP o adapter passa o do socket; atrás de proxy use
   `getRemoteAddress(request, socketAddress)`. No WebSocket ainda não há como ler o header do proxy
   (exceto no Fastify com `trustProxy`).

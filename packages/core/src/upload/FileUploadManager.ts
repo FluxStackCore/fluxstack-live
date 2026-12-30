@@ -30,6 +30,7 @@ const MAGIC_BYTES: Record<string, { bytes: number[]; offset?: number }[]> = {
 
 export interface FileUploadConfig {
   maxUploadSize?: number
+  /** Tempo sem receber nada (ms) depois do qual o upload cede a vaga a outro. Default: 30000. */
   chunkTimeout?: number
   /** Bytes por usuário logado (ou por conexão anônima) a cada `quotaResetInterval`. Default: 500MB. */
   maxBytesPerUser?: number
@@ -153,7 +154,7 @@ export class FileUploadManager {
     this.publicPath = (config.publicPath ?? '/uploads').replace(/\/+$/, '')
     this.customAssembleFile = config.assembleFile
 
-    this.cleanupTimer = setInterval(() => this.cleanupStaleUploads(), 5 * 60 * 1000)
+    this.cleanupTimer = setInterval(() => this.dropStalledUploads(this.chunkTimeout * 2), 5 * 60 * 1000)
     this.quotaTimer = setInterval(() => this.resetUploadQuotas(), this.quotaResetInterval)
   }
 
@@ -274,7 +275,15 @@ export class FileUploadManager {
     }
   }
 
+  /** Um upload parado há mais que `chunkTimeout` perde a vaga quando ela faz falta. */
   private assertCapacity(fileSize: number, clientKey: string | undefined): void {
+    const refusal = this.capacityRefusal(fileSize, clientKey)
+    if (!refusal) return
+    const stillRefused = this.dropStalledUploads(this.chunkTimeout) ? this.capacityRefusal(fileSize, clientKey) : refusal
+    if (stillRefused) throw new LiveError('RATE_LIMITED', stillRefused)
+  }
+
+  private capacityRefusal(fileSize: number, clientKey: string | undefined): string | undefined {
     let bytes = fileSize
     let fromClient = 0
     for (const upload of this.activeUploads.values()) {
@@ -282,11 +291,12 @@ export class FileUploadManager {
       if (clientKey !== undefined && upload.clientKey === clientKey) fromClient++
     }
     if (fromClient >= this.maxActiveUploadsPerClient) {
-      throw new LiveError('RATE_LIMITED', 'Too many uploads in progress from this client')
+      return 'Too many uploads in progress from this client'
     }
     if (this.activeUploads.size >= this.maxActiveUploads || bytes > this.maxActiveBytes) {
-      throw new LiveError('RATE_LIMITED', 'Too many uploads in progress on the server')
+      return 'Too many uploads in progress on the server'
     }
+    return undefined
   }
 
   /** Logado: cota do usuário. Anônimo: a da conexão e a do IP, que sobrevive à reconexão. */
@@ -496,14 +506,18 @@ export class FileUploadManager {
     }
   }
 
-  private cleanupStaleUploads(): void {
+  /** Devolve quantos saíram. */
+  private dropStalledUploads(maxSilence: number): number {
     const now = Date.now()
+    let dropped = 0
     for (const [uploadId, upload] of this.activeUploads) {
-      if (now - upload.lastChunkTime > this.chunkTimeout * 2) {
+      if (now - upload.lastChunkTime > maxSilence) {
         this.activeUploads.delete(uploadId)
+        dropped++
         liveLog('messages', null, `Cleaned up stale upload: ${uploadId}`)
       }
     }
+    return dropped
   }
 
   private resetUploadQuotas(): void {
