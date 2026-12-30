@@ -20,6 +20,8 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: the signed state keeps the user who wrote it as its owner, so whoever logs in next cannot resume it.
 - **client / react / vue**: a component unmounted this way goes back to its initial state, reports `AUTH_DENIED` and mounts again when a user who may see it logs in. In the protocol it is an `ERROR` with `code: 'AUTH_DENIED'` and `unmounted: true`.
 
+- **core/build**: `liveStripPlugin` only replaced components imported with `@server/live/` by a file under `client/`. Imported from a folder shared with the server, by a relative path, or with `@server` declared in Vite's `resolve.alias`, the server class went into the browser bundle without a warning. Now every component of the live folder is replaced in the browser environment. Files of that folder without components are not affected.
+
 ### Added
 
 - **core**: `static mountFields` lists the fields the browser may set only while mounting, besides `updatableFields`.
@@ -33,6 +35,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Fixed
 
+- **core/build**: `static publicActions = [...Base.publicActions, 'x']`, or with a constant, was copied to the browser as it was and the page broke with `Base is not defined`. The build now fails and says which field to write inline, as it already did for `defaultState`.
 - **core**: data of one user could reach another. Assigning a shared constant (`this.state.form = EMPTY`) kept the constant itself in the state, and the next `setState` wrote into it, so whoever reset the form next received what the previous user had typed. The same happened with the initial state of a room without a class.
 - **core**: assigning the same object again after it had changed (`this.state.score = room.state.score`) was dropped and the browser stayed behind.
 - **core**: one browser could lock a room without a class. A change that took the state over the limit of 10 MB was refused but stayed in the state, so every later change by anyone was refused too. The size is now checked before writing, and changes that shrink the state always pass.
