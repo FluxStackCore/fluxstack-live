@@ -224,8 +224,19 @@ export class BinaryStateCodec<TState = Record<string, unknown>> {
         strBytes[i] = null
         continue
       }
+      if (d[field.name] === null || d[field.name] === undefined) {
+        throw new TypeError(
+          `[BinaryStateCodec] '${field.name}' is ${d[field.name]}, which this format cannot carry. ` +
+            `Send it with setState, or start the field as null in defaultState to use the JSON fallback.`,
+        )
+      }
       if (field.wireType === TYPE_STRING) {
         const enc = _enc.encode(d[field.name] as string)
+        if (enc.length > 0xffff) {
+          throw new RangeError(
+            `[BinaryStateCodec] '${field.name}' has ${enc.length} bytes; the limit is 65535. Send it with setState.`,
+          )
+        }
         strBytes[i] = enc
         neededSize += 2 + enc.length
       } else {
