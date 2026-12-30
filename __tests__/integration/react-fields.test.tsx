@@ -247,8 +247,9 @@ describe('resposta do servidor', () => {
         await until(() => links[0]!.sent.some((m) => m.action === 'setValue'))
         links[0]!.drop()
       }
-      await until(() => db.a === 'bom' && doc.$error === null && doc.$ready)
-      expect(doc.$dirty).toBe(false)
+      const connections = why === 'valor recusado' ? 1 : 2
+      await until(() => links.length === connections && db.a === 'bom' && !doc.$dirty)
+      await until(() => doc.$error === null && doc.$ready)
     },
   )
 
