@@ -120,14 +120,23 @@ export class WebSocketClientTransport implements ClientTransport {
     ws.binaryType = 'arraybuffer'
     this.ws = ws
     this.closedReported = false
-    ws.onopen = () => handlers.onOpen()
+    let opened = false
+    ws.onopen = () => {
+      opened = true
+      handlers.onOpen()
+    }
     ws.onmessage = (event: MessageEvent) => handlers.onMessage(event.data as string | ArrayBuffer)
-    ws.onerror = () => handlers.onError(new Error('WebSocket connection error'))
-    ws.onclose = (event: CloseEvent) => {
+    const reportClose = (code: number, reason: string) => {
       if (this.closedReported) return
       this.closedReported = true
-      handlers.onClose(event.code, event.reason)
+      handlers.onClose(code, reason)
     }
+    ws.onerror = () => {
+      handlers.onError(new Error('WebSocket connection error'))
+      // No Node 22, a tentativa que falha não dispara `close`, e o socket fica "conectando" para sempre.
+      if (!opened) reportClose(1006, 'WebSocket connection failed')
+    }
+    ws.onclose = (event: CloseEvent) => reportClose(event.code, event.reason)
   }
 
   send(data: string | ArrayBuffer): void {
