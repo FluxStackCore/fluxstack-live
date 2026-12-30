@@ -35,6 +35,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **core**: data of one user could reach another. Assigning a shared constant (`this.state.form = EMPTY`) kept the constant itself in the state, and the next `setState` wrote into it, so whoever reset the form next received what the previous user had typed. The same happened with the initial state of a room without a class.
 - **core**: assigning the same object again after it had changed (`this.state.score = room.state.score`) was dropped and the browser stayed behind.
+- **core**: `broadcast()` stopped reaching anyone after a reconnection: the resumed component was never linked to its room.
 - **core**: with `recursiveProxy`, changing an item after `this.state.items = this.state.items.filter(...)` threw "could not be cloned".
 - **core**: a connection lost while an asynchronous `authorize`, `authorizeRoom` or the cluster was answering left a component running on the server forever, with its `onMount` timers. The mount is now abandoned, and a singleton claimed in the cluster is released.
 - **core**: memory that was never released: the metadata and metrics of each unmounted component, the action rate limit of every connection that had passed by a singleton, and the time of every action ever run. The monitor now keeps the last 100 times of each action (`actionCount` and `renderCount` keep the totals) and groups refused action names, which come from the client, under `(rejected)`.

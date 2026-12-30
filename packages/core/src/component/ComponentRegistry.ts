@@ -548,9 +548,7 @@ export class ComponentRegistry {
         internals(component).id = clusterSingletonId
       }
 
-      component.broadcastToRoom = (message: BroadcastMessage) => {
-        this.broadcastToRoom(message, component.id)
-      }
+      this.wireBroadcast(component)
 
       // Metadata
       const metadata = this.createComponentMetadata(component.id, componentName, options?.version)
@@ -758,6 +756,7 @@ export class ComponentRegistry {
       const finalState = definition ? { ...initialState, ...cleanState } : cleanState
       const component = new ComponentClass(finalState, ws, constructorOptions(options))
       component.setAuthContext(authContext)
+      this.wireBroadcast(component)
 
       this.components.set(component.id, component)
       this.wsConnections.set(component.id, ws)
@@ -799,6 +798,10 @@ export class ComponentRegistry {
     } catch (error) {
       return { success: false, error: errorMessage(error), code: errorCode(error, 'INTERNAL') }
     }
+  }
+
+  private wireBroadcast(component: AnyLiveComponent): void {
+    component.broadcastToRoom = (message) => this.broadcastToRoom(message, component.id)
   }
 
   /** Chamar depois de cada await que antecede a criação de algo ligado à conexão. */
