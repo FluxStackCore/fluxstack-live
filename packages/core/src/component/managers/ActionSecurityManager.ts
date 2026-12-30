@@ -97,6 +97,16 @@ export interface ActionCaller {
 
 export class ActionSecurityManager {
   private _actionCalls = new Map<string, { count: number; windowStart: number }>()
+  private _lastSweep = 0
+
+  /** Uma vez por janela: num singleton, cada conexão que passou deixa a sua entrada. */
+  private forgetExpiredCalls(now: number, windowMs: number): void {
+    if (now - this._lastSweep < windowMs) return
+    this._lastSweep = now
+    for (const [key, entry] of this._actionCalls) {
+      if (now - entry.windowStart >= windowMs) this._actionCalls.delete(key)
+    }
+  }
 
   async validateAndExecute(action: string, payload: unknown, ctx: ActionSecurityContext): Promise<unknown> {
     const { componentClass } = ctx
@@ -153,6 +163,7 @@ export class ActionSecurityManager {
       const rateLimit = componentClass.actionRateLimit
       if (rateLimit) {
         const now = Date.now()
+        this.forgetExpiredCalls(now, rateLimit.windowMs)
         // Chave inclui a conexão chamadora: em singletons um cliente abusivo
         // não pode esgotar o limite de todos os outros.
         const base = rateLimit.perAction ? action : '*'

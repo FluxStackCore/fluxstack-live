@@ -3,7 +3,12 @@
 // Enhanced component registry with lifecycle management, health monitoring,
 // state signing, singleton support, and auto-discovery.
 
-import type { AnyLiveComponent, LiveComponentClass, LiveComponentConstructorOptions } from './LiveComponent'
+import type {
+  AnyLiveComponent,
+  LiveComponentClass,
+  LiveComponentConstructorOptions,
+  LiveComponentStatics,
+} from './LiveComponent'
 import { EMIT_OVERRIDE_KEY, LiveComponent } from './LiveComponent'
 import { STATE_DELTA_HOOK_KEY } from './managers/ComponentMessaging'
 import { SignedStateRenewer } from './SignedStateRenewer'
@@ -892,12 +897,7 @@ export class ComponentRegistry {
     if (!component) return
     ws?.data?.components?.delete(componentId)
 
-    component.destroy?.()
-    this.forgetSignedState(componentId)
-    this.unsubscribeFromAllRooms(componentId)
-    this.components.delete(componentId)
-    this.wsConnections.delete(componentId)
-    unregisterComponentLogging(componentId)
+    this.cleanupComponent(componentId)
   }
 
   /** Find a remote singleton entry by componentId. */
@@ -1129,12 +1129,6 @@ export class ComponentRegistry {
     }
   }
 
-  private unsubscribeFromAllRooms(componentId: string) {
-    for (const [roomId, components] of Array.from(this.rooms.entries())) {
-      if (components.has(componentId)) this.unsubscribeFromRoom(componentId, roomId)
-    }
-  }
-
   broadcastToRoom(message: BroadcastMessage, senderComponentId?: string) {
     if (!message.room) return
     const roomComponents = this.rooms.get(message.room)
@@ -1216,15 +1210,19 @@ export class ComponentRegistry {
 
           this.recordComponentMetrics(message.componentId, undefined, message.action)
           const actionStart = Date.now()
+          // O nome vem do cliente: só os que existem ganham métricas próprias.
+          const { publicActions } = (this.components.get(message.componentId)?.constructor ??
+            {}) as LiveComponentStatics
+          const metric = publicActions?.includes(message.action) ? message.action : '(rejected)'
           try {
             const actionResult = await this.executeAction(message.componentId, message.action, message.payload, caller)
-            this.performanceMonitor.recordActionTime(message.componentId, message.action, Date.now() - actionStart)
+            this.performanceMonitor.recordActionTime(message.componentId, metric, Date.now() - actionStart)
             if (message.expectResponse) return { success: true, result: actionResult }
             return null
           } catch (error) {
             this.performanceMonitor.recordActionTime(
               message.componentId,
-              message.action,
+              metric,
               Date.now() - actionStart,
               toError(error),
             )

@@ -9,8 +9,13 @@ export interface ComponentPerformanceMetrics {
   componentId: string
   componentName: string
   mountTime: number
+  /** Tempos mais recentes de cada action (até 100). */
   actionTimes: Map<string, number[]>
+  /** Actions executadas desde o mount. */
+  actionCount: number
+  /** Tempos mais recentes (até 100). */
   renderTimes: number[]
+  renderCount: number
   stateChanges: number
   errorCount: number
   lastActivity: number
@@ -37,6 +42,14 @@ export interface PerformanceConfig {
   alertsEnabled?: boolean
 }
 
+/** Tempos guardados por lista: um singleton pode viver meses. */
+const MAX_SAMPLES = 100
+
+function addSample(samples: number[], time: number): void {
+  samples.push(time)
+  if (samples.length > MAX_SAMPLES) samples.shift()
+}
+
 export class PerformanceMonitor extends EventEmitter {
   private components = new Map<string, ComponentPerformanceMetrics>()
   private alerts: PerformanceAlert[] = []
@@ -58,7 +71,9 @@ export class PerformanceMonitor extends EventEmitter {
       componentName,
       mountTime: Date.now(),
       actionTimes: new Map(),
+      actionCount: 0,
       renderTimes: [],
+      renderCount: 0,
       stateChanges: 0,
       errorCount: 0,
       lastActivity: Date.now(),
@@ -69,7 +84,8 @@ export class PerformanceMonitor extends EventEmitter {
     const metrics = this.components.get(componentId)
     if (!metrics) return
 
-    metrics.renderTimes.push(time)
+    addSample(metrics.renderTimes, time)
+    metrics.renderCount++
     metrics.lastActivity = Date.now()
 
     if (this.config.alertsEnabled && time > this.config.slowRenderThreshold) {
@@ -92,7 +108,8 @@ export class PerformanceMonitor extends EventEmitter {
     if (!metrics.actionTimes.has(action)) {
       metrics.actionTimes.set(action, [])
     }
-    metrics.actionTimes.get(action)!.push(time)
+    addSample(metrics.actionTimes.get(action)!, time)
+    metrics.actionCount++
     metrics.lastActivity = Date.now()
 
     if (error) {
@@ -158,9 +175,9 @@ export class PerformanceMonitor extends EventEmitter {
       components: Array.from(this.components.entries()).map(([id, m]) => ({
         id,
         name: m.componentName,
-        renderCount: m.renderTimes.length,
+        renderCount: m.renderCount,
         avgRenderTime: m.renderTimes.length > 0 ? m.renderTimes.reduce((a, b) => a + b, 0) / m.renderTimes.length : 0,
-        actionCount: Array.from(m.actionTimes.values()).reduce((sum, times) => sum + times.length, 0),
+        actionCount: m.actionCount,
         stateChanges: m.stateChanges,
         errorCount: m.errorCount,
       })),
