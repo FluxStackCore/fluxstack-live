@@ -35,6 +35,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **core**: data of one user could reach another. Assigning a shared constant (`this.state.form = EMPTY`) kept the constant itself in the state, and the next `setState` wrote into it, so whoever reset the form next received what the previous user had typed. The same happened with the initial state of a room without a class.
 - **core**: assigning the same object again after it had changed (`this.state.score = room.state.score`) was dropped and the browser stayed behind.
+- **core**: one browser could lock a room without a class. A change that took the state over the limit of 10 MB was refused but stayed in the state, so every later change by anyone was refused too. The size is now checked before writing, and changes that shrink the state always pass.
 - **core**: `broadcast()` stopped reaching anyone after a reconnection: the resumed component was never linked to its room.
 - **core**: with `recursiveProxy`, changing an item after `this.state.items = this.state.items.filter(...)` threw "could not be cloned".
 - **core**: a connection lost while an asynchronous `authorize`, `authorizeRoom` or the cluster was answering left a component running on the server forever, with its `onMount` timers. The mount is now abandoned, and a singleton claimed in the cluster is released.

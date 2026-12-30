@@ -29,17 +29,11 @@ import { errorMessage } from '../utils/errors'
  * the string. Accurate enough to keep the running room.stateSize estimate
  * within ~20% of reality between the 1-in-10 precise recounts.
  *
- * Bounded recursion (depth 8) so a pathological cyclic input cannot hang
- * — but room state is set by the server, not the client, so this is just
- * defense in depth.
+ * Rooms without a class accept state from the browser, so below depth 8 the
+ * real size is used: a fixed guess would let any amount of data through.
  */
-/** Objeto plano (não null, não array). */
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function estimateJsonSize(v: unknown, depth = 0): number {
-  if (depth > 8) return 2 // worst-case placeholder
+  if (depth > 8) return JSON.stringify(v)?.length ?? 4
   if (v === null || v === undefined) return 4 // "null"
   const t = typeof v
   if (t === 'boolean') return v ? 4 : 5
@@ -65,6 +59,11 @@ function estimateJsonSize(v: unknown, depth = 0): number {
     return sum
   }
   return 8
+}
+
+/** Objeto plano (não null, não array). */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export interface RoomMessage {
@@ -807,6 +806,34 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     this.setRoomState(roomId, safe, excludeComponentId)
   }
 
+  private applyChanges(room: Room, state: Record<string, unknown>, owned: Record<string, unknown>): void {
+    if (room.deepDiff) assignOwned(state, owned)
+    else Object.assign(state, owned)
+  }
+
+  /**
+   * Antes de gravar: uma alteração recusada que ficasse no estado faria todas as seguintes serem recusadas.
+   * Entre duas contagens exatas (1 a cada 10) o tamanho é estimado; perto do limite, a conta é exata.
+   */
+  private assertStateFits(room: Room, changes: Record<string, unknown>): void {
+    const count = room._updateCount ?? 0
+    room._updateCount = count + 1
+    if (room.stateSize === undefined || count % 10 === 0) room.stateSize = JSON.stringify(room.state).length
+    const estimate = room.stateSize + estimateJsonSize(changes)
+    if (estimate <= MAX_ROOM_STATE_SIZE) {
+      room.stateSize = estimate
+      return
+    }
+
+    const next = toOwned(undefined, room.state)
+    this.applyChanges(room, next, changes)
+    const size = JSON.stringify(next).length
+    room.stateSize = JSON.stringify(room.state).length
+    // Uma alteração que diminui o estado sempre passa.
+    if (size > MAX_ROOM_STATE_SIZE && size > room.stateSize) throw new Error('Room state exceeds maximum size limit')
+    room.stateSize = size
+  }
+
   /**
    * Update room state.
    * When deepDiff is enabled (default), deep-diffs plain objects to send only changed fields.
@@ -824,9 +851,6 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       const diff = computeDeepDiff(room.state, patch, 0, room.deepDiffDepth)
       if (diff === null) return // nothing changed
       actualChanges = diff
-
-      // Mutate in-place with recursive merge
-      assignOwned(room.state, toOwned(room.state, actualChanges))
     } else {
       // Shallow diff: reference equality
       actualChanges = {}
@@ -838,37 +862,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         }
       }
       if (!hasChanges) return
-
-      for (const key of Object.keys(actualChanges)) room.state[key] = toOwned(room.state[key], actualChanges[key])
     }
 
-    // Size check: recalculate actual size every 10 updates to prevent drift,
-    // and always on first update or when approaching the limit.
-    if (!room._updateCount) room._updateCount = 0
-    room._updateCount++
-
-    const shouldRecalculate = room.stateSize === undefined || room._updateCount % 10 === 0
-    if (shouldRecalculate) {
-      room.stateSize = JSON.stringify(room.state).length
-    } else {
-      // Rough estimate between recalculations. We previously called
-      // JSON.stringify(actualChanges).length on every update — pure waste
-      // since we never used the string itself. Cheap byte-count estimate
-      // (sum of key + ~16 bytes per primitive, plus a recursive walk for
-      // nested objects/arrays) avoids the allocation and is good enough
-      // for the "approaching the limit" check; the precise recount runs
-      // every 10 updates anyway.
-      room.stateSize = (room.stateSize ?? 0) + estimateJsonSize(actualChanges)
-    }
-
-    if ((room.stateSize ?? 0) > MAX_ROOM_STATE_SIZE) {
-      // Always re-check precisely before rejecting
-      const precise = JSON.stringify(room.state).length
-      room.stateSize = precise
-      if (precise > MAX_ROOM_STATE_SIZE) {
-        throw new Error('Room state exceeds maximum size limit')
-      }
-    }
+    const owned = toOwned(room.state, actualChanges)
+    this.assertStateFits(room, owned)
+    this.applyChanges(room, room.state, owned)
 
     const now = Date.now()
     room.lastActivity = now

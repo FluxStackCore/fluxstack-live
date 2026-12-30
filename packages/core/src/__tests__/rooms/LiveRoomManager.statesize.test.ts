@@ -95,3 +95,37 @@ describe('BUG: room state size estimation grows monotonically', () => {
     }).not.toThrow()
   })
 })
+
+describe.each([true, false])('estado acima do limite (deepDiff %s)', (deepDiff) => {
+  const big = 'x'.repeat(4 * 1024 * 1024)
+  let manager: LiveRoomManager
+  beforeEach(async () => {
+    manager = new LiveRoomManager(new RoomEventBus())
+    await manager.joinRoom('c1', 'sala', createMockWS(), {}, { deepDiff })
+    manager.setRoomState('sala', { a: big })
+    manager.setRoomState('sala', { b: big })
+  })
+
+  it('a alteração recusada não fica gravada, e a sala continua funcionando', () => {
+    for (let i = 0; i < 12; i++) {
+      expect(() => manager.setRoomState('sala', { c: big, d: 1 })).toThrow('maximum size')
+    }
+    expect(Object.keys(manager.getRoomState('sala'))).toEqual(['a', 'b'])
+    manager.setRoomState('sala', { aviso: 'oi' })
+    manager.setRoomState('sala', { a: 'menor' })
+    manager.setRoomState('sala', { c: big })
+    expect(manager.getRoomState<{ aviso: string }>('sala').aviso).toBe('oi')
+  })
+
+  it('dados muito aninhados contam', () => {
+    let deep: object = { text: big }
+    for (let i = 0; i < 12; i++) deep = { deep }
+    expect(() => manager.setRoomState('sala', { deep })).toThrow('maximum size')
+  })
+
+  it('um estado que já passou do limite aceita alterações que o diminuem', () => {
+    Object.assign(manager.getRoomState<Record<string, unknown>>('sala'), { c: big, d: big })
+    manager.setRoomState('sala', { c: 'menor' })
+    expect(manager.getRoomState<{ c: string }>('sala').c).toBe('menor')
+  })
+})
