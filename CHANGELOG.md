@@ -21,6 +21,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: taking an item out of a long list of the state (`this.state.items = this.state.items.slice(1)`) copied every item that changed position (5,000 items: 6 ms, now under 2 ms). They already belong to the state and are kept. Items that come from outside the state are still copied.
 - **react**: `$ready` stayed `false`, and `$error` on screen, after everything was fine again: a value refused by the server and then corrected, a connection lost while a field was being sent, or a resume that timed out and worked on the next connection.
 - **react**: text refused with `RATE_LIMITED` waited for the next action or key. It is now sent again after 1, 2, 4, 8 and 16 seconds.
+- **react**: `autoMount` changing from `false` to `true` (a panel that opens) did not mount the component any more. Changing to `false` does not unmount it.
 
 ## [0.12.0]
 

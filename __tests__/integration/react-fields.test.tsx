@@ -314,6 +314,29 @@ describe('montagem manual', () => {
     await until(() => !!doc.$componentId)
   })
 
+  it('autoMount que muda: true monta, false não desmonta', async () => {
+    render(<View autoMount={false} />)
+    await until(() => doc?.$connected)
+    await wait(50)
+    render(<View autoMount />)
+    await until(() => doc.$ready)
+    const id = doc.$componentId
+    render(<View autoMount={false} />)
+    await wait(50)
+    expect(doc.$componentId).toBe(id)
+    links[0]!.drop()
+    await until(() => !doc.$connected)
+    await until(() => doc.$ready)
+  })
+
+  it('autoMount desligado antes de conectar não monta', async () => {
+    render(<View autoMount />)
+    render(<View autoMount={false} />)
+    await until(() => doc?.$connected)
+    await wait(200)
+    expect(doc.$componentId).toBeNull()
+  })
+
   it('autoMount: false espera $mount() e depois volta sozinho das quedas', async () => {
     render(<View autoMount={false} />)
     await until(() => doc?.$connected)

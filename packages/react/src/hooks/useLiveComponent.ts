@@ -400,7 +400,7 @@ export function useLiveComponent<
 
   const [localVersion, setLocalVersion] = useState(0)
   const mountedRef = useRef(false)
-  /** Deve estar montado sempre que houver conexão; `$mount()` e `$unmount()` mudam. */
+  /** Deve estar montado sempre que houver conexão; `$mount()`, `$unmount()` e a opção `autoMount` mudam. */
   const wantedRef = useRef(autoMount)
   const mountingRef = useRef(false)
   const rehydratingRef = useRef(false)
@@ -952,7 +952,13 @@ export function useLiveComponent<
   }, [room, componentId, mountFailed, unmount, pending, updateState])
 
   // ===== Auto Mount =====
+  const autoMountRef = useRef(autoMount)
   useEffect(() => {
+    if (autoMountRef.current !== autoMount) {
+      autoMountRef.current = autoMount
+      // Desligar não desmonta o que já está montado, só evita montar.
+      wantedRef.current = autoMount || mountedRef.current || mountingRef.current || rehydratingRef.current
+    }
     if (
       connected &&
       wantedRef.current &&
@@ -964,7 +970,7 @@ export function useLiveComponent<
     ) {
       void resume()
     }
-  }, [connected, resume, componentId, rehydrating, mountFailed])
+  }, [connected, autoMount, resume, componentId, rehydrating, mountFailed])
 
   // ===== Auto Re-mount on Auth Change =====
   const identity = wsAuthenticated ? (wsAuth.session?.id ?? '') : null
