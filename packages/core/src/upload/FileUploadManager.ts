@@ -28,6 +28,25 @@ const MAGIC_BYTES: Record<string, { bytes: number[]; offset?: number }[]> = {
   'application/gzip': [{ bytes: [0x1f, 0x8b] }],
 }
 
+/**
+ * Extensões que o navegador abre como página, e os tipos que podem usá-las. Quem serve a pasta decide pelo
+ * nome do arquivo: um `foto.html` enviado como `image/png` rodaria script no endereço da aplicação.
+ */
+const HTML = ['text/html', 'application/xhtml+xml']
+const XML = ['application/xml', 'text/xml']
+const PAGE_EXTENSIONS: Record<string, string[]> = {
+  '.html': HTML,
+  '.htm': HTML,
+  '.shtml': HTML,
+  '.xhtml': HTML,
+  '.xht': HTML,
+  '.svg': ['image/svg+xml'],
+  '.svgz': ['image/svg+xml'],
+  '.xml': XML,
+  '.xsl': [...XML, 'application/xslt+xml'],
+  '.xslt': [...XML, 'application/xslt+xml'],
+}
+
 export interface FileUploadConfig {
   maxUploadSize?: number
   /** Tempo sem receber nada (ms) depois do qual o upload cede a vaga a outro. Default: 30000. */
@@ -220,6 +239,9 @@ export class FileUploadManager {
       if (this.blockedExtensions.has(ext)) {
         throw new Error(`File extension not allowed: ${ext}`)
       }
+      if (PAGE_EXTENSIONS[ext]?.includes(fileType) === false) {
+        throw new LiveError('UPLOAD_DENIED', `File extension ${ext} does not match its type: ${fileType}`)
+      }
 
       // Double extension prevention
       const parts = safeBase.split('.')
@@ -279,7 +301,9 @@ export class FileUploadManager {
   private assertCapacity(fileSize: number, clientKey: string | undefined): void {
     const refusal = this.capacityRefusal(fileSize, clientKey)
     if (!refusal) return
-    const stillRefused = this.dropStalledUploads(this.chunkTimeout) ? this.capacityRefusal(fileSize, clientKey) : refusal
+    const stillRefused = this.dropStalledUploads(this.chunkTimeout)
+      ? this.capacityRefusal(fileSize, clientKey)
+      : refusal
     if (stillRefused) throw new LiveError('RATE_LIMITED', stillRefused)
   }
 

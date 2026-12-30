@@ -135,7 +135,8 @@ store compartilhado para failover. (Impl. Redis em `05`.)
 
 Valida: max size · whitelist de content-type · **magic bytes** (JPEG/PNG/GIF/WebP/
 PDF/ZIP/GZIP) · extensões bloqueadas (`.exe .sh .dll .ps1 .vbs .js`) · **dupla
-extensão** (`.bat.txt` bloqueado se `.bat` na lista) · **quota por usuário**
+extensão** (`.bat.txt` bloqueado se `.bat` na lista) · **extensão que abre como página** (`.html`, `.svg`,
+`.xml`...) só com o tipo dela · **quota por usuário**
 (default 500MB/dia). Montagem via hook `assembleFile` ou fs.
 
 - **Quem pode:** `FILE_UPLOAD_START` exige o `componentId` de um componente montado **nesta**

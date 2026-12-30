@@ -727,3 +727,24 @@ describe('vagas presas por uploads abandonados', () => {
     mgr.shutdown()
   })
 })
+
+describe('extensão que o navegador abre como página', () => {
+  const start = async (filename: string, fileType: string) => {
+    const mgr = new FileUploadManager({ allowedTypes: [] })
+    const result = await mgr.startUpload({ uploadId: 'u', filename, fileType, fileSize: 10 } as any)
+    mgr.shutdown()
+    return result.success
+  }
+  it.each([
+    ['foto.html', 'image/png'],
+    ['foto.PNG.HTM', 'image/png'],
+    ['nota.xhtml', 'text/plain'],
+    ['logo.svg', 'image/png'],
+  ])('%s como %s é recusado', async (filename, type) => expect(await start(filename, type)).toBe(false))
+  it.each([
+    ['pagina.html', 'text/html'],
+    ['logo.svg', 'image/svg+xml'],
+    ['foto.jpg', 'image/png'],
+    ['sem-extensao', 'image/png'],
+  ])('%s como %s é aceito', async (filename, type) => expect(await start(filename, type)).toBe(true))
+})
