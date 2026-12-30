@@ -4,7 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
-import { LiveRoom } from '../../rooms/LiveRoom'
+import { LiveRoom, type RoomEventContext } from '../../rooms/LiveRoom'
 import { RoomRegistry } from '../../rooms/RoomRegistry'
 import { RoomEventBus } from '../../rooms/RoomEventBus'
 import type { GenericWebSocket, LiveWSData } from '../../transport/types'
@@ -287,5 +287,29 @@ describe('RoomLeaveContext.session — survives to onLeave', () => {
     await mgr.cleanupComponent('c-b')
 
     expect(cleanupLog).toEqual([{ id: 'b-1', model: 'gpt-4' }])
+  })
+
+  it('onEvent recebe a sessão atual de quem emitiu', async () => {
+    const { mgr, registry } = makeManager()
+    const seen: unknown[] = []
+    class R extends LiveRoom {
+      static roomName = 'events'
+      override onEvent(_event: string, _data: unknown, ctx: RoomEventContext) {
+        seen.push([ctx.componentId, ctx.session?.id, ctx.userId])
+      }
+    }
+    registry.register(R)
+    const ws = wsWithAuth(authCtxFor({ id: 'ana' }))
+    await mgr.joinRoom('c-a', 'events:r', ws)
+    mgr.emitToRoom('events:r', 'oi', 1, 'c-a')
+    mgr.emitToRoom('events:r', 'oi', 1)
+    ws.data.authContext = ANONYMOUS_CONTEXT // logout depois de entrar
+    mgr.emitToRoom('events:r', 'oi', 1, 'c-a')
+
+    expect(seen).toEqual([
+      ['c-a', 'ana', 'ana'],
+      ['server', undefined, undefined],
+      ['c-a', undefined, undefined],
+    ])
   })
 })

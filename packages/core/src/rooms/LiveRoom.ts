@@ -64,9 +64,9 @@ export interface RoomLeaveContext<TMembership = unknown> {
 export interface RoomEventContext {
   componentId: string
   /** Full auth session of the emitter, when authenticated. */
-  session?: LiveAuthSession
+  session?: LiveAuthSession | undefined
   /** @deprecated Use `session?.id`. Kept for backwards compatibility. */
-  userId?: string
+  userId?: string | undefined
 }
 
 // ===== Room Options =====

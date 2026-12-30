@@ -713,8 +713,14 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     // WebSocket broadcast below.
     if (room.instance) {
       try {
+        const emitter = excludeComponentId ? room.members.get(excludeComponentId) : undefined
+        // A da conexão, que acompanha login e logout feitos depois de entrar.
+        const auth = emitter?.ws.data?.authContext
+        const session = auth ? auth.session : emitter?.session
         const res = room.instance.onEvent(event, data, {
           componentId: excludeComponentId ?? 'server',
+          session,
+          userId: session?.id,
         })
         if (res instanceof Promise) {
           res.catch((err: unknown) => {
