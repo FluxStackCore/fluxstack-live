@@ -27,6 +27,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **react**: `$unmount()` keeps the component unmounted, even after a reconnection, until `$mount()`; before, it came back by itself. `autoMount: false` waits for `$mount()`; before, it mounted on connecting. `$mount()` also retries after a failure.
 - **react**: `$callAndWait()` rejects on every refusal, and its type says so. Only `REHYDRATION_REQUIRED` still resolved.
 - **client / react / vue**: mounting and resuming wait 10 seconds in all of them. Before, React gave up on resuming after 2 and on mounting after 5.
+- **client**: the wait before reconnecting is drawn between half and one and a half times the interval, so clients do not all return in the same instant after a server restart. The interval goes back to the first one when the server answers, no longer when the connection opens.
 - **client**: cancelling an upload calls `onError('Upload cancelled')` right away, once. Once the whole file was sent, `cancelUpload()` does nothing.
 
 ### Added
@@ -47,7 +48,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **client / react / vue**: a server that takes long to resume a component no longer costs the state, nor leaves two of them running. An answer that arrives after the deadline unmounts the component on the server.
 - **client**: cancelling an upload did not stop small files, nor the first one when another was chosen right after.
 - **client**: an error in a component's callback discarded the remaining messages of the batch, including those of other components, and was reported as "Failed to parse message". It now goes to the console.
-- **client**: over SSE and HTTP, a refused POST rejects its request at once, instead of after 10 seconds as `TIMEOUT`.
+- **client**: over SSE and HTTP, a lost POST left the page dead while showing "Connected". A network failure, a lost session or a 5xx now closes the connection, and the reconnection picks up where it was. A definitive refusal (413 and other 4xx) rejects only its own request, at once, instead of after 10 seconds as `TIMEOUT`.
 - **client**: logging out while offline logged in again with the old credentials on reconnecting.
 - **react**: `await` on a component never finished, and `JSON.stringify` gave `{}`; both also called the server.
 - **react**: each page with a `LiveComponentsProvider` left a dead connection attached to the window.

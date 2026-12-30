@@ -18,7 +18,7 @@ adiciona os bindings (context + Zustand) e helpers de UI.
 ### 1.1 `LiveConnection` — reconexão resiliente — `connection.ts:108-369`
 
 - **Auto-reconnect infinito por padrão** (`maxReconnectAttempts = Infinity`,
-  `:117`). Backoff exponencial (min 1s, **max 16s**). Listeners de `online` e
+  `:117`). Backoff exponencial (min 1s, **max 16s**, com sorteio de 0,5 a 1,5). Listeners de `online` e
   `visibilitychange` resetam `reconnectAttempts=0` e disparam reconexão imediata.
   `disconnect()` manual seta `intentionalClose=true` (bloqueia auto-reconnect).
 - Heartbeat a cada 30s (3 falhas → reconecta).
@@ -122,7 +122,7 @@ Um lugar só guarda o que foi alterado e ainda não foi aceito, e todo envio pas
 - Cada valor leva a **sala** em que foi digitado e nunca vai para o componente de outra.
 - **Aceito** → o campo volta a mostrar o estado (que o servidor pode ter corrigido).
   **Recusado** → idem, com `$error`; `$sync()` rejeita.
-- **`CONNECTION_LOST`, `NOT_CONNECTED`, `TIMEOUT`** → o valor continua na tela e sai ao remontar ou
+- **`CONNECTION_LOST`, `NOT_CONNECTED`, `TIMEOUT`, `RATE_LIMITED`** → o valor continua na tela e sai ao remontar ou
   antes da próxima action. Vale a **última escrita**: substitui o que outra pessoa gravou no intervalo.
 - A ordem é a de chegada das mensagens; um `setValue` assíncrono no servidor não segura a action seguinte.
 

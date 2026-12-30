@@ -410,7 +410,6 @@ export class LiveConnection {
           }
           this.beginAuthExchange()
           this.setState({ connected: true, connecting: false, transport: transport.kind })
-          this.reconnectAttempts = 0
           this.startHeartbeat()
         },
         onMessage: (data) => {
@@ -552,14 +551,24 @@ export class LiveConnection {
     if (infinite || this.reconnectAttempts < max) {
       this.reconnectAttempts++
       // Backoff exponencial com teto de 16s — no modo infinito, fica tentando
-      // a cada 16s indefinidamente (barato) em vez de desistir.
-      const delay = Math.min(this.options.reconnectInterval * Math.pow(2, this.reconnectAttempts - 1), 16000)
+      // a cada ~16s indefinidamente (barato) em vez de desistir. O sorteio (0,5 a 1,5) espalha
+      // as voltas: quando o servidor reinicia, todos os clientes caem no mesmo instante.
+      const backoff = Math.min(this.options.reconnectInterval * Math.pow(2, this.reconnectAttempts - 1), 16000)
+      const delay = Math.round(backoff * (0.5 + Math.random()))
       const label = infinite ? `${this.reconnectAttempts}` : `${this.reconnectAttempts}/${max}`
       this.log(`Reconnecting in ${delay}ms... (${label})`)
       this.reconnectTimeout = setTimeout(() => this.connect(), delay)
     } else {
       this.setState({ error: 'Max reconnection attempts reached' })
     }
+  }
+
+  /**
+   * O servidor respondeu: a próxima queda recomeça do primeiro intervalo. Abrir não basta, porque
+   * com todo envio falhando a conexão abriria e cairia sem parar.
+   */
+  private connectionWorks(): void {
+    this.reconnectAttempts = 0
   }
 
   /** Segredo da conexão atual, para encerrá-la no servidor ao voltar de uma queda (servidor 0.11+). */
@@ -585,6 +594,8 @@ export class LiveConnection {
     this.heartbeatInterval = setInterval(() => {
       // Sem rede, o navegador pode deixar o WebSocket "fechando" por muito tempo, sem avisar.
       if (!this.transport?.isOpen) return this.heartbeatLost()
+      // Servidores antigos não respondem ao PING: durar um intervalo inteiro também prova.
+      this.connectionWorks()
       if (this.heardFromServer) this.silentBeats = 0
       else if (this.serverAnswersPing) this.silentBeats++
       this.heardFromServer = false
@@ -664,7 +675,10 @@ export class LiveConnection {
       if (this.hasCredentials()) void this.exchangeAuth(this.options.auth, true).finally(this.endAuthExchange)
     }
 
-    if (response.type === 'PONG') this.serverAnswersPing = true
+    if (response.type === 'PONG') {
+      this.serverAnswersPing = true
+      this.connectionWorks()
+    }
 
     // Handle auth response
     if (response.type === 'AUTH_RESPONSE') {
@@ -688,6 +702,7 @@ export class LiveConnection {
     if (pendingId) {
       const request = this.pendingRequests.get(pendingId)!
       this.settlePending(pendingId)
+      this.connectionWorks()
 
       // Falha = `success: false` OU `type: 'ERROR'` (os erros de sala/posse do
       // servidor vêm como ERROR sem `success`; antes resolviam como se fosse ok).

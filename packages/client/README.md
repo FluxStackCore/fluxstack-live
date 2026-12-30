@@ -73,7 +73,7 @@ It connects and mounts on its own. `counter.call()` works once `counter.mounted`
 | `url`, `sseUrl`, `httpUrl` | current host  | Addresses; here `wss://` is picked on HTTPS pages                    |
 | `auth`                     |               | Credentials for the server's auth provider, or a function (below)    |
 | `autoConnect`              | `true`        | Connect when created                                                 |
-| `reconnectInterval`        | `1000`        | Base delay between attempts, in ms                                   |
+| `reconnectInterval`        | `1000`        | Base delay between attempts, in ms (doubles up to 16 s, randomized)  |
 | `maxReconnectAttempts`     | `Infinity`    | Leave it alone unless you really want to give up                     |
 | `heartbeatInterval`        | `30000`       | Ping interval, in ms                                                 |
 | `debug`                    | `false`       | Logs                                                                 |
