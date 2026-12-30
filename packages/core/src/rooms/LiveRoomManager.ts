@@ -264,10 +264,13 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       }
     } else {
       // Legacy untyped room — no binary codec (JSON text mode)
+      // Só ROOM_JOIN entra sem `options`; `$room().join()` sempre as passa.
+      const fromClient = options === undefined && isPlainRecord(initialState)
+      const state = fromClient ? this.filterClientRoomStateKeys(initialState) : initialState
       room = {
         id: roomId,
         // initialState vem de ROOM_JOIN (payload do cliente) ou do servidor
-        state: isPlainRecord(initialState) ? toOwned(undefined, initialState) : {},
+        state: isPlainRecord(state) ? toOwned(undefined, state) : {},
         members: new Map(),
         createdAt: now,
         lastActivity: now,
@@ -276,8 +279,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         serverOnlyState: options?.serverOnlyState ?? false,
         codec: null,
         entering: new Map(),
-        // Só ROOM_JOIN entra sem `options`; `$room().join()` sempre as passa.
-        clientState: options === undefined && isPlainRecord(initialState),
+        clientState: fromClient,
       }
     }
 
