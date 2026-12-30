@@ -210,7 +210,8 @@ export class ChunkedUploader {
     Pick<ChunkedUploadOptions, 'chunkSize' | 'maxFileSize' | 'allowedTypes' | 'useBinaryProtocol' | 'adaptiveChunking'>
   > &
     ChunkedUploadOptions
-  private abortController: AbortController | null = null
+  /** Um por envio em andamento: cancelar vale para todos os que já começaram, e só para eles. */
+  private readonly active = new Set<AbortController>()
   private adaptiveSizer: AdaptiveChunkSizer | null = null
   private _state: ChunkedUploadState = {
     uploading: false,
@@ -290,9 +291,11 @@ export class ChunkedUploader {
       return
     }
 
+    const controller = new AbortController()
+    const { signal } = controller
+    this.active.add(controller)
     try {
       const uploadId = generateId()
-      this.abortController = new AbortController()
       this.adaptiveSizer?.reset()
 
       this.setState({ uploading: true, progress: 0, error: null, uploadId, bytesUploaded: 0, totalBytes: file.size })
@@ -314,6 +317,7 @@ export class ChunkedUploader {
       }
 
       const startResponse = await sendMessageAndWait(startMessage, 10000)
+      if (signal.aborted) return
       if (!startResponse?.success) throw new Error(startResponse?.error || 'Failed to start upload')
 
       let offset = 0
@@ -321,11 +325,10 @@ export class ChunkedUploader {
       const estimatedTotalChunks = Math.ceil(file.size / initialChunkSize)
 
       while (offset < file.size) {
-        if (this.abortController?.signal.aborted) throw new Error('Upload cancelled')
-
         const currentChunkSize = this.adaptiveSizer?.getChunkSize() ?? chunkSize
         const chunkEnd = Math.min(offset + currentChunkSize, file.size)
         const sliceBuffer = await file.slice(offset, chunkEnd).arrayBuffer()
+        if (signal.aborted) return
         const chunkBytes = new Uint8Array(sliceBuffer)
         const chunkStartTime = this.adaptiveSizer?.recordChunkStart(chunkIndex) ?? 0
         const requestId = `chunk-${uploadId}-${chunkIndex}`
@@ -360,6 +363,7 @@ export class ChunkedUploader {
             progressResponse = await sendMessageAndWait(chunkMessage, 10000)
           }
 
+          if (signal.aborted) return
           const progress = readUploadProgress(progressResponse)
           if (progress) {
             this.setState({ progress: progress.progress, bytesUploaded: progress.bytesUploaded })
@@ -378,7 +382,11 @@ export class ChunkedUploader {
         if (!this.options.adaptiveChunking) {
           await new Promise((resolve) => setTimeout(resolve, 10))
         }
+        if (signal.aborted) return
       }
+
+      // Daqui em diante o servidor já grava o arquivo: não dá mais para cancelar.
+      this.active.delete(controller)
 
       // Complete
       const completeMessage: FileUploadCompleteMessage = {
@@ -397,17 +405,25 @@ export class ChunkedUploader {
         throw new Error(completeResponse?.error || 'Upload completion failed')
       }
     } catch (error) {
+      if (signal.aborted) return
       const message = error instanceof Error ? error.message : String(error)
       this.setState({ uploading: false, error: message })
       this.options.onError?.(message)
+    } finally {
+      this.active.delete(controller)
     }
   }
 
+  /**
+   * Para os envios em andamento e avisa `onError('Upload cancelled')`. Não faz nada se não houver
+   * nenhum, ou se o arquivo já foi todo enviado e o servidor está gravando.
+   */
   cancelUpload(): void {
-    if (this.abortController) {
-      this.abortController.abort()
-      this.setState({ uploading: false, error: 'Upload cancelled' })
-    }
+    if (this.active.size === 0) return
+    for (const controller of this.active) controller.abort()
+    this.active.clear()
+    this.setState({ uploading: false, error: 'Upload cancelled' })
+    this.options.onError?.('Upload cancelled')
   }
 
   reset(): void {
