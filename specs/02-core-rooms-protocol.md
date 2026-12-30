@@ -30,6 +30,13 @@ abstract class LiveRoom<TState, TMeta, TEvents> {
 }
 ```
 
+**Registro:** `LiveServer({ rooms })` é o jeito completo. `$room(Classe, id)` com uma classe fora da lista a registra na
+hora (`LiveRoomManager.useRoomClass`), avisa no console, fecha as salas comuns que já existiam com ids dela (estado
+descartado, `ROOM_LEFT` para quem estava) e recusa `ROOM_JOIN` dali em diante. Antes desse primeiro uso o servidor não
+conhece a classe: `nome:id` é uma sala comum. **No cluster**, cada servidor aprende sozinho: um que ainda não usou a
+classe deixa entrar numa sala comum que recebe os eventos dos outros. Dois `roomName` iguais em classes diferentes lançam erro;
+a mesma classe recarregada é aceita (editada, só fora de produção).
+
 ### 1.2 Contextos de lifecycle — `LiveRoom.ts:20-61`
 
 `RoomJoinContext { componentId, session?, userId?, payload?, membership }`:

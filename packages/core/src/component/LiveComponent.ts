@@ -361,6 +361,11 @@ export abstract class LiveComponent<
     if (this.ws === ws) await this._roomProxyManager.readmit(roomId)
   }
 
+  /** @internal - A sala comum em que estava fechou, porque o id passou a ser de uma classe. */
+  public _evictedFromRoom(roomId: string): void {
+    this._roomProxyManager.evicted(roomId)
+  }
+
   /** @internal - Sala pedida pelo navegador para este componente, e não por uma action. */
   public _wasRoomAsked(roomId: string): boolean {
     return this._roomProxyManager.wasAsked(roomId)

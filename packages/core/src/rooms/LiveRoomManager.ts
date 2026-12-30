@@ -10,9 +10,9 @@ import { liveLog } from '../debug/LiveLogger'
 import { MAX_ROOM_STATE_SIZE, ROOM_NAME_REGEX } from '../protocol/constants'
 import type { IRoomPubSubAdapter } from './adapters'
 import { assignOwned, computeDeepDiff, isSameValue, toOwned } from '../utils/deepDiff'
-import type { AnyLiveRoom, LiveRoom, LiveRoomOptions, RoomLeaveContext } from './LiveRoom'
+import type { AnyLiveRoom, LiveRoom, LiveRoomClass, LiveRoomOptions, RoomLeaveContext } from './LiveRoom'
 import type { LiveRoomManagerInterface, RoomJoinExtra, RoomJoinOptions, RoomJoinOutcome } from '../component/context'
-import type { RoomRegistry } from './RoomRegistry'
+import { RoomRegistry } from './RoomRegistry'
 import type { LiveAuthSession } from '../auth/types'
 import {
   resolveCodec,
@@ -190,6 +190,8 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
   /** Room registry for LiveRoom class lookup. Set by LiveServer. */
   public roomRegistry?: RoomRegistry
+  /** Avisa o componente tirado de uma sala comum que passou a ter classe. Set by LiveServer. */
+  public onEvicted?: (componentId: string, roomId: string) => void
 
   /**
    * @param roomEvents - Local server-side event bus
@@ -1005,6 +1007,34 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
   }
   /** Classes sem `clientEvents` já avisadas. */
   private warnedClientEvents = new WeakSet<object>()
+
+  /**
+   * Garante que as regras da classe valem para as salas dela. As que já estavam abertas com o mesmo id são
+   * comuns: qualquer navegador entrou sem passar pelo `onJoin`. Fecham, e a próxima entrada cria a certa.
+   */
+  useRoomClass(roomClass: LiveRoomClass): void {
+    this.roomRegistry ??= new RoomRegistry()
+    if (!this.roomRegistry.adopt(roomClass)) return
+    for (const room of [...this.rooms.values()]) {
+      if (!room.instance && this.isTypedRoom(room.id)) this.evictAll(room)
+    }
+  }
+
+  private evictAll(room: Room): void {
+    // Recusa também a entrada que ainda espera a vez.
+    room.failure = 'Room was reopened with a LiveRoom class'
+    this.dropRoom(room)
+    const members = [...room.members.values()]
+    room.members.clear()
+    for (const { componentId, ws } of members) {
+      const rooms = this.componentRooms.get(componentId)
+      rooms?.delete(room.id)
+      if (rooms?.size === 0) this.componentRooms.delete(componentId)
+      this.releaseConnectionRoom(room, ws)
+      this.pubsub?.publishMembership(room.id, 'leave', componentId)?.catch(() => {})
+      this.onEvicted?.(componentId, room.id)
+    }
+  }
 
   /** Sala com classe LiveRoom registrada: só se entra pelo servidor, com `$room(Classe, id).join()`. */
   isTypedRoom(roomId: string): boolean {

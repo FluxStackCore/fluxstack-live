@@ -226,6 +226,8 @@ export class LiveServer {
     // Room registry + wire to room manager
     this.roomRegistry = new RoomRegistry()
     this.roomManager.roomRegistry = this.roomRegistry
+    this.roomManager.onEvicted = (componentId, roomId) =>
+      this.registry.getComponent(componentId)?._evictedFromRoom(roomId)
     if (options.rooms) {
       for (const roomClass of options.rooms) {
         this.roomRegistry.register(roomClass)
@@ -282,7 +284,7 @@ export class LiveServer {
    * Can be called before start() to register room types dynamically.
    */
   useRoom(roomClass: LiveRoomClass): this {
-    this.roomRegistry.register(roomClass)
+    this.roomManager.useRoomClass(roomClass)
     return this
   }
 

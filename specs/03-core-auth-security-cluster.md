@@ -117,7 +117,7 @@ const server = new LiveServer({
   wsPath: '/api/live/ws',
   componentsPath: './live/',      // auto-discovery (dev) → gera auto-generated-components.ts
   components: liveComponentClasses,// registro estático (prod bundle)
-  rooms: [ChatRoom, CounterRoom],
+  rooms: [ChatRoom, CounterRoom],  // fora daqui, a classe só vale a partir do primeiro $room(Classe, id)
   cluster: redisClusterAdapter,    // opcional
   roomPubSub: redisPubSubAdapter,  // opcional
   allowedOrigins: [...], debug: true,

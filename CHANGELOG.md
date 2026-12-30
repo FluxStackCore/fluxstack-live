@@ -10,6 +10,8 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Security
 
+- **core**: `this.$room(VipRoom, id)` with a class missing from `LiveServer({ rooms })` opened a room without a class: `onJoin` never ran, and anyone could enter and listen. The class is now registered on first use, with a warning; open rooms that already had its ids are closed and the browsers in them receive `ROOM_LEFT`. Two different classes with the same `roomName` throw an error. **What to do:** still list every class in `rooms`: before the first use, and in each server of a cluster, the server does not know that those ids are protected.
+- **core**: a `roomName` with a colon (`game:table`) was never matched to its class, with the same result.
 - **core**: after a logout, an action could still speak in the `room` of the mount with `this.$room.emit()` and `setState()` if the component had used `$room` before, although it had left the room. It now throws `ROOM_DENIED`, and `this.$room.state` is empty, until a user accepted by `authorizeRoom` logs in.
 
 ### Fixed

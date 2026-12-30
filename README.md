@@ -187,7 +187,7 @@ export class LiveChat extends LiveComponent<typeof LiveChat.defaultState> {
 }
 ```
 
-Register both: `new LiveServer({ transport, components: [LiveChat], rooms: [ChatRoom] })`.
+Register both: `new LiveServer({ transport, components: [LiveChat], rooms: [ChatRoom] })`. A room class left out of `rooms` is registered when a component first uses it, and until then any browser can enter an open room with its id.
 
 ## On the wire
 

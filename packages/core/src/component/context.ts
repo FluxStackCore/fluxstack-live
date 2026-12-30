@@ -5,7 +5,7 @@
 // via setLiveComponentContext(), called by LiveServer.start().
 
 import type { RoomEventBus } from '../rooms/RoomEventBus'
-import type { AnyLiveRoom } from '../rooms/LiveRoom'
+import type { AnyLiveRoom, LiveRoomClass } from '../rooms/LiveRoom'
 import type { GenericWebSocket } from '../transport/types'
 import type { LiveAuthSession } from '../auth/types'
 
@@ -54,6 +54,8 @@ export interface LiveRoomManagerInterface {
   getRoomInstance?(roomId: string): AnyLiveRoom | undefined
   /** O id pertence a uma classe LiveRoom registrada. */
   isTypedRoom?(roomId: string): boolean
+  /** Registra a classe, se ainda não estava, e fecha as salas comuns abertas com ids dela. */
+  useRoomClass?(roomClass: LiveRoomClass): void
   getStats(): unknown
 }
 

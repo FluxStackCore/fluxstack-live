@@ -172,6 +172,8 @@ export class ComponentRoomProxy {
   private asked = new Set<string>()
   /** Salas de onde a troca de usuário o tirou: volta se o próximo usuário puder estar nelas. */
   private expelled = new Set<string>()
+  /** `payload.room` do mount: só um nome que o navegador mandou. Não vale para sala com classe. */
+  private mountRoom: string | undefined
   private destroyed = false
   /** Salas cujo `onRoomJoin` já rodou e o `onRoomLeave` ainda não. */
   private announced = new Set<string>()
@@ -212,10 +214,10 @@ export class ComponentRoomProxy {
 
     // Auto-join default room if specified
     const { room } = this
-    if (room && this.ctx.roomManager.isTypedRoom?.(room)) {
+    this.mountRoom = room
+    if (room && this.isTyped(room)) {
       // `room` vem do cliente (payload.room do mount): entrar por aqui pularia a
       // regra de que salas com classe só aceitam entrada decidida pelo servidor.
-      this.refused.add(room)
       this.warn(
         `did not auto-join '${room}': it is a LiveRoom. Join it from the server: this.$room(RoomClass, id).join()`,
       )
@@ -237,7 +239,30 @@ export class ComponentRoomProxy {
 
   /** `false` se o componente só tem o nome da sala (`payload.room`), sem o direito de estar nela. */
   canUse(roomId: string): boolean {
-    return !this.refused.has(roomId) || this.ctx.roomManager.isInRoom(this.componentId, roomId)
+    const isNameOnly = this.refused.has(roomId) || (roomId === this.mountRoom && this.isTyped(roomId))
+    return !isNameOnly || this.ctx.roomManager.isInRoom(this.componentId, roomId)
+  }
+
+  private isTyped(roomId: string): boolean {
+    return this.ctx.roomManager.isTypedRoom?.(roomId) === true
+  }
+
+  /** A sala comum em que ele estava fechou: o id passou a ser de uma classe. */
+  evicted(roomId: string): void {
+    if (this.destroyed) return
+    this.forget(roomId, 'it was reopened with a LiveRoom class')
+    this.announceLeave(roomId)
+    this.onMembershipFn?.()
+    this.notifyClient('ROOM_LEFT', roomId, {})
+  }
+
+  private forget(roomId: string, reason: string): void {
+    this.asked.delete(roomId)
+    this.expelled.delete(roomId)
+    this.joinedRooms.delete(roomId)
+    this._roomsCache = null
+    this.outside.set(roomId, reason)
+    this.stays.set(roomId, (this.stays.get(roomId) ?? 0) + 1)
   }
 
   /** O cliente perdeu o direito de estar na sala que pediu (logout, troca de usuário). */
@@ -370,10 +395,7 @@ export class ComponentRoomProxy {
     const { roomManager } = this.ctx
     if (!this.isInsideOrJoining(roomId) && !roomManager.isInRoom(this.componentId, roomId)) return
     this.onMembershipFn?.()
-    this.joinedRooms.delete(roomId)
-    this._roomsCache = null
-    this.outside.set(roomId, 'it left the room')
-    this.stays.set(roomId, (this.stays.get(roomId) ?? 0) + 1)
+    this.forget(roomId, 'it left the room')
 
     await roomManager.leaveRoom(this.componentId, roomId, 'leave')
     if (!this.destroyed) this.announceLeave(roomId)
@@ -512,13 +534,12 @@ export class ComponentRoomProxy {
     }) as LiveComponentRoomAccessor
 
     const { room } = this
-    const isTyped = room !== undefined && this.ctx.roomManager.isTypedRoom?.(room) === true
-    const defaultRoom = isTyped ? undefined : room
+    const defaultRoom = room !== undefined && this.isTyped(room) ? undefined : room
     const handle = defaultRoom ? createHandle(defaultRoom) : null
     // A cada uso, e não aqui: o acesso muda com o usuário, e `$room` fica guardado.
     const isDenied = () => defaultRoom !== undefined && !self.canUse(defaultRoom)
     const defaultHandle = (leaving = false) => {
-      if (isTyped) {
+      if (room !== undefined && self.isTyped(room)) {
         throw new Error(
           `Room '${room}' is a LiveRoom and cannot be the default room. Use this.$room(RoomClass, id).join()`,
         )
@@ -571,6 +592,7 @@ export class ComponentRoomProxy {
    * The compound room ID is `${roomClass.roomName}:${instanceId}`.
    */
   $typedRoom<R extends AnyLiveRoom>(roomClass: LiveRoomClass<R>, instanceId: string): TypedRoomHandle<R> {
+    this.useRoomClass(roomClass)
     const roomId = `${roomClass.roomName}:${instanceId}`
     const self = this
 
@@ -647,6 +669,18 @@ export class ComponentRoomProxy {
     return typed
   }
 
+  /** Sem isto, uma classe fora de `LiveServer({ rooms })` viraria sala comum, sem `onJoin`. */
+  private useRoomClass(roomClass: LiveRoomClass): void {
+    const { roomManager } = this.ctx
+    const isNew = !roomManager.isTypedRoom?.(`${roomClass.roomName}:`)
+    roomManager.useRoomClass?.(roomClass)
+    if (!isNew) return
+    this.warn(
+      `'${roomClass.roomName}' was registered on first use. List it in LiveServer({ rooms: [${roomClass.name}] }): ` +
+        'until then its rooms are open to any browser, and stay so in the other servers of a cluster.',
+    )
+  }
+
   get $rooms(): string[] {
     if (this._roomsCache) return this._roomsCache
     this._roomsCache = Array.from(this.joinedRooms)
@@ -701,7 +735,9 @@ export class ComponentRoomProxy {
   }
 
   subscribeToRoom(roomId: string): void {
-    this.refused.delete(roomId) // decisão do servidor
+    // Decisão do servidor.
+    this.refused.delete(roomId)
+    if (this.mountRoom === roomId) this.mountRoom = undefined
     this.room = roomId
   }
 
