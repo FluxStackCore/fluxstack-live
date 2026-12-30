@@ -36,7 +36,7 @@ import { randomToken } from '../transport/http-common'
 import { SseConnectionHub, type SseTransportOptions } from '../transport/sse'
 import { HttpPollingHub, type HttpPollingTransportOptions } from '../transport/http-polling'
 import { sanitizePayload } from '../security/sanitize'
-import type { LiveAuthProvider } from '../auth/types'
+import type { LiveAuthContext, LiveAuthProvider } from '../auth/types'
 import type { IRoomPubSubAdapter } from '../rooms/adapters'
 import type { IClusterAdapter } from '../cluster/types'
 import { ANONYMOUS_CONTEXT } from '../auth/LiveAuthContext'
@@ -699,6 +699,7 @@ export class LiveServer {
 
         // Component rehydration
         case 'COMPONENT_REHYDRATE': {
+          const identity = ws.data?.authContext
           if (this.needsRoomAccess(message.payload.room)) await this.assertRoomAccess(ws, message.payload.room)
           const result = await this.registry.rehydrateComponent(
             message.componentId,
@@ -711,6 +712,7 @@ export class LiveServer {
               userId: ws.data?.authContext?.authenticated ? ws.data.authContext.session?.id : undefined,
             },
           )
+          await this.recheckRooms(ws, identity)
           sendImmediate(
             ws,
             JSON.stringify({
@@ -730,10 +732,12 @@ export class LiveServer {
 
         // Delegate to registry (mount / unmount / action / property update)
         default: {
+          const identity = ws.data?.authContext
           if (message.type === 'COMPONENT_MOUNT' && this.needsRoomAccess(message.payload.room)) {
             await this.assertRoomAccess(ws, message.payload.room)
           }
           const result = await this.registry.handleMessage(ws, message)
+          if (message.type === 'COMPONENT_MOUNT') await this.recheckRooms(ws, identity)
 
           if (result !== null) {
             const response: WebSocketResponse = {
@@ -767,6 +771,7 @@ export class LiveServer {
   private async applyIdentity(ws: GenericWebSocket): Promise<void> {
     const change = this.registry.reauthorizeConnection(ws).then((unmounted) => {
       for (const id of unmounted) this.fileUploadManager.cancelConnectionUploads(ws.data.connectionId, id)
+      return this.leaveDeniedRooms(ws)
     })
     this.identityChanges.set(ws, change)
     try {
@@ -853,6 +858,35 @@ export class LiveServer {
     return !!roomId && this.authManager.hasProviders() && !this.roomManager.isTypedRoom(roomId)
   }
 
+  /**
+   * Repete `authorizeRoom` para as salas que o cliente pediu (ROOM_JOIN ou `room` do mount).
+   * As que o servidor escolheu com `$room().join()`, com ou sem classe, são decisão da action.
+   */
+  private async leaveDeniedRooms(ws: GenericWebSocket): Promise<void> {
+    if (!this.authManager.hasProviders()) return
+    const auth = ws.data.authContext ?? ANONYMOUS_CONTEXT
+    const checks: Promise<void>[] = []
+    for (const [id, component] of ws.data.components) {
+      const asked = this.roomManager.getComponentRooms(id).filter((roomId) => ws.data.rooms?.has(roomId))
+      if (component.room) asked.push(component.room)
+      for (const roomId of new Set(asked)) {
+        if (!this.needsRoomAccess(roomId)) continue
+        checks.push(
+          this.authManager.authorizeRoom(auth, roomId).then(async ({ allowed }) => {
+            // Mudou outra vez durante a resposta: essa mudança confere de novo.
+            if (!allowed && (ws.data.authContext ?? ANONYMOUS_CONTEXT) === auth) await component._refuseRoom(roomId, ws)
+          }),
+        )
+      }
+    }
+    await Promise.all(checks)
+  }
+
+  /** O usuário mudou enquanto a entrada (`before`) era processada: a conferência da troca ainda não a via. */
+  private async recheckRooms(ws: GenericWebSocket, before: LiveAuthContext | undefined): Promise<void> {
+    if (ws.data?.authContext !== before) await this.leaveDeniedRooms(ws)
+  }
+
   private async assertRoomAccess(ws: GenericWebSocket, roomId: string): Promise<void> {
     const access = await this.authManager.authorizeRoom(ws.data?.authContext || ANONYMOUS_CONTEXT, roomId)
     // AUTH_DENIED: é o código que faz os clientes tentarem de novo depois do login.
@@ -896,6 +930,7 @@ export class LiveServer {
           break
         }
 
+        const identity = ws.data.authContext
         // Per-connection room limit
         const connRooms = ws.data?.rooms
         if (connRooms && connRooms.size >= MAX_ROOMS_PER_CONNECTION) {
@@ -976,6 +1011,7 @@ export class LiveServer {
             requestId: message.requestId,
           }),
         )
+        await this.recheckRooms(ws, identity)
         break
       }
       case 'ROOM_LEAVE':

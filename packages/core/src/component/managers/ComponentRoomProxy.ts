@@ -220,6 +220,12 @@ export class ComponentRoomProxy {
     return !this.refused.has(roomId) || this.ctx.roomManager.isInRoom(this.componentId, roomId)
   }
 
+  /** O cliente perdeu o direito de estar na sala que pediu (logout, troca de usuário). */
+  async refuse(roomId: string): Promise<void> {
+    this.refused.add(roomId)
+    await this.exit(roomId)
+  }
+
   /** Lazy context resolution — cached after first access */
   private get ctx(): LiveComponentContext {
     if (!this._cachedCtx) {

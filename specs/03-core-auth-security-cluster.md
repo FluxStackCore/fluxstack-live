@@ -34,7 +34,14 @@ Por-action: `static actionAuth = { delete: { authorize: (auth, p) => auth.sessio
 reavalia `static auth` de cada um. Recusado → desmontado, com `ERROR { code: 'AUTH_DENIED', unmounted: true }`
 **antes** do `AUTH_RESPONSE`; aceito → `$auth`/`userId` novos (menos em singleton, onde `$auth` é o de quem o
 criou e cada action recebe o de quem chamou). As mensagens seguintes esperam a reavaliação. O dono do estado
-assinado (`__owner`) continua sendo o primeiro usuário. Salas em que o componente já entrou **não** são reavaliadas.
+assinado (`__owner`) continua sendo o primeiro usuário.
+
+**Salas na troca de usuário:** `LiveServer.leaveDeniedRooms` repete `authorizeRoom` para as salas que o
+navegador pediu (ROOM_JOIN ou `room` do mount) e sai das negadas; o cliente recebe `ROOM_LEFT`. Não são
+conferidas de novo as salas em que uma action entrou (`this.$room(...).join()`), com ou sem classe: quem
+decidiu foi o servidor da aplicação, por uma regra que o framework não conhece. Se ela depende do usuário, use
+`static auth` no componente (que o desmonta) ou confira a sessão em `onEvent` e nas actions. Num singleton, a
+sala pedida pela conexão que mudou de usuário é deixada para todos.
 
 ### 1.2 State signing + nonce híbrido — `security/StateSignature.ts`
 

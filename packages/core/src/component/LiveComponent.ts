@@ -349,6 +349,11 @@ export abstract class LiveComponent<
     return this._roomProxyManager.canUse(roomId)
   }
 
+  /** @internal - Sai da sala em que entrou pela conexão `ws`; o cliente recebe `ROOM_LEFT`. */
+  public async _refuseRoom(roomId: string, ws: GenericWebSocket): Promise<void> {
+    if (this.ws === ws) await this._roomProxyManager.refuse(roomId)
+  }
+
   /** @internal - A conexão `from` saiu de um singleton que continua: as salas dele seguem por `to`. */
   public _replaceConnection(from: GenericWebSocket, to: GenericWebSocket): void {
     if (this.ws !== from) return

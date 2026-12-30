@@ -11,7 +11,13 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 class Open extends LiveComponent<{ n: number }> {
   static componentName = 'Open'
   static defaultState = { n: 0 }
-  static publicActions = ['who'] as const
+  static publicActions = ['who', 'enter', 'say'] as const
+  async enter(id: string) {
+    await this.$room(id).join()
+  }
+  say(text: string) {
+    this.broadcast('msg', text)
+  }
   who() {
     return this.$auth.session?.id ?? null
   }
@@ -164,5 +170,84 @@ describe('a conexão muda de identidade', () => {
     expect(server.fileUploadManager.getUploadStatus('u')).not.toBeNull()
     await c.login()
     expect(server.fileUploadManager.getUploadStatus('u')).toBeNull()
+  })
+})
+
+describe('salas de uma conexão que muda de usuário', () => {
+  /** Só a Ana e a Bia entram na diretoria. */
+  async function board(authorizing: () => Promise<void> = async () => {}) {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const { server, connect } = await startServer({ components: [Open] })
+    server.useAuth({
+      name: 'nomes',
+      authenticate: async ({ token }) => (token ? new AuthenticatedContext({ id: String(token) }) : null),
+      authorizeRoom: async (auth, room) => {
+        await authorizing()
+        return room !== 'diretoria' || ['ana', 'bia'].includes(auth.session?.id ?? '')
+      },
+    })
+    async function client(user: string, room?: string) {
+      const c = await connect()
+      const login = (token?: string) => c.send({ type: 'AUTH', payload: { token } })
+      await login(user)
+      await c.send({ type: 'COMPONENT_MOUNT', payload: { component: 'Open', props: {}, room }, requestId: 'm' })
+      const id: string = c.received.find((m) => m.requestId === 'm').result.componentId
+      const join = (roomId: string) => c.send({ type: 'ROOM_JOIN', componentId: id, roomId, payload: {} })
+      return { ...c, login, id, join }
+    }
+    return { server, client }
+  }
+  const rooms = (server: Awaited<ReturnType<typeof board>>['server'], id: string) =>
+    server.roomManager.getComponentRooms(id)
+
+  it('logout tira das salas que o novo usuário não pode pedir, e avisa o cliente', async () => {
+    const { server, client } = await board()
+    const ana = await client('ana')
+    const bia = await client('bia')
+    for (const c of [ana, bia]) await c.join('diretoria')
+    await ana.join('publica')
+    await ana.call(ana.id, 'enter', 'escolhida-pelo-servidor')
+
+    await ana.login()
+    expect(rooms(server, ana.id)).toEqual(['publica', 'escolhida-pelo-servidor'])
+    expect(ana.ofType('ROOM_LEFT')).toMatchObject([{ componentId: ana.id, roomId: 'diretoria' }])
+
+    const before = ana.received.length
+    server.roomManager.emitToRoom('diretoria', 'msg', 'segredo')
+    await wait(0)
+    expect(ana.received.slice(before)).toEqual([])
+    expect(bia.ofType('ROOM_EVENT')).toHaveLength(1)
+
+    await ana.login('ana')
+    await ana.join('diretoria')
+    expect(rooms(server, ana.id)).toContain('diretoria')
+  })
+
+  it('vale para a sala do mount e para o broadcast()', async () => {
+    const { server, client } = await board()
+    const ana = await client('ana', 'diretoria')
+    const bia = await client('bia', 'diretoria')
+    await ana.login('caio')
+    expect(rooms(server, ana.id)).toEqual([])
+
+    await bia.call(bia.id, 'say', 'segredo')
+    await ana.call(ana.id, 'say', 'invasão')
+    await wait(0)
+    expect(ana.ofType('BROADCAST')).toEqual([])
+    expect(bia.ofType('BROADCAST').map((m) => m.payload.data)).toEqual(['segredo'])
+  })
+
+  it('logout durante a entrada também tira da sala', async () => {
+    let slow = false
+    const { server, client } = await board(async () => {
+      if (slow) await wait(20)
+    })
+    const ana = await client('ana')
+    slow = true
+    const joining = ana.join('diretoria')
+    slow = false
+    await ana.login()
+    await joining
+    expect(rooms(server, ana.id)).toEqual([])
   })
 })
