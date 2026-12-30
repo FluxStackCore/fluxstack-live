@@ -99,10 +99,11 @@ Arquivos: `component/SignedStateRenewer.ts` (throttle), `ComponentRegistry.ts`
   EMIT_OVERRIDE — para que o token que semeia após restart seja recente. Singletons
   remotos (cluster) não recebem signedState (já era `null` no mount).
 - **`maxStateAge` agora conta desde a última renovação**, não desde o mount: um
-  componente ativo tem sempre um token fresco; tokens antigos continuam expirando
+  componente que muda tem sempre um token fresco. O que está parado é re-assinado a cada metade de
+  `maxStateAge` (conferido a cada 30 s), senão a aba aberta perderia o estado na primeira queda; tokens antigos continuam expirando
   pelo próprio `timestamp`.
 - **Custo:** 1 HMAC (+ gzip se > 1KB, + AES-GCM se cripto ligada) por janela por
-  componente **que mudou**; componente ocioso não assina. Renovações não entram nos
+  componente **que mudou**; componente ocioso, um a cada 15 min. Renovações não entram nos
   backups (`backup: false`), e `clearBackups` agora é chamado no cleanup (antes os
   backups vazavam por componente destruído).
 

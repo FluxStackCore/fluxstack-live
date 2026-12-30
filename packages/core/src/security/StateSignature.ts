@@ -199,6 +199,11 @@ export class StateSignatureManager {
     return Number.isFinite(v) && v > 0 ? v : 0
   }
 
+  /** Validade de um estado assinado, em ms. */
+  get maxStateAge(): number {
+    return this.config.maxStateAge
+  }
+
   signState(
     componentId: string,
     state: Record<string, unknown>,

@@ -1513,6 +1513,8 @@ export class ComponentRegistry {
   }
 
   private performHealthChecks(): void {
+    // Metade da validade: numa queda, ainda sobra a outra metade para voltar.
+    this.signatureRenewer.renewOlderThan(this.stateSignature.maxStateAge / 2)
     for (const [componentId, metadata] of this.metadata) {
       if (!this.components.get(componentId)) continue
       if (metadata.metrics.errorCount > 10) metadata.healthStatus = 'unhealthy'
