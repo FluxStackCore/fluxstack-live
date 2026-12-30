@@ -97,6 +97,9 @@ A peça mais sutil do sistema, e **já corrigida** (era o bug #7/#8 de abril):
 
 `deepAssign` aplica a inversa.
 
+Atribuir pelo proxy é diferente: `this.state.x = undefined` limpa o campo e envia `{x: null}`; numa chave de
+um objeto atribuído, `undefined` vale como remoção.
+
 **Posse (0.12.0):** tudo que entra no estado (proxy, `setState`, `defaultState`, estado de sala) passa por
 `toOwned()`, que copia objetos planos e arrays e reaproveita do valor atual o que não mudou. Funções,
 instâncias de classe, `Date` e `Map` seguem por referência. A cópia lembra de onde veio (`isSameValue`):

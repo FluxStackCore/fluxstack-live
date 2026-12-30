@@ -45,6 +45,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: assigning the same object again after it had changed (`this.state.score = room.state.score`) was dropped and the browser stayed behind.
 - **core**: one browser could lock a room without a class. A change that took the state over the limit of 10 MB was refused but stayed in the state, so every later change by anyone was refused too. The size is now checked before writing, and changes that shrink the state always pass.
 - **core**: a field cleared and set again in the same action (`this.state.selected = null; this.state.selected = { id: 2 }`), or a key removed and created again, kept the old keys in the browser.
+- **core**: clearing a field with `this.state.error = undefined`, or `this.state.user = { ...user, phone: undefined }`, never reached the browser, which kept the old value. The browser now receives `null` for the field, and loses the nested key. `setState({ x: undefined })` still ignores the field: use `null`.
 - **core**: a value that is not JSON, such as a `BigInt`, made the connection lose every message of that moment, from any component. Now only that message is lost.
 - **core**: `sendBinaryDelta` could arrive before changes made earlier in the same action and be undone by them in the browser. If the encoder throws, the state no longer changes.
 - **core**: room events and state changes sent together keep their order.

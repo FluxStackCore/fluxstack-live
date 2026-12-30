@@ -116,7 +116,8 @@ export class ComponentStateManager<TState = ComponentState> {
             if (diff === null) return true // igual em valor: nada a sincronizar
             self.emitDelta(diff as Partial<TState>)
           } else {
-            self.emitDelta(changes)
+            // `undefined` some no JSON e o navegador ficaria com o valor antigo: lá, campo vazio é `null`.
+            self.emitDelta(owned === undefined ? { [prop]: null } : changes)
           }
           if (!self._inStateChange) {
             self._inStateChange = true
@@ -189,7 +190,8 @@ export class ComponentStateManager<TState = ComponentState> {
       set(target, prop, value) {
         if (target[prop] === value) return true
         withDelta(() => {
-          target[prop] = toOwned(undefined, value)
+          if (value === undefined && !Array.isArray(target)) delete target[prop]
+          else target[prop] = toOwned(undefined, value)
         })
         return true
       },

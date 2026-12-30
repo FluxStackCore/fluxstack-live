@@ -154,3 +154,23 @@ describe.each([true, false])('posse do estado de sala (deepDiff %s)', (deepDiff)
     expect(manager.getRoomState('r2')).toEqual({ form: { name: '' } })
   })
 })
+
+describe('limpar com undefined pelo proxy chega ao navegador', () => {
+  it.each([{}, { recursiveProxy: true }])('%o', (options) => {
+    const { state, manager, deltas } = create({ error: 'senha errada', user: { name: 'Ana', phone: '9' } }, options)
+    state.error = undefined
+    state.user = { ...state.user, phone: undefined }
+    expect(deltas).toEqual([{ error: null }, { user: { phone: null } }])
+    expect(state.error).toBeUndefined()
+
+    state.error = undefined
+    manager.setState({ user: { name: undefined } as State })
+    expect(deltas).toHaveLength(2)
+  })
+
+  it('também numa chave aninhada, com recursiveProxy', () => {
+    const { state, deltas } = create({ user: { name: 'Ana', phone: '9' } }, { recursiveProxy: true })
+    state.user.phone = undefined
+    expect(deltas).toEqual([{ user: { phone: null } }])
+  })
+})
