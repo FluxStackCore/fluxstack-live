@@ -27,9 +27,9 @@ interface PendingField {
   sending?: Promise<void> | undefined
 }
 
-/** O servidor pode não ter recebido: o valor continua na tela e sai na próxima oportunidade. */
-const mayNotHaveArrived = (error: unknown) =>
-  isLiveError(error, 'CONNECTION_LOST') || isLiveError(error, 'NOT_CONNECTED') || isLiveError(error, 'TIMEOUT')
+/** O servidor não julgou o valor: ele continua na tela e sai na próxima oportunidade. */
+const UNDELIVERED = ['CONNECTION_LOST', 'NOT_CONNECTED', 'TIMEOUT', 'RATE_LIMITED']
+const undelivered = (error: unknown) => isLiveError(error) && UNDELIVERED.includes(error.code)
 
 export interface PendingFieldsHost<K> {
   target(): FieldTarget | null
@@ -87,7 +87,7 @@ export class PendingFields<K> {
       (error: unknown) => {
         field.sending = undefined
         if (this.fields.get(key) === field) {
-          if (mayNotHaveArrived(error)) field.waiting = true
+          if (undelivered(error)) field.waiting = true
           else this.drop(key, field)
           this.host.onError(error)
         }
