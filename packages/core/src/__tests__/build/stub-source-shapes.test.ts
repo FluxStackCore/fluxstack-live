@@ -87,3 +87,22 @@ describe('publicActions copiado para o navegador', () => {
     expect(() => withActions(actions)).toThrow(/A\.publicActions cannot be sent to the browser/)
   })
 })
+
+it('componente que usa os campos de outro do mesmo arquivo: o stub leva os dois', () => {
+  const base = `export class Base extends LiveComponent<S> {
+    static defaultState = { n: 1 }
+    static publicActions = ['a'] as const
+  }`
+  const child = `export class Child extends LiveComponent<S> {
+    static defaultState = { ...Base.defaultState, m: 2 }
+    static publicActions = [...Base.publicActions, 'b'] as const
+  }`
+  const file = join(root, 'Both.ts')
+  writeFileSync(file, `${base}\n${child}`)
+  const code = _internals.buildStub(_internals.extractMeta(file)).replace(/^export /gm, '')
+  const [state, actions] = new Function(`${code}\nreturn [Child.defaultState, Child.publicActions]`)()
+  expect([state, actions]).toEqual([{ n: 1, m: 2 }, ['a', 'b']])
+
+  writeFileSync(file, `${child}\n${base}`)
+  expect(() => _internals.extractMeta(file)).toThrow(/Child\.defaultState cannot be sent to the browser/)
+})

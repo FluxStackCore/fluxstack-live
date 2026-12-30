@@ -65,8 +65,10 @@ function extractMeta(filePath: string): ComponentMeta[] {
     const name = body.match(COMPONENT_NAME)?.[1] ?? className
     const actions = body.match(/static\s+(?:override\s+)?(?:readonly\s+)?publicActions\s*=\s*(\[[^\]]*\])/)?.[1] ?? '[]'
     const state = extractDefaultState(body)
-    assertStandalone(state, `${className}.defaultState`, filePath)
-    assertStandalone(actions, `${className}.publicActions`, filePath)
+    // Os componentes anteriores do arquivo vão no mesmo stub: `Base.publicActions` existe no navegador.
+    const before = results.map(stubClass).join('\n')
+    assertStandalone(state, before, `${className}.defaultState`, filePath)
+    assertStandalone(actions, before, `${className}.publicActions`, filePath)
 
     results.push({ className, componentName: name, defaultState: state, publicActions: actions })
   }
@@ -184,10 +186,10 @@ function extractDefaultState(classBody: string): string {
   return stripAsCasts(classBody.slice(start, end === -1 ? undefined : end))
 }
 
-/** The value is copied as text into the browser stub, so it cannot depend on the rest of the file. */
-function assertStandalone(value: string, field: string, filePath: string): void {
+/** The value is copied as text into the browser stub, so it can only depend on what the stub has before it. */
+function assertStandalone(value: string, before: string, field: string, filePath: string): void {
   try {
-    new Function(`return (${value}\n)`)()
+    new Function(`${before}\nreturn (${value}\n)`)()
   } catch (error) {
     throw new Error(
       `[live-strip] ${filePath}: ${field} cannot be sent to the browser ` +
@@ -376,16 +378,17 @@ ${entries}
 
 function buildStub(metas: ComponentMeta[]): string {
   if (!metas.length) return 'export {}'
-  return metas
-    .map(
-      (m) =>
-        `export class ${m.className} {\n` +
-        `  static componentName = '${m.componentName}'\n` +
-        `  static defaultState = ${m.defaultState}\n` +
-        `  static publicActions = ${m.publicActions}\n` +
-        `}`,
-    )
-    .join('\n\n')
+  return metas.map((m) => `export ${stubClass(m)}`).join('\n\n')
+}
+
+function stubClass(m: ComponentMeta): string {
+  return (
+    `class ${m.className} {\n` +
+    `  static componentName = '${m.componentName}'\n` +
+    `  static defaultState = ${m.defaultState}\n` +
+    `  static publicActions = ${m.publicActions}\n` +
+    `}`
+  )
 }
 
 // ===== Internals exposed for testing =====

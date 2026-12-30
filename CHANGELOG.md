@@ -16,6 +16,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **core**: after a logout and a new login, a component mounted with `room` stayed out of its room for good, and `this.$room` threw "is a LiveRoom and cannot be the default room". It now goes back to the room when `authorizeRoom` accepts the new user, and the client receives `ROOM_JOINED`. A component that had already left the room does not go back.
 - **core**: a room joined by an action was left on logout if another component of the same page had asked for the same room from the browser.
+- **core/build**: `static publicActions = [...Base.publicActions, 'x']` failed the build also when `Base` is a component of the same file, which worked in 0.11. `defaultState` accepts the same now.
 
 ## [0.12.0]
 
