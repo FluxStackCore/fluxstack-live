@@ -75,3 +75,15 @@ describe('liveStripPlugin', () => {
     expect(readFileSync(file, 'utf-8')).toContain('count: 0')
   })
 })
+
+describe('publicActions copiado para o navegador', () => {
+  const withActions = (actions: string) =>
+    stub(`export class A extends LiveComponent<S> { static readonly publicActions = ${actions} as const }`)
+
+  it('lista escrita direto', () => {
+    expect(withActions(`['a', 'b']`)?.publicActions).toBe(`['a', 'b']`)
+  })
+  it.each([`[...Base.publicActions, 'b']`, '[ACTION]'])('%s falha no build, com o motivo', (actions) => {
+    expect(() => withActions(actions)).toThrow(/A\.publicActions cannot be sent to the browser/)
+  })
+})

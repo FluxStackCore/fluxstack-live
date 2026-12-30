@@ -33,6 +33,7 @@ import { generateId as defaultGenerateId } from '../utils/generateId'
 import type { ActionCaller } from './managers/ActionSecurityManager'
 import type { LiveAuthContext } from '../auth/types'
 import { AuthenticatedContext } from '../auth/LiveAuthContext'
+import { deepAssign } from '../utils/deepDiff'
 import { errorMessage, toError } from '../utils/errors'
 import { errorCode, isLiveError, LiveError, type AnyLiveErrorCode } from '../protocol/errors'
 
@@ -203,7 +204,9 @@ export class ComponentRegistry {
 
       // Apply delta to local cache
       if (isRecord(delta) && remote.lastState) {
-        Object.assign(remote.lastState, delta)
+        // O delta de um estado com deepDiff traz só o que mudou dentro de cada campo.
+        if (remote.componentClass.$options?.deepDiff === false) Object.assign(remote.lastState, delta)
+        else deepAssign(remote.lastState, delta)
       }
 
       // Forward STATE_DELTA to all local WebSocket connections interested in this singleton
@@ -268,6 +271,11 @@ export class ComponentRegistry {
             code: 'OWNERSHIP_LOST',
             requestId: request.requestId,
           }
+        }
+
+        if (request.property !== undefined) {
+          this.updateProperty(request.componentId, request.property, request.payload)
+          return { success: true, requestId: request.requestId }
         }
 
         // Identidade do usuário que originou a chamada na outra instância.
@@ -548,9 +556,7 @@ export class ComponentRegistry {
         internals(component).id = clusterSingletonId
       }
 
-      component.broadcastToRoom = (message: BroadcastMessage) => {
-        this.broadcastToRoom(message, component.id)
-      }
+      this.wireBroadcast(component)
 
       // Metadata
       const metadata = this.createComponentMetadata(component.id, componentName, options?.version)
@@ -758,6 +764,7 @@ export class ComponentRegistry {
       const finalState = definition ? { ...initialState, ...cleanState } : cleanState
       const component = new ComponentClass(finalState, ws, constructorOptions(options))
       component.setAuthContext(authContext)
+      this.wireBroadcast(component)
 
       this.components.set(component.id, component)
       this.wsConnections.set(component.id, ws)
@@ -799,6 +806,10 @@ export class ComponentRegistry {
     } catch (error) {
       return { success: false, error: errorMessage(error), code: errorCode(error, 'INTERNAL') }
     }
+  }
+
+  private wireBroadcast(component: AnyLiveComponent): void {
+    component.broadcastToRoom = (message) => this.broadcastToRoom(message, component.id)
   }
 
   /** Chamar depois de cada await que antecede a criação de algo ligado à conexão. */
@@ -847,6 +858,8 @@ export class ComponentRegistry {
       if (connId && dropUse(singleton.uses, connId, all)) {
         singleton.connections.delete(connId)
         ws?.data?.components?.delete(componentId)
+        const [other] = singleton.connections.values()
+        if (ws && other) singleton.instance._replaceConnection(ws, other)
         try {
           internals(singleton.instance).onClientLeave(connId, singleton.connections.size)
         } catch (err) {
@@ -1133,6 +1146,13 @@ export class ComponentRegistry {
     if (!message.room) return
     const roomComponents = this.rooms.get(message.room)
     if (!roomComponents) return
+    const sender = senderComponentId ? this.components.get(senderComponentId) : undefined
+    if (sender && !sender._canUseRoom(message.room)) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(`[LiveRoom] broadcast('${message.type}') to '${message.room}' refused: the sender is not in it`)
+      }
+      return
+    }
 
     const broadcastMessage: LiveMessage = {
       type: 'BROADCAST',
@@ -1146,6 +1166,7 @@ export class ComponentRegistry {
 
     for (const componentId of Array.from(roomComponents)) {
       const component = this.components.get(componentId)
+      if (component && !component._canUseRoom(message.room)) continue
       if (message.excludeUser && component?.userId === message.excludeUser) continue
       const ws = this.wsConnections.get(componentId)
       if (ws) queuePreSerialized(ws, serialized)
@@ -1187,24 +1208,13 @@ export class ComponentRegistry {
             auth: ws.data?.authContext || ANONYMOUS_CONTEXT,
           }
           // Check if this action targets a remote singleton (owned by another server)
-          const remoteSingleton = this.cluster ? this.findRemoteSingleton(message.componentId) : null
+          const remoteSingleton = this.findRemoteSingleton(message.componentId)
           if (remoteSingleton && this.cluster) {
-            const requestId = this._generateId ? this._generateId() : defaultGenerateId()
-            const request: ClusterActionRequest = {
-              sourceInstanceId: this.cluster.instanceId,
-              targetInstanceId: remoteSingleton.ownerInstanceId,
-              componentId: remoteSingleton.componentId,
-              componentName: remoteSingleton.componentName,
+            const result = await this.forwardToOwner(this.cluster, remoteSingleton, caller, {
               action: message.action,
               payload: message.payload,
-              requestId,
-              callerConnectionId: caller.connectionId,
-              callerSession: caller.auth.authenticated ? caller.auth.session : undefined,
-            }
-            const response = await this.cluster.forwardAction(request)
-            if (!response.success)
-              throw new LiveError(response.code ?? 'ACTION_FAILED', response.error || 'Remote action failed')
-            if (message.expectResponse) return { success: true, result: response.result }
+            })
+            if (message.expectResponse) return { success: true, result }
             return null
           }
 
@@ -1230,12 +1240,20 @@ export class ComponentRegistry {
           }
         }
 
-        case 'PROPERTY_UPDATE':
+        case 'PROPERTY_UPDATE': {
           if (!this.ownsComponent(ws, message.componentId)) {
             throw new LiveError('REHYDRATION_REQUIRED', `COMPONENT_REHYDRATION_REQUIRED:${message.componentId}`)
           }
-          this.updateProperty(message.componentId, message.property, message.payload.value)
+          const { property, payload } = message
+          const remote = this.findRemoteSingleton(message.componentId)
+          if (remote && this.cluster) {
+            const caller = { connectionId: ws.data?.connectionId, auth: this.identityOf(ws) }
+            await this.forwardToOwner(this.cluster, remote, caller, { action: '', property, payload: payload.value })
+          } else {
+            this.updateProperty(message.componentId, property, payload.value)
+          }
           return { success: true }
+        }
 
         default:
           return { success: false, error: 'Unknown message type', code: 'INVALID_MESSAGE' }
@@ -1245,6 +1263,28 @@ export class ComponentRegistry {
       const fallback = message.type === 'CALL_ACTION' ? 'ACTION_FAILED' : 'INTERNAL'
       return { success: false, error: errorMessage(error), code: errorCode(error, fallback) }
     }
+  }
+
+  private async forwardToOwner(
+    cluster: IClusterAdapter,
+    singleton: RemoteSingletonEntry,
+    caller: ActionCaller,
+    call: Pick<ClusterActionRequest, 'action' | 'property' | 'payload'>,
+  ): Promise<unknown> {
+    const response = await cluster.forwardAction({
+      ...call,
+      sourceInstanceId: cluster.instanceId,
+      targetInstanceId: singleton.ownerInstanceId,
+      componentId: singleton.componentId,
+      componentName: singleton.componentName,
+      requestId: this._generateId ? this._generateId() : defaultGenerateId(),
+      callerConnectionId: caller.connectionId,
+      callerSession: caller.auth.authenticated ? caller.auth.session : undefined,
+    })
+    if (!response.success) {
+      throw new LiveError(response.code ?? 'ACTION_FAILED', response.error || 'Remote action failed')
+    }
+    return response.result
   }
 
   cleanupConnection(ws: GenericWebSocket) {
@@ -1473,6 +1513,8 @@ export class ComponentRegistry {
   }
 
   private performHealthChecks(): void {
+    // Metade da validade: numa queda, ainda sobra a outra metade para voltar.
+    this.signatureRenewer.renewOlderThan(this.stateSignature.maxStateAge / 2)
     for (const [componentId, metadata] of this.metadata) {
       if (!this.components.get(componentId)) continue
       if (metadata.metrics.errorCount > 10) metadata.healthStatus = 'unhealthy'

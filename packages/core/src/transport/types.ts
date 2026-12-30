@@ -23,6 +23,11 @@ export interface GenericWebSocket {
   readonly remoteAddress: string
   /** WebSocket ready state: 0=CONNECTING, 1=OPEN, 2=CLOSING, 3=CLOSED */
   readonly readyState: 0 | 1 | 2 | 3
+  /**
+   * As mensagens rodam uma por vez em cada componente, na ordem em que chegaram (SSE e HTTP).
+   * No WebSocket as actions `async` do mesmo componente rodam juntas.
+   */
+  readonly ordered?: boolean
 }
 
 /**

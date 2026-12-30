@@ -1,8 +1,9 @@
 // Bordas de segurança e robustez dos transportes SSE e HTTP long-polling
 // (SseConnectionHub / HttpPollingHub), em memória: Request/Response padrão,
 // sem porta de rede. Os hubs recebem um WebSocketConfig que só registra eventos.
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { SseConnectionHub } from '../../transport/sse'
+import { toBase64 } from '../../transport/http-common'
 import { HttpPollingHub, type HttpPollResponse } from '../../transport/http-polling'
 import type { GenericWebSocket, WebSocketConfig } from '../../transport/types'
 
@@ -123,6 +124,22 @@ describe('SseConnectionHub — bordas', () => {
     const ok = await hub.handleSend(post('/api/live/sse/send', token, 'y'.repeat(64)))
     expect(ok.status).toBe(204)
     expect(rec.messages).toHaveLength(1)
+  })
+
+  it('POST responde ao aceitar a mensagem, sem esperar a action; o erro dela vai para onError', async () => {
+    const rec = recorder()
+    const errors: string[] = []
+    let fail = (_: Error) => {}
+    const onMessage = () => new Promise<void>((_, reject) => (fail = reject))
+    hub = new SseConnectionHub(
+      { ...rec.config, onMessage, onError: (_ws, e) => errors.push(e.message) },
+      { heartbeatMs: 0 },
+    )
+    const { token } = await openSse(hub)
+    expect((await hub.handleSend(post('/api/live/sse/send', token, '{}'))).status).toBe(204)
+    fail(new Error('quebrou'))
+    await until(() => errors.length > 0)
+    expect(errors).toEqual(['quebrou'])
   })
 
   it('POST com Origin diferente da origem do stream → 403; mesma origem → 204', async () => {
@@ -364,5 +381,21 @@ describe('HttpPollingHub — bordas', () => {
     expect(hub.size).toBe(1)
     hub.closeAll()
     expect((await pollBody(pending)).closed?.code).toBe(1001)
+  })
+})
+
+describe('toBase64', () => {
+  const bytes = Uint8Array.from({ length: 70_000 }, (_, i) => (i * 7) % 256)
+  const roundTrip = (data: ArrayBuffer | Uint8Array) => Uint8Array.from(atob(toBase64(data)), (c) => c.charCodeAt(0))
+
+  it.each([['com Buffer'], ['sem Buffer']])('%s: só os bytes da visão recebida', (runtime) => {
+    if (runtime === 'sem Buffer') vi.stubGlobal('Buffer', undefined)
+    try {
+      expect(roundTrip(bytes.subarray(5, 69_000))).toEqual(bytes.slice(5, 69_000))
+      expect(roundTrip(bytes.buffer)).toEqual(bytes)
+      expect(toBase64(new Uint8Array(0))).toBe('')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

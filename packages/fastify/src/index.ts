@@ -24,7 +24,7 @@
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { WebSocket as WsWebSocket } from 'ws'
-import { handleNodeWithFetch } from '@fluxstack/live'
+import { handleNodeWithFetch, MAX_WS_BUFFERED_BYTES } from '@fluxstack/live'
 import { readFileSync, existsSync } from 'fs'
 import { fileURLToPath } from 'url'
 import type {
@@ -179,9 +179,12 @@ function wrapFastifyWs(rawWs: WsWebSocket, req?: FastifyRequest): GenericWebSock
 
   const ws: GenericWebSocket = {
     send(data: string | ArrayBuffer | Uint8Array, compress?: boolean) {
-      if (rawWs.readyState === WsWebSocket.OPEN) {
-        rawWs.send(data, { compress: compress ?? false })
+      if (rawWs.readyState !== WsWebSocket.OPEN) return
+      if (rawWs.bufferedAmount > MAX_WS_BUFFERED_BYTES) {
+        rawWs.close(1008, 'WebSocket backpressure: client too slow')
+        return
       }
+      rawWs.send(data, { compress: compress ?? false })
     },
     close(code?: number, reason?: string) {
       rawWs.close(code, reason)

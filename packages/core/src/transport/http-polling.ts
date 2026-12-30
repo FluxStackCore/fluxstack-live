@@ -57,6 +57,7 @@ function json(body: unknown, status = 200): Response {
 
 /** Sessão HTTP vista pelo LiveServer como um WebSocket. */
 class PollingSocket implements HttpSessionSocket {
+  readonly ordered = true
   data: LiveWSData
   private state: 1 | 3 = 1
   private queue: HttpPollFrame[] = []

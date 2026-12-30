@@ -33,6 +33,9 @@ export interface RoomProxyContext {
   componentName?: string | undefined
   /** O componente entrou ou saiu de uma sala. */
   onMembershipFn?: (() => void) | undefined
+  /** Hooks do desenvolvedor: uma vez por entrada e uma por saída. */
+  onJoinFn?: ((roomId: string) => void) | undefined
+  onLeaveFn?: ((roomId: string) => void) | undefined
 }
 
 interface RoomListener {
@@ -162,9 +165,13 @@ export class ComponentRoomProxy {
   private outside = new Map<string, string>()
   private stays = new Map<string, number>()
   private warnedRooms = new Set<string>()
-  /** A sala padrão tem classe: o componente não entra nela pelo `payload.room` do cliente. */
-  private defaultRoomRefused = false
+  /** Salas pedidas pelo cliente em que ele não pode estar. Valem de novo se o servidor puser o componente nelas. */
+  private refused = new Set<string>()
   private destroyed = false
+  /** Salas cujo `onRoomJoin` já rodou e o `onRoomLeave` ainda não. */
+  private announced = new Set<string>()
+  private readonly onJoinFn: ((roomId: string) => void) | undefined
+  private readonly onLeaveFn: ((roomId: string) => void) | undefined
   private roomHandles: Map<string, ServerRoomHandle> = new Map()
   /** Separado de `roomHandles`: `$room('chat:1')` não pode fazer `$room(ChatRoom, '1')` perder os métodos da sala. */
   private typedHandles: Map<string, TypedRoomHandle<AnyLiveRoom>> = new Map()
@@ -195,13 +202,15 @@ export class ComponentRoomProxy {
     this._serverOnlyState = rctx.serverOnlyState ?? false
     this.componentName = rctx.componentName ?? rctx.componentId
     this.onMembershipFn = rctx.onMembershipFn
+    this.onJoinFn = rctx.onJoinFn
+    this.onLeaveFn = rctx.onLeaveFn
 
     // Auto-join default room if specified
     const { room } = this
     if (room && this.ctx.roomManager.isTypedRoom?.(room)) {
       // `room` vem do cliente (payload.room do mount): entrar por aqui pularia a
       // regra de que salas com classe só aceitam entrada decidida pelo servidor.
-      this.defaultRoomRefused = true
+      this.refused.add(room)
       this.warn(
         `did not auto-join '${room}': it is a LiveRoom. Join it from the server: this.$room(RoomClass, id).join()`,
       )
@@ -213,6 +222,17 @@ export class ComponentRoomProxy {
         (err: unknown) => this.warn(`could not join default room ${JSON.stringify(room)}: ${errorMessage(err)}`),
       )
     }
+  }
+
+  /** `false` se o componente só tem o nome da sala (`payload.room`), sem o direito de estar nela. */
+  canUse(roomId: string): boolean {
+    return !this.refused.has(roomId) || this.ctx.roomManager.isInRoom(this.componentId, roomId)
+  }
+
+  /** O cliente perdeu o direito de estar na sala que pediu (logout, troca de usuário). */
+  async refuse(roomId: string): Promise<void> {
+    this.refused.add(roomId)
+    await this.exit(roomId)
   }
 
   /** Lazy context resolution — cached after first access */
@@ -293,6 +313,7 @@ export class ComponentRoomProxy {
       }
       if (inside) this.onMembershipFn?.()
       if (notify && inside) this.notifyClient('ROOM_JOINED', roomId, { state: result.state })
+      if (inside) this.announceJoin(roomId)
       return {}
     } finally {
       const pending = (this.joining.get(roomId) ?? 1) - 1
@@ -312,11 +333,27 @@ export class ComponentRoomProxy {
     this.stays.set(roomId, (this.stays.get(roomId) ?? 0) + 1)
 
     await roomManager.leaveRoom(this.componentId, roomId, 'leave')
+    if (!this.destroyed) this.announceLeave(roomId)
     this.onMembershipFn?.()
     // Pode ter entrado de novo enquanto o onLeave rodava.
     if (this.destroyed || this.syncMembership(roomId)) return
     if (!this.joining.has(roomId)) this.outside.set(roomId, 'it left the room')
     this.notifyClient('ROOM_LEFT', roomId, {})
+  }
+
+  announceJoin(roomId: string): void {
+    if (this.destroyed || this.announced.has(roomId)) return
+    this.announced.add(roomId)
+    this.onJoinFn?.(roomId)
+  }
+
+  announceLeave(roomId: string): void {
+    if (this.announced.delete(roomId)) this.onLeaveFn?.(roomId)
+  }
+
+  /** O componente vai ser destruído, ou a conexão dele caiu. */
+  announceLeaveAll(): void {
+    for (const roomId of [...this.announced]) this.announceLeave(roomId)
   }
 
   private isInsideOrJoining(roomId: string): boolean {
@@ -398,7 +435,6 @@ export class ComponentRoomProxy {
           const result = await self.enter(roomId, initialState, self.untypedOptions(), undefined)
           // Este handle não devolve o resultado (o tipado sim): a recusa não pode passar em branco.
           if (result.rejected) self.warn(`could not join room '${roomId}': ${result.reason}`)
-          // onRoomJoin hook is called from LiveComponent
         },
 
         leave: () => self.exit(roomId),
@@ -432,12 +468,14 @@ export class ComponentRoomProxy {
       return createHandle(roomIdOrClass)
     }) as LiveComponentRoomAccessor
 
-    const defaultRoom = this.defaultRoomRefused ? undefined : this.room
+    const { room } = this
+    const defaultRoomRefused = room !== undefined && this.refused.has(room)
+    const defaultRoom = defaultRoomRefused ? undefined : room
     const defaultHandle = defaultRoom ? createHandle(defaultRoom) : null
     const noDefaultRoom = () =>
       new Error(
-        this.defaultRoomRefused
-          ? `Room '${this.room}' is a LiveRoom and cannot be the default room. Use this.$room(RoomClass, id).join()`
+        defaultRoomRefused
+          ? `Room '${room}' is a LiveRoom and cannot be the default room. Use this.$room(RoomClass, id).join()`
           : 'No default room set',
       )
 
@@ -593,6 +631,10 @@ export class ComponentRoomProxy {
       liveWarn('rooms', this.componentId, `[${this.componentId}] Cannot emit room event '${event}' - no room set`)
       return 0
     }
+    if (!this.canUse(this.room)) {
+      this.warn(`refused to emit '${event}' to '${this.room}': the component is not in the room`)
+      return 0
+    }
 
     const excludeId = notifySelf ? undefined : this.componentId
     const notified = this.ctx.roomEvents.emit(this.roomType, this.room, event, data, excludeId)
@@ -612,7 +654,10 @@ export class ComponentRoomProxy {
       return
     }
 
-    const unsubscribe = this.ctx.roomEvents.on(this.roomType, this.room, event, this.componentId, handler)
+    const { room } = this
+    const unsubscribe = this.ctx.roomEvents.on<T>(this.roomType, room, event, this.componentId, (data) => {
+      if (this.canUse(room)) handler(data)
+    })
 
     this.roomEventUnsubscribers.push(unsubscribe)
 
@@ -625,11 +670,17 @@ export class ComponentRoomProxy {
   }
 
   subscribeToRoom(roomId: string): void {
+    this.refused.delete(roomId) // decisão do servidor
     this.room = roomId
   }
 
   unsubscribeFromRoom(): void {
     this.room = undefined
+  }
+
+  useConnection(ws: GenericWebSocket): void {
+    this.ws = ws
+    this.contextIfAny()?.roomManager.replaceConnection?.(this.componentId, ws)
   }
 
   destroy(): void {

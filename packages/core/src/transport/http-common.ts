@@ -20,6 +20,10 @@ export function randomToken(): string {
 
 export function toBase64(data: ArrayBuffer | Uint8Array): string {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
+  // Numa sala, roda uma vez por membro (o quadro leva o id de cada um). O nativo é ~50x mais rápido.
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
+  }
   let bin = ''
   const CHUNK = 0x8000
   for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -61,7 +65,8 @@ async function readBodyCapped(request: Request, max: number): Promise<ArrayBuffe
 }
 
 /**
- * POST `.../send`: valida sessão, origem e tamanho, e entrega o frame ao LiveServer.
+ * POST `.../send`: valida sessão, origem e tamanho, e entrega o frame ao LiveServer. Responde assim que
+ * a mensagem é aceita: o cliente envia uma por vez, e esperar a action travaria todas as outras.
  * 404 = sessão inexistente/expirada (o cliente fecha e reconecta).
  */
 export async function handleSessionSend(
@@ -94,10 +99,12 @@ export async function handleSessionSend(
   const contentType = request.headers.get('content-type') ?? ''
   const isBinary = contentType.startsWith('application/octet-stream')
   const message = isBinary ? body : new TextDecoder().decode(body)
+  const fail = (err: unknown) => config.onError?.(socket, err instanceof Error ? err : new Error(String(err)))
   try {
-    await config.onMessage(socket, message, isBinary)
+    const work = config.onMessage(socket, message, isBinary)
+    if (work instanceof Promise) work.catch(fail)
   } catch (err) {
-    config.onError?.(socket, err instanceof Error ? err : new Error(String(err)))
+    fail(err)
   }
   return new Response(null, { status: 204 })
 }

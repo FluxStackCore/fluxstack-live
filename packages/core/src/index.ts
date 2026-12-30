@@ -72,7 +72,7 @@ export { LiveError, isLiveError } from './protocol/errors'
 export type { LiveErrorCode, AnyLiveErrorCode } from './protocol/errors'
 export { encodeBinaryChunk, decodeBinaryChunk } from './protocol/binary'
 export { parseClientMessage } from './protocol/validation'
-export { PROTOCOL_VERSION, DEFAULT_WS_PATH, DEFAULT_CHUNK_SIZE } from './protocol/constants'
+export { PROTOCOL_VERSION, DEFAULT_WS_PATH, DEFAULT_CHUNK_SIZE, MAX_WS_BUFFERED_BYTES } from './protocol/constants'
 
 // ===== Auth System =====
 export type {

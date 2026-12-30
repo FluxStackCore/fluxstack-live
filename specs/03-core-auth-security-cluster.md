@@ -34,7 +34,14 @@ Por-action: `static actionAuth = { delete: { authorize: (auth, p) => auth.sessio
 reavalia `static auth` de cada um. Recusado → desmontado, com `ERROR { code: 'AUTH_DENIED', unmounted: true }`
 **antes** do `AUTH_RESPONSE`; aceito → `$auth`/`userId` novos (menos em singleton, onde `$auth` é o de quem o
 criou e cada action recebe o de quem chamou). As mensagens seguintes esperam a reavaliação. O dono do estado
-assinado (`__owner`) continua sendo o primeiro usuário. Salas em que o componente já entrou **não** são reavaliadas.
+assinado (`__owner`) continua sendo o primeiro usuário.
+
+**Salas na troca de usuário:** `LiveServer.leaveDeniedRooms` repete `authorizeRoom` para as salas que o
+navegador pediu (ROOM_JOIN ou `room` do mount) e sai das negadas; o cliente recebe `ROOM_LEFT`. Não são
+conferidas de novo as salas em que uma action entrou (`this.$room(...).join()`), com ou sem classe: quem
+decidiu foi o servidor da aplicação, por uma regra que o framework não conhece. Se ela depende do usuário, use
+`static auth` no componente (que o desmonta) ou confira a sessão em `onEvent` e nas actions. Num singleton, a
+sala pedida pela conexão que mudou de usuário é deixada para todos.
 
 ### 1.2 State signing + nonce híbrido — `security/StateSignature.ts`
 
@@ -92,10 +99,11 @@ Arquivos: `component/SignedStateRenewer.ts` (throttle), `ComponentRegistry.ts`
   EMIT_OVERRIDE — para que o token que semeia após restart seja recente. Singletons
   remotos (cluster) não recebem signedState (já era `null` no mount).
 - **`maxStateAge` agora conta desde a última renovação**, não desde o mount: um
-  componente ativo tem sempre um token fresco; tokens antigos continuam expirando
+  componente que muda tem sempre um token fresco. O que está parado é re-assinado a cada metade de
+  `maxStateAge` (conferido a cada 30 s), senão a aba aberta perderia o estado na primeira queda; tokens antigos continuam expirando
   pelo próprio `timestamp`.
 - **Custo:** 1 HMAC (+ gzip se > 1KB, + AES-GCM se cripto ligada) por janela por
-  componente **que mudou**; componente ocioso não assina. Renovações não entram nos
+  componente **que mudou**; componente ocioso, um a cada 15 min. Renovações não entram nos
   backups (`backup: false`), e `clearBackups` agora é chamado no cleanup (antes os
   backups vazavam por componente destruído).
 
@@ -128,7 +136,8 @@ store compartilhado para failover. (Impl. Redis em `05`.)
 
 Valida: max size · whitelist de content-type · **magic bytes** (JPEG/PNG/GIF/WebP/
 PDF/ZIP/GZIP) · extensões bloqueadas (`.exe .sh .dll .ps1 .vbs .js`) · **dupla
-extensão** (`.bat.txt` bloqueado se `.bat` na lista) · **quota por usuário**
+extensão** (`.bat.txt` bloqueado se `.bat` na lista) · **extensão que abre como página** (`.html`, `.svg`,
+`.xml`...) só com o tipo dela · **quota por usuário**
 (default 500MB/dia). Montagem via hook `assembleFile` ou fs.
 
 - **Quem pode:** `FILE_UPLOAD_START` exige o `componentId` de um componente montado **nesta**
@@ -136,6 +145,7 @@ extensão** (`.bat.txt` bloqueado se `.bat` na lista) · **quota por usuário**
   `{ maxSize, types }`. Sem componente: `COMPONENT_NOT_FOUND`; sem a declaração: `UPLOAD_DENIED`.
 - **Cotas:** logado, por usuário; anônimo, por conexão **e por IP** (`maxBytesPerIp`; IPv6 conta por /64).
   Em andamento: `maxActiveUploads`, `maxActiveUploadsPerClient`, `maxActiveBytes` (`RATE_LIMITED`).
+  Quem está há mais de `chunkTimeout` sem receber nada cede a vaga quando um limite é atingido.
 - **IP:** `ws.remoteAddress`. Em SSE/HTTP o adapter passa o do socket; atrás de proxy use
   `getRemoteAddress(request, socketAddress)`. No WebSocket ainda não há como ler o header do proxy
   (exceto no Fastify com `trustProxy`).

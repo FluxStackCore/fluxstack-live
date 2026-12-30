@@ -13,10 +13,12 @@ export async function startServer(options: Partial<LiveServerOptions> = {}) {
   const server = new LiveServer({ transport, ...options })
   await server.start()
 
-  async function connect() {
+  /** `ordered`: como uma conexão SSE/HTTP. */
+  async function connect({ ordered = false } = {}) {
     const received: any[] = []
     const ws = {
       readyState: 1,
+      ordered,
       remoteAddress: '127.0.0.1',
       data: undefined,
       send(d: unknown) {

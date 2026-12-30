@@ -11,7 +11,7 @@
 //   })
 
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'fs'
-import { resolve, relative, dirname, join, basename, extname } from 'path'
+import { resolve, relative, dirname, join, basename, extname, isAbsolute } from 'path'
 import type { Plugin, ModuleNode } from 'vite'
 export const BUILD_VERSION = '0.1.0'
 
@@ -63,9 +63,10 @@ function extractMeta(filePath: string): ComponentMeta[] {
 
   for (const { className, body } of findComponents(readFileSync(filePath, 'utf-8'))) {
     const name = body.match(COMPONENT_NAME)?.[1] ?? className
-    const actions = body.match(/static\s+(?:override\s+)?publicActions\s*=\s*(\[[^\]]*\])/)?.[1] ?? '[]'
+    const actions = body.match(/static\s+(?:override\s+)?(?:readonly\s+)?publicActions\s*=\s*(\[[^\]]*\])/)?.[1] ?? '[]'
     const state = extractDefaultState(body)
-    assertStandalone(state, className, filePath)
+    assertStandalone(state, `${className}.defaultState`, filePath)
+    assertStandalone(actions, `${className}.publicActions`, filePath)
 
     results.push({ className, componentName: name, defaultState: state, publicActions: actions })
   }
@@ -183,13 +184,13 @@ function extractDefaultState(classBody: string): string {
   return stripAsCasts(classBody.slice(start, end === -1 ? undefined : end))
 }
 
-/** The state is copied as text into the browser stub, so it cannot depend on the rest of the file. */
-function assertStandalone(state: string, className: string, filePath: string): void {
+/** The value is copied as text into the browser stub, so it cannot depend on the rest of the file. */
+function assertStandalone(value: string, field: string, filePath: string): void {
   try {
-    new Function(`return (${state}\n)`)()
+    new Function(`return (${value}\n)`)()
   } catch (error) {
     throw new Error(
-      `[live-strip] ${filePath}: ${className}.defaultState cannot be sent to the browser ` +
+      `[live-strip] ${filePath}: ${field} cannot be sent to the browser ` +
         `(${error instanceof Error ? error.message : String(error)}). ` +
         'Write its values inline, without imported constants or helper functions.',
     )
@@ -413,6 +414,7 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
 
   let projectRoot: string
   let stubDir: string
+  let liveDir: string
   let isMultiEnvBuild = false
   const nameToFile = new Map<string, string>()
   const fileToName = new Map<string, string>()
@@ -427,12 +429,20 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
       // Garante o diretório antes de escrever. No build RSC multi-ambiente,
       // configResolved roda por ambiente e o stubDir pode não ter sido criado
       // no contexto atual — sem isto, writeFileSync falha com ENOENT.
-      if (!existsSync(stubDir)) mkdirSync(stubDir, { recursive: true })
+      if (!existsSync(dirname(stubPath))) mkdirSync(dirname(stubPath), { recursive: true })
       writeFileSync(stubPath, content, 'utf-8')
       cache.set(name, content)
       log(`Generated stub: ${name}`)
     }
     return stubPath
+  }
+
+  /** Component name when `source` reaches the live folder by another path (relative, or an alias already applied). */
+  function nameFromPath(source: string, importer: string): string | null {
+    const path = source.startsWith('.') ? resolve(dirname(importer), source) : source
+    if (!isAbsolute(path)) return null
+    const name = norm(relative(liveDir, path))
+    return name.startsWith('..') || isAbsolute(name) ? null : name.replace(/\.ts$/, '')
   }
 
   return {
@@ -451,6 +461,7 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
       // stubDir variar, um ambiente escreve o stub e outro não o acha (ENOENT).
       // Detecta o client root: se config.root já aponta pro client (tem index.html
       // ou /src), usa ele; senão deriva do projectRoot + clientDir.
+      liveDir = resolve(projectRoot, options.serverDir ?? 'app/server/live')
       const clientRoot = config.root.replace(/[\\/]+$/, '').endsWith('client')
         ? config.root
         : join(projectRoot, 'app', 'client')
@@ -465,24 +476,30 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
       isMultiEnvBuild = !!(envs.rsc || envs.ssr)
     },
 
-    resolveId(source, importer) {
-      if (!source.startsWith(importPrefix) || !importer) return null
+    resolveId(source, importer, resolveOptions) {
+      if (!importer) return null
 
       const imp = norm(importer)
-      // Only strip imports from client code
-      if (!imp.includes('/client/') && !imp.includes('/app/client/')) return null
+      const fromClient = imp.includes('/client/')
+      // Everything in the browser bundle, wherever the importer lives (a folder shared with the server, for example).
+      // Not in Vitest: with jsdom, the tests of the server components also run in the client environment.
+      const forBrowser =
+        !process.env.VITEST && (this.environment ? this.environment.config.consumer === 'client' : !resolveOptions?.ssr)
+      if (!fromClient && !forBrowser) return null
 
-      const name = source.replace(importPrefix, '')
+      const byPrefix = source.startsWith(importPrefix)
+      const name = byPrefix ? source.replace(importPrefix, '') : nameFromPath(source, importer)
+      if (!name) return null
 
       // Resolve the server-side source file
-      let serverBase: string
-      if (options.serverDir) {
-        serverBase = resolve(projectRoot, options.serverDir, name)
-      } else {
-        serverBase = resolve(projectRoot, source.replace('@server/', 'app/server/'))
-      }
-
+      const serverBase =
+        byPrefix && !options.serverDir
+          ? resolve(projectRoot, source.replace('@server/', 'app/server/'))
+          : resolve(liveDir, name)
       const ts = serverBase.endsWith('.ts') ? serverBase : serverBase + '.ts'
+
+      // These imports used to load the file itself: one without components (constants, types) still does.
+      if (!(byPrefix && fromClient) && (!existsSync(ts) || !extractMeta(ts).length)) return null
 
       nameToFile.set(name, ts)
       fileToName.set(norm(ts), name)

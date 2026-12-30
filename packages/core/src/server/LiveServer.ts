@@ -12,11 +12,35 @@ import type {
   HttpRequest,
   HttpRouteDefinition,
 } from '../transport/types'
-import type { ClientMessageOf, FileUploadChunkMessage, WebSocketResponse } from '../protocol/messages'
+import type { ClientMessage, ClientMessageOf, FileUploadChunkMessage, WebSocketResponse } from '../protocol/messages'
 import { isRecord, parseClientMessage } from '../protocol/validation'
+
+/** O que pode ser respondido a uma mensagem que não chegou a rodar. */
+type Envelope = Pick<ClientMessage, 'componentId' | 'requestId'>
+
+/** Fila de cada mensagem numa conexão SSE/HTTP. */
+function laneOf(message: ClientMessage): LaneKind {
+  switch (message.type) {
+    case 'AUTH':
+      return 'global'
+    // O componente ainda não existe; o id que vem aqui é provisório e se repete.
+    case 'COMPONENT_MOUNT':
+    case 'COMPONENT_REHYDRATE':
+      return 'free'
+    case 'COMPONENT_UNMOUNT':
+      return { lane: message.componentId, last: true }
+    case 'FILE_UPLOAD_START':
+    case 'FILE_UPLOAD_CHUNK':
+    case 'FILE_UPLOAD_COMPLETE':
+      return { lane: `upload:${String(message.uploadId)}` }
+    default:
+      return { lane: message.componentId }
+  }
+}
 
 /** Mensagens de sala já validadas (roomId normalizado). */
 type RoomClientMessage = ClientMessageOf<'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_STATE_SET' | 'ROOM_STATE_GET'>
+import { MessageLanes, type LaneKind } from './MessageLanes'
 import { RoomEventBus } from '../rooms/RoomEventBus'
 import { LiveRoomManager } from '../rooms/LiveRoomManager'
 import { LiveAuthManager } from '../auth/LiveAuthManager'
@@ -36,7 +60,7 @@ import { randomToken } from '../transport/http-common'
 import { SseConnectionHub, type SseTransportOptions } from '../transport/sse'
 import { HttpPollingHub, type HttpPollingTransportOptions } from '../transport/http-polling'
 import { sanitizePayload } from '../security/sanitize'
-import type { LiveAuthProvider } from '../auth/types'
+import type { LiveAuthContext, LiveAuthProvider } from '../auth/types'
 import type { IRoomPubSubAdapter } from '../rooms/adapters'
 import type { IClusterAdapter } from '../cluster/types'
 import { ANONYMOUS_CONTEXT } from '../auth/LiveAuthContext'
@@ -51,6 +75,19 @@ import { LiveError, errorCode, type AnyLiveErrorCode } from '../protocol/errors'
 const MIN_SILENCE_MS = 120_000
 const SILENCE_CHECK_MS = 15_000
 
+/**
+ * `requestId` de uma mensagem recusada antes de ser lida. Só olha o fim do JSON, onde o cliente o põe,
+ * ou o cabeçalho do quadro binário: recusar tem de custar menos que atender.
+ */
+function refusedRequestId(raw: unknown): string | undefined {
+  if (typeof raw === 'string') return /"requestId":"([^"\\]{1,200})"[^{}[\]]*\}\s*$/.exec(raw.slice(-400))?.[1]
+  const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 4) return undefined
+  const headerLength = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true)
+  if (headerLength > 1024) return undefined
+  return /"requestId":"([^"\\]{1,200})"/.exec(new TextDecoder().decode(bytes.subarray(4, 4 + headerLength)))?.[1]
+}
+
 interface OpenConnection {
   ws: GenericWebSocket
   /** Segredo desta conexão: quem o apresenta numa conexão nova pode encerrar esta. */
@@ -58,6 +95,8 @@ interface OpenConnection {
   lastSeen: number
   /** Silêncio tolerado; 0 = cliente que não diz o intervalo do batimento (não é cobrado). */
   silenceLimit: number
+  /** Só nas conexões que pedem ordem por componente (`ws.ordered`). */
+  lanes?: MessageLanes | undefined
 }
 
 export interface LiveServerOptions {
@@ -399,7 +438,13 @@ export class LiveServer {
     }
 
     const resumeToken = randomToken()
-    this.open.set(connectionId, { ws, resumeToken, lastSeen: Date.now(), silenceLimit: 0 })
+    this.open.set(connectionId, {
+      ws,
+      resumeToken,
+      lastSeen: Date.now(),
+      silenceLimit: 0,
+      lanes: ws.ordered ? new MessageLanes() : undefined,
+    })
 
     sendImmediate(
       ws,
@@ -452,7 +497,11 @@ export class LiveServer {
     if (connectionId) {
       const limiter = this.rateLimiter.get(connectionId)
       if (!limiter.tryConsume()) {
-        sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Rate limit exceeded', code: 'RATE_LIMITED' }))
+        const requestId = refusedRequestId(rawMessage)
+        sendImmediate(
+          ws,
+          JSON.stringify({ type: 'ERROR', error: 'Rate limit exceeded', code: 'RATE_LIMITED', requestId }),
+        )
         return
       }
     }
@@ -595,7 +644,9 @@ export class LiveServer {
     }
 
     if (parsed.type === 'CONNECTION_REPLACE') {
-      await this.replaceConnection(ws, parsed.token)
+      const replace = () => this.replaceConnection(ws, parsed.token)
+      if (connection?.lanes) connection.lanes.add('global', 0, () => this.guard(ws, {}, replace))
+      else await replace()
       return
     }
 
@@ -627,8 +678,54 @@ export class LiveServer {
       )
       return
     }
-    const message = validation.message
+    const { message } = validation
+    const lanes = connection?.lanes
+    if (!lanes) return this.dispatch(ws, message)
 
+    const kind = laneOf(message)
+    // A mensagem é de quem estava logado quando ela foi enviada, mesmo que rode depois de uma troca.
+    // O que chega durante um AUTH já é do usuário novo: a identidade é lida quando a vez dele passa.
+    let sender: string | undefined
+    const accepted = lanes.add(
+      kind,
+      str.length,
+      () =>
+        this.guard(ws, message, async () => {
+          if (kind !== 'global' && sender !== undefined && sender !== ws.data.authContext?.session?.id) {
+            throw new LiveError('AUTH_DENIED', 'AUTH_DENIED: the user changed before this message was processed')
+          }
+          await this.dispatch(ws, message)
+        }),
+      () => {
+        sender = ws.data.authContext?.session?.id
+      },
+    )
+    if (!accepted) this.refuse(ws, message, new LiveError('RATE_LIMITED', 'Too many messages waiting'))
+  }
+
+  /** Nunca rejeita: o erro vira resposta. */
+  private async guard(ws: GenericWebSocket, envelope: Envelope, run: () => Promise<void>): Promise<void> {
+    try {
+      await run()
+    } catch (error) {
+      this.refuse(ws, envelope, error)
+    }
+  }
+
+  private refuse(ws: GenericWebSocket, { componentId, requestId }: Envelope, error: unknown): void {
+    sendImmediate(
+      ws,
+      JSON.stringify({
+        type: 'ERROR',
+        componentId,
+        error: errorMessage(error),
+        code: errorCode(error, 'INTERNAL'),
+        requestId,
+      }),
+    )
+  }
+
+  private async dispatch(ws: GenericWebSocket, message: ClientMessage): Promise<void> {
     try {
       // Só roda com o acesso já reavaliado.
       const identityChange = this.identityChanges.get(ws)
@@ -699,6 +796,7 @@ export class LiveServer {
 
         // Component rehydration
         case 'COMPONENT_REHYDRATE': {
+          const identity = ws.data?.authContext
           if (this.needsRoomAccess(message.payload.room)) await this.assertRoomAccess(ws, message.payload.room)
           const result = await this.registry.rehydrateComponent(
             message.componentId,
@@ -711,6 +809,7 @@ export class LiveServer {
               userId: ws.data?.authContext?.authenticated ? ws.data.authContext.session?.id : undefined,
             },
           )
+          await this.recheckRooms(ws, identity)
           sendImmediate(
             ws,
             JSON.stringify({
@@ -730,10 +829,12 @@ export class LiveServer {
 
         // Delegate to registry (mount / unmount / action / property update)
         default: {
+          const identity = ws.data?.authContext
           if (message.type === 'COMPONENT_MOUNT' && this.needsRoomAccess(message.payload.room)) {
             await this.assertRoomAccess(ws, message.payload.room)
           }
           const result = await this.registry.handleMessage(ws, message)
+          if (message.type === 'COMPONENT_MOUNT') await this.recheckRooms(ws, identity)
 
           if (result !== null) {
             const response: WebSocketResponse = {
@@ -750,16 +851,7 @@ export class LiveServer {
         }
       }
     } catch (error) {
-      sendImmediate(
-        ws,
-        JSON.stringify({
-          type: 'ERROR',
-          componentId: message.componentId,
-          error: errorMessage(error),
-          code: errorCode(error, 'INTERNAL'),
-          requestId: message.requestId,
-        }),
-      )
+      this.refuse(ws, message, error)
     }
   }
 
@@ -767,6 +859,7 @@ export class LiveServer {
   private async applyIdentity(ws: GenericWebSocket): Promise<void> {
     const change = this.registry.reauthorizeConnection(ws).then((unmounted) => {
       for (const id of unmounted) this.fileUploadManager.cancelConnectionUploads(ws.data.connectionId, id)
+      return this.leaveDeniedRooms(ws)
     })
     this.identityChanges.set(ws, change)
     try {
@@ -813,7 +906,12 @@ export class LiveServer {
   private async handleClose(ws: GenericWebSocket, _code: number, _reason: string): Promise<void> {
     const connectionId = ws.data?.connectionId
     // Já encerrada por `dropConnection`: este é o aviso atrasado do transporte.
-    if (connectionId && !this.open.delete(connectionId)) return
+    if (connectionId) {
+      const connection = this.open.get(connectionId)
+      if (!connection) return
+      this.open.delete(connectionId)
+      connection.lanes?.close()
+    }
     const componentCount = ws.data?.components?.size || 0
 
     // Clean up rooms for each componentId (NOT connectionId — rooms are keyed by componentId)
@@ -851,6 +949,35 @@ export class LiveServer {
    */
   private needsRoomAccess(roomId: string | undefined): roomId is string {
     return !!roomId && this.authManager.hasProviders() && !this.roomManager.isTypedRoom(roomId)
+  }
+
+  /**
+   * Repete `authorizeRoom` para as salas que o cliente pediu (ROOM_JOIN ou `room` do mount).
+   * As que o servidor escolheu com `$room().join()`, com ou sem classe, são decisão da action.
+   */
+  private async leaveDeniedRooms(ws: GenericWebSocket): Promise<void> {
+    if (!this.authManager.hasProviders()) return
+    const auth = ws.data.authContext ?? ANONYMOUS_CONTEXT
+    const checks: Promise<void>[] = []
+    for (const [id, component] of ws.data.components) {
+      const asked = this.roomManager.getComponentRooms(id).filter((roomId) => ws.data.rooms?.has(roomId))
+      if (component.room) asked.push(component.room)
+      for (const roomId of new Set(asked)) {
+        if (!this.needsRoomAccess(roomId)) continue
+        checks.push(
+          this.authManager.authorizeRoom(auth, roomId).then(async ({ allowed }) => {
+            // Mudou outra vez durante a resposta: essa mudança confere de novo.
+            if (!allowed && (ws.data.authContext ?? ANONYMOUS_CONTEXT) === auth) await component._refuseRoom(roomId, ws)
+          }),
+        )
+      }
+    }
+    await Promise.all(checks)
+  }
+
+  /** O usuário mudou enquanto a entrada (`before`) era processada: a conferência da troca ainda não a via. */
+  private async recheckRooms(ws: GenericWebSocket, before: LiveAuthContext | undefined): Promise<void> {
+    if (ws.data?.authContext !== before) await this.leaveDeniedRooms(ws)
   }
 
   private async assertRoomAccess(ws: GenericWebSocket, roomId: string): Promise<void> {
@@ -896,6 +1023,7 @@ export class LiveServer {
           break
         }
 
+        const identity = ws.data.authContext
         // Per-connection room limit
         const connRooms = ws.data?.rooms
         if (connRooms && connRooms.size >= MAX_ROOMS_PER_CONNECTION) {
@@ -976,6 +1104,8 @@ export class LiveServer {
             requestId: message.requestId,
           }),
         )
+        this.registry.getComponent(componentId)?._roomChanged(roomId, true)
+        await this.recheckRooms(ws, identity)
         break
       }
       case 'ROOM_LEAVE':
@@ -990,6 +1120,7 @@ export class LiveServer {
             requestId: message.requestId,
           }),
         )
+        this.registry.getComponent(componentId)?._roomChanged(roomId, false)
         break
       case 'ROOM_EMIT': {
         // Security: must be a member of the room to emit

@@ -1,7 +1,7 @@
 // ComponentRegistry — renovação throttled do signedState (STATE_SIGNATURE).
 // Fluxo ponta a ponta (LiveServer + LiveConnection reais) em
 // __tests__/integration/signed-state-renewal.test.ts.
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { ComponentRegistry } from '../../component/ComponentRegistry'
 import { LiveComponent } from '../../component/LiveComponent'
 import { StateSignatureManager, type SignedState } from '../../security/StateSignature'
@@ -131,5 +131,22 @@ describe('ComponentRegistry — renovação do signedState', () => {
     await registry.executeAction(componentId, 'bump', { n: 3 })
     await sleep(40)
     expect(signaturesOf(ws)).toHaveLength(0)
+  })
+
+  it('página aberta sem mudanças: a assinatura guardada nunca vence', async () => {
+    vi.useFakeTimers()
+    try {
+      const { registry, stateSignature } = setup(1000)
+      const ws = createMockWS()
+      await registry.mountComponent(ws, 'Counter')
+      vi.advanceTimersByTime(61 * 60_000)
+      await Promise.resolve()
+
+      const signatures = signaturesOf(ws)
+      expect(signatures).toHaveLength(4) // uma a cada 15 min
+      expect(stateSignature.validateState(signatures.at(-1)!).valid).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

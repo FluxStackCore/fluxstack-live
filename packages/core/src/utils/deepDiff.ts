@@ -10,13 +10,90 @@ export function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
 }
 
+// ===== Posse: o que entra no estado é uma cópia =====
+//
+// O estado é alterado no lugar (deepAssign), então guardar o objeto de quem chamou faria o
+// framework escrever nele: uma constante atribuída por dois usuários passaria dados de um ao outro.
+
+/** Cópia (ou proxy) -> objeto de onde veio, para reconhecer a mesma referência atribuída de novo. */
+const origins = new WeakMap<object, WeakRef<object>>()
+const originOf = (v: object): object => origins.get(v)?.deref() ?? v
+
+/** `copy` representa `source` nas comparações por referência. */
+export function registerCopy(copy: object, source: object): void {
+  origins.set(copy, new WeakRef(originOf(source)))
+}
+
+const MAX_COMPARE_DEPTH = 64
+
+function hasSameData(a: unknown, b: unknown, depth = 0): boolean {
+  if (a === b) return true
+  if (depth > MAX_COMPARE_DEPTH) return false
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.length === b.length && a.every((item, i) => hasSameData(item, b[i], depth + 1))
+  }
+  if (!isPlainObject(a) || !isPlainObject(b)) return false
+  const keys = Object.keys(a)
+  let defined = 0
+  for (const key of Object.keys(b)) if (b[key] !== undefined) defined++
+  return keys.length === defined && keys.every((key) => key in b && hasSameData(a[key], b[key], depth + 1))
+}
+
+/** `next` é o mesmo valor que originou `prev`, e nenhum dos dois mudou no lugar desde então. */
+export function isSameValue(prev: unknown, next: unknown): boolean {
+  if (prev === next) return true
+  if (prev === null || next === null || typeof prev !== 'object' || typeof next !== 'object') return false
+  return originOf(prev) === originOf(next) && hasSameData(prev, next)
+}
+
+/**
+ * Cópia de `next` para guardar no estado, reaproveitando de `prev` (o valor atual) o que não mudou.
+ * Copia objetos planos e arrays; o resto (função, instância de classe, Date, Map) segue por referência.
+ */
+export function toOwned<T>(prev: unknown, next: T): T {
+  const owned = copyValue(prev, next, true, [], [])
+  if (owned !== prev && owned !== next && !Array.isArray(owned)) registerCopy(owned as object, next as object)
+  return owned
+}
+
+/** `sources` e `copies`: o caminho até aqui, para fechar referências circulares na cópia. */
+function copyValue<T>(prev: unknown, next: T, register: boolean, sources: object[], copies: object[]): T {
+  if (typeof next !== 'object' || next === null) return next
+  const isArray = Array.isArray(next)
+  if (!isArray && !isPlainObject(next)) return next
+  if (isSameValue(prev, next)) return prev as T
+  const cycle = sources.indexOf(next)
+  if (cycle !== -1) return copies[cycle] as T
+  sources.push(next)
+  let copy: object
+  if (isArray) {
+    const before = Array.isArray(prev) ? prev : []
+    const items: unknown[] = new Array(next.length)
+    copies.push((copy = items))
+    for (let i = 0; i < next.length; i++) items[i] = copyValue(before[i], next[i], false, sources, copies)
+    // Dentro de um array a comparação é a do array inteiro.
+    if (register) registerCopy(items, next)
+  } else {
+    const before = isPlainObject(prev) ? prev : {}
+    const fields: Record<string, unknown> = {}
+    copies.push((copy = fields))
+    for (const key of Object.keys(next)) {
+      // `undefined` não passa pelo JSON: para o cliente a chave não existe.
+      if (next[key] !== undefined) fields[key] = copyValue(before[key], next[key], register, sources, copies)
+    }
+  }
+  sources.pop()
+  copies.pop()
+  return copy as T
+}
+
 /**
  * Recursively compute the diff between two plain objects.
  * Returns null if nothing changed, or an object with only the changed keys.
  *
  * Semantics (fixes #6):
- * - Arrays are compared by reference (===). A new array reference produces
- *   a full replacement in the delta.
+ * - Arrays are compared by reference (the state keeps a copy, see `isSameValue`).
+ *   A new array reference produces a full replacement in the delta.
  * - `undefined` values in `next` are skipped entirely. They would desync
  *   server↔wire (JSON strips undefined) so we never include them in the
  *   delta. Callers wanting to "clear" a field should pass `null` if the
@@ -57,6 +134,8 @@ export function computeDeepDiff(
     if (newVal === undefined) continue
 
     if (oldVal === newVal) continue
+
+    if (Array.isArray(newVal) && isSameValue(oldVal, newVal)) continue
 
     if (isPlainObject(oldVal) && isPlainObject(newVal)) {
       const nested = computeDeepDiff(oldVal, newVal, depth + 1, maxDepth, seen)
@@ -139,7 +218,7 @@ function markRemovals(
  *   leave the two sides out of sync.
  *
  * Ownership (fixes #13):
- * - Plain objects assigned into `target` are deep-cloned via `structuredClone`
+ * - Plain objects and arrays assigned into `target` are copied (`toOwned`)
  *   instead of being aliased in by reference. This preserves the invariant
  *   that `computeDeepDiff` relies on: the "previous" state held by the
  *   framework is owned exclusively by the framework and cannot be mutated
@@ -153,6 +232,11 @@ function markRemovals(
 export function deepAssign(target: object, source: unknown, _seen?: Set<object>): void {
   // The public API accepts Set<object> for backward compatibility,
   // but internally we use Map<object, Set<object>> for proper pair tracking.
+  assignOwned(target, toOwned(target, source))
+}
+
+/** `deepAssign` de um valor que já é do estado (veio de `toOwned`): não copia outra vez. */
+export function assignOwned(target: object, source: unknown): void {
   deepAssignImpl(target, source, 0)
 }
 
@@ -193,17 +277,7 @@ function deepAssignImpl(targetObj: object, sourceValue: unknown, depth: number, 
     }
     if (isPlainObject(target[key]) && isPlainObject(value)) {
       deepAssignImpl(target[key], value, depth + 1, seen)
-    } else if (isPlainObject(value)) {
-      // The source holds a plain object that the caller may still mutate
-      // (e.g. a slice of LiveRoom state mirrored into a component). Store
-      // a structural clone so the framework owns its copy. This is what
-      // fixes issue #13: subsequent diffs will not be fooled by external
-      // in-place mutations of the original object.
-      target[key] = structuredClone(value)
     } else {
-      // Primitives, arrays, and other non-plain values: keep the existing
-      // reference-assign behaviour. Arrays are intentionally compared by
-      // reference everywhere in this module (see computeDeepDiff docs).
       target[key] = value
     }
   }

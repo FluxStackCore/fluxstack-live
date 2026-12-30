@@ -35,7 +35,7 @@ import type {
   GenericWebSocket,
   LiveWSData,
 } from '@fluxstack/live'
-import { handleNodeWithFetch } from '@fluxstack/live'
+import { handleNodeWithFetch, MAX_WS_BUFFERED_BYTES } from '@fluxstack/live'
 
 export interface ExpressTransportOptions {
   /** Maximum payload size for WebSocket messages. Defaults to 10MB. */
@@ -180,9 +180,12 @@ function wrapNodeWs(rawWs: WsWebSocket, req?: IncomingMessage): GenericWebSocket
 
   const ws: GenericWebSocket = {
     send(data: string | ArrayBuffer | Uint8Array, compress?: boolean) {
-      if (rawWs.readyState === WsWebSocket.OPEN) {
-        rawWs.send(data, { compress: compress ?? false })
+      if (rawWs.readyState !== WsWebSocket.OPEN) return
+      if (rawWs.bufferedAmount > MAX_WS_BUFFERED_BYTES) {
+        rawWs.close(1008, 'WebSocket backpressure: client too slow')
+        return
       }
+      rawWs.send(data, { compress: compress ?? false })
     },
     close(code?: number, reason?: string) {
       rawWs.close(code, reason)

@@ -9,7 +9,7 @@ class Lobby extends LiveComponent<{ online: number; title: string }> {
   static componentName = 'Lobby'
   static singleton = true
   static defaultState = { online: 0, title: 'oficial' }
-  static publicActions = ['fail', 'enter', 'rename'] as const
+  static publicActions = ['fail', 'enter', 'enterRoom', 'rename'] as const
   protected override onClientJoin(id: string, count: number) {
     log.push(`join:${count}`)
     this.state.online++
@@ -26,6 +26,10 @@ class Lobby extends LiveComponent<{ online: number; title: string }> {
   }
   async enter() {
     await this.$room('geral').join()
+  }
+  async enterRoom(p: { id: string }) {
+    await this.$room(p.id).join()
+    return this.$rooms
   }
   rename(p: { title: string }) {
     this.state.title = p.title
@@ -104,6 +108,20 @@ describe('singleton compartilhado', () => {
     expect(app.server.roomManager.isInRoom(id, 'geral')).toBe(true)
     await a.close()
     expect(app.server.roomManager.isInRoom(id, 'geral')).toBe(false)
+  })
+
+  it('(d) quando quem o criou sai, as salas seguem por outra conexão', async () => {
+    const a = await app.connect()
+    const b = await app.connect()
+    const id = await a.mount('Lobby')
+    await b.mount('Lobby')
+    await a.call(id, 'enterRoom', { id: 's1' })
+    await a.close()
+
+    app.server.roomManager.emitToRoom('s1', 'aviso', 1)
+    await Promise.resolve()
+    expect(b.ofType('ROOM_EVENT')).toMatchObject([{ roomId: 's1', event: 'aviso' }])
+    expect((await b.call(id, 'enterRoom', { id: 's2' })).result).toEqual(['s1', 's2'])
   })
 
   it('(e) as props do primeiro a montar não definem o estado de todos', async () => {

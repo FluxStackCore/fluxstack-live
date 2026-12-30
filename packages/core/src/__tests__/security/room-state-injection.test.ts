@@ -135,4 +135,12 @@ describe('setRoomStateFromClient — room-state injection defense', () => {
     const state = (mgr as any).rooms.get('lobby:r').state
     expect(state.count).toBe(0)
   })
+
+  it('STRIPS the same keys from the state sent with ROOM_JOIN, but not from the server', async () => {
+    const mgr = new LiveRoomManager(new RoomEventBus())
+    await mgr.joinRoom('c1', 'client-room', createMockWS(), { $owner: 'mallory', topic: 'ok' })
+    expect(mgr.getRoomState('client-room')).toEqual({ topic: 'ok' })
+    await mgr.joinRoom('c1', 'server-room', createMockWS(), { $owner: 'ana' }, {})
+    expect(mgr.getRoomState('server-room')).toEqual({ $owner: 'ana' })
+  })
 })

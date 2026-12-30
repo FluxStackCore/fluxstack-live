@@ -71,6 +71,10 @@ abstract class LiveComponent<TState, TPrivate> {
 `onRehydrate(prev)` · `onAction(action, payload): void|false|Promise<void|false>`
 (retornar `false` cancela a action).
 
+`onRoomJoin`/`onRoomLeave` rodam uma vez por entrada e por saída (`$room().join()`, ROOM_JOIN do navegador,
+`room` do mount). O da sala do mount roda depois que `onMount()` começou. Na queda: `onDisconnect()` →
+`onRoomLeave()` de cada sala → `onDestroy()`; no unmount, igual sem o `onDisconnect()`.
+
 ### 1.4 State proxy — `ComponentStateManager.ts:58-80, 214-239`
 
 Proxy **shallow** sobre `_state`. Atribuir uma propriedade (`this.state.x = y`,
@@ -91,8 +95,15 @@ A peça mais sutil do sistema, e **já corrigida** (era o bug #7/#8 de abril):
 | `undefined` | **skip** (JSON o removeria) | **skip** |
 | arrays/objetos não-plain | compara por **referência** (`===`) | idem |
 
-`deepAssign` aplica a inversa. Plain objects passam por `structuredClone()` antes
-de atribuir, para quebrar aliasing que corromperia diffs futuros (fix #13).
+`deepAssign` aplica a inversa.
+
+Atribuir pelo proxy é diferente: `this.state.x = undefined` limpa o campo e envia `{x: null}`; numa chave de
+um objeto atribuído, `undefined` vale como remoção.
+
+**Posse (0.12.0):** tudo que entra no estado (proxy, `setState`, `defaultState`, estado de sala) passa por
+`toOwned()`, que copia objetos planos e arrays e reaproveita do valor atual o que não mudou. Funções,
+instâncias de classe, `Date` e `Map` seguem por referência. A cópia lembra de onde veio (`isSameValue`):
+atribuir de novo a mesma referência só emite delta se o conteúdo mudou.
 Guarda contra referência circular via `seen` Set.
 
 > **Footgun documentado:** updates nested têm de ser **objetos completos**. Passar

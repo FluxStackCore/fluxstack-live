@@ -233,12 +233,18 @@ describe('BinaryStateCodec — buffer growth', () => {
 })
 
 describe('BinaryStateCodec — string length limit (uint16)', () => {
-  it('🔍 string longer than 65535 bytes silently truncates length field (uint16 overflow)', () => {
-    const codec = new BinaryStateCodec({ s: '' }, { s: 'string' })
-    const big = 'a'.repeat(65536) // 1 byte over uint16 max
-    // The length is written as uint16 → 65536 becomes 0 → decoded as empty string.
-    const { binary } = codec.encodeDelta({ s: big } as any)
-    const out = (codec.decodeDelta(binary!) as any).s
-    expect(out.length).toBe(0) // documents the truncation
+  it('refuses a string longer than 65535 bytes, which would corrupt the fields after it', () => {
+    const codec = new BinaryStateCodec({ s: '', n: 0 })
+    const fits = codec.encodeDelta({ s: 'a'.repeat(65535), n: 7 }).binary!
+    expect(codec.decodeDelta(fits)).toEqual({ s: 'a'.repeat(65535), n: 7 })
+    expect(() => codec.encodeDelta({ s: 'a'.repeat(65536), n: 7 })).toThrow(/'s' has 65536 bytes/)
+  })
+})
+
+describe('BinaryStateCodec — null', () => {
+  it.each([{ s: null }, { n: null }, { n: undefined }])('refuses %o instead of writing "null" or 0', (delta) => {
+    const codec = new BinaryStateCodec<Record<string, unknown>>({ s: '', n: 0 })
+    expect(() => codec.encodeDelta(delta)).toThrow(/cannot carry/)
+    expect(codec.decodeDelta(codec.encodeDelta({ n: 1 }).binary!)).toEqual({ n: 1 })
   })
 })

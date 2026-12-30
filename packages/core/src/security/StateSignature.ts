@@ -36,7 +36,10 @@ export interface StateSignatureConfig {
   rotationInterval?: number
   /** Enable compression */
   compressionEnabled?: boolean
-  /** Enable encryption */
+  /**
+   * Enable encryption. The key belongs to this process: after a restart, or on another server, the state
+   * does not open even with the same `secret`, and the client mounts from scratch.
+   */
   encryptionEnabled?: boolean
   /** Enable anti-replay nonces (hybrid: stateless HMAC + replay detection) */
   nonceEnabled?: boolean
@@ -70,6 +73,8 @@ export class StateSignatureManager {
   private config: Required<StateSignatureConfig>
   private encryptionSalt: Buffer
   private cachedEncryptionKey: Buffer | null = null
+  /** Chaves de antes das rotações: o que `previousSecrets` ainda aceita também tem de abrir. */
+  private previousEncryptionKeys: Buffer[] = []
   /** Replay detection: nonce → timestamp when it was first seen. Cleaned every 60s. */
   private usedNonces = new Map<string, number>()
   private nonceCleanupTimer?: ReturnType<typeof setInterval>
@@ -194,6 +199,11 @@ export class StateSignatureManager {
     return Number.isFinite(v) && v > 0 ? v : 0
   }
 
+  /** Validade de um estado assinado, em ms. */
+  get maxStateAge(): number {
+    return this.config.maxStateAge
+  }
+
   signState(
     componentId: string,
     state: Record<string, unknown>,
@@ -316,11 +326,7 @@ export class StateSignatureManager {
       }
       const iv = Buffer.from(ivB64, 'base64')
       const tag = Buffer.from(tagB64, 'base64')
-      const key = this.deriveEncryptionKey()
-      const decipher = createDecipheriv('aes-256-gcm', key, iv)
-      decipher.setAuthTag(tag)
-      dataStr = decipher.update(encryptedData, 'base64', 'utf-8')
-      dataStr += decipher.final('utf-8')
+      dataStr = this.decrypt(encryptedData, iv, tag)
     }
 
     // Decompress
@@ -330,6 +336,20 @@ export class StateSignatureManager {
     }
 
     return JSON.parse(dataStr)
+  }
+
+  private decrypt(data: string, iv: Buffer, tag: Buffer): string {
+    let failure: unknown
+    for (const key of [this.deriveEncryptionKey(), ...this.previousEncryptionKeys]) {
+      try {
+        const decipher = createDecipheriv('aes-256-gcm', key, iv)
+        decipher.setAuthTag(tag)
+        return decipher.update(data, 'base64', 'utf-8') + decipher.final('utf-8')
+      } catch (error) {
+        failure ??= error
+      }
+    }
+    throw failure
   }
 
   getBackups(componentId: string): SignedState[] {
@@ -394,6 +414,8 @@ export class StateSignatureManager {
         this.previousSecrets.pop()
       }
       this.secret = randomBytes(32)
+      if (this.cachedEncryptionKey) this.previousEncryptionKeys.unshift(this.cachedEncryptionKey)
+      this.previousEncryptionKeys.length = Math.min(this.previousEncryptionKeys.length, 3)
       this.cachedEncryptionKey = null
       liveLog('state', null, 'Key rotation completed')
     }, this.config.rotationInterval)

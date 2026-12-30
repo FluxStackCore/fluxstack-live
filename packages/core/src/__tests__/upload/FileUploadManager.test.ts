@@ -703,3 +703,48 @@ describe('FileUploadManager — posse e limites', () => {
     expect(mgr.getUploadStatus('u1')).toBeNull()
   })
 })
+
+describe('vagas presas por uploads abandonados', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  it('um upload parado além de chunkTimeout cede a vaga; o que está recebendo, não', async () => {
+    const mgr = new FileUploadManager({ maxActiveBytes: 20, chunkTimeout: 1000 })
+    const start = (uploadId: string) =>
+      mgr.startUpload({ uploadId, filename: 'a.txt', fileType: 'text/plain', fileSize: 10, chunkSize: 5 } as any)
+    const send = (uploadId: string) =>
+      mgr.receiveChunk({ uploadId, chunkIndex: 0, data: Buffer.from('12345').toString('base64') } as any)
+    await start('abandonado')
+    await start('ativo')
+    vi.advanceTimersByTime(900)
+    await send('ativo')
+    expect(await start('novo')).toMatchObject({ success: false, code: 'RATE_LIMITED' })
+
+    vi.advanceTimersByTime(200)
+    expect(await start('novo')).toEqual({ success: true })
+    expect(mgr.getUploadStatus('abandonado')).toBeNull()
+    expect(mgr.getUploadStatus('ativo')).not.toBeNull()
+    mgr.shutdown()
+  })
+})
+
+describe('extensão que o navegador abre como página', () => {
+  const start = async (filename: string, fileType: string) => {
+    const mgr = new FileUploadManager({ allowedTypes: [] })
+    const result = await mgr.startUpload({ uploadId: 'u', filename, fileType, fileSize: 10 } as any)
+    mgr.shutdown()
+    return result.success
+  }
+  it.each([
+    ['foto.html', 'image/png'],
+    ['foto.PNG.HTM', 'image/png'],
+    ['nota.xhtml', 'text/plain'],
+    ['logo.svg', 'image/png'],
+  ])('%s como %s é recusado', async (filename, type) => expect(await start(filename, type)).toBe(false))
+  it.each([
+    ['pagina.html', 'text/html'],
+    ['logo.svg', 'image/svg+xml'],
+    ['foto.jpg', 'image/png'],
+    ['sem-extensao', 'image/png'],
+  ])('%s como %s é aceito', async (filename, type) => expect(await start(filename, type)).toBe(true))
+})

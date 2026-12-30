@@ -25,8 +25,9 @@ export interface PendingMessage {
 }
 
 /** `payload.delta` de um STATE_DELTA, quando é um objeto plano. */
-function deltaOf(msg: PendingMessage): Record<string, unknown> | undefined {
-  if (msg.type !== 'STATE_DELTA' || !msg.componentId || !isPlainObject(msg.payload)) return undefined
+function deltaOf(msg: QueueItem): Record<string, unknown> | undefined {
+  if (typeof msg === 'string' || msg.type !== 'STATE_DELTA' || !msg.componentId || !isPlainObject(msg.payload))
+    return undefined
   const delta = msg.payload.delta
   return isPlainObject(delta) ? delta : undefined
 }
@@ -222,69 +223,36 @@ function flushOne(ws: GenericWebSocket): void {
     return
   }
 
+  const { frame, lost } = serialize(queue)
+  if (lost > 0) stats.droppedSerializationError += lost
+  if (frame === null) return
   try {
-    if (queue.length === 1) {
-      const item = queue[0]
-      if (typeof item === 'string') {
-        // Pre-serialized — send directly
-        ws.send(item)
-      } else {
-        // Single object message — serialize and send
-        ws.send(JSON.stringify(item))
-      }
-    } else {
-      // Multiple items — single-pass partition while counting both sides.
-      // The previous code did one partition pass, then up to two more
-      // iterations during serialization. We collapse to one pass and one
-      // serialize loop, building the output via Array.join (V8-optimised)
-      // instead of string concatenation (`result += ...`).
-      let firstObjIdx = -1
-      let preSerCount = 0
-      for (let i = 0; i < queue.length; i++) {
-        if (typeof queue[i] === 'string') {
-          preSerCount++
-        } else if (firstObjIdx === -1) {
-          firstObjIdx = i
-        }
-      }
-
-      if (firstObjIdx === -1) {
-        // All pre-serialized — build array manually without re-parsing.
-        // queue is already a string[], so join() is the cheapest path.
-        ws.send('[' + (queue as string[]).join(',') + ']')
-      } else if (preSerCount === 0) {
-        // All objects — deduplicate and serialize in one shot.
-        const deduped = deduplicateDeltas(queue as PendingMessage[])
-        ws.send(JSON.stringify(deduped))
-      } else {
-        // Mixed — partition once, serialize each side, join via Array.
-        // Using Array.join scales better than `result += JSON.stringify(...)`
-        // because V8 internally builds a rope/cons-string for the latter
-        // and flattens later, which is O(N) per concat in the worst case.
-        const objects: PendingMessage[] = []
-        const preSerialized: string[] = []
-        for (const item of queue) {
-          if (typeof item === 'string') preSerialized.push(item)
-          else objects.push(item)
-        }
-        const deduped = deduplicateDeltas(objects)
-        const parts = new Array<string>(deduped.length + preSerialized.length)
-        for (let i = 0; i < deduped.length; i++) parts[i] = JSON.stringify(deduped[i])
-        for (let i = 0; i < preSerialized.length; i++) parts[deduped.length + i] = preSerialized[i]!
-        ws.send('[' + parts.join(',') + ']')
-      }
-    }
+    ws.send(frame)
   } catch (err) {
-    // Fixes #7 H4: previously this catch was empty, so circular refs,
-    // BigInt, getter throws, and post-close ws.send failures were all
-    // swallowed with zero telemetry. Count and log so the cause is visible.
-    stats.droppedSerializationError += queue.length
+    stats.droppedSerializationError += queue.length - lost
     liveWarn(
       'websocket',
       null,
       `WsSendBatcher flush failed (${queue.length} message${queue.length === 1 ? '' : 's'} dropped): ${errorMessage(err)}`,
     )
   }
+}
+
+/** Um frame com a fila inteira, na ordem. Mensagem que não vira JSON (BigInt, circular) sai sozinha. */
+function serialize(queue: QueueItem[]): { frame: string | null; lost: number } {
+  const items = queue.length === 1 ? queue : deduplicateDeltas(queue)
+  const parts: string[] = []
+  for (const item of items) {
+    try {
+      parts.push(typeof item === 'string' ? item : JSON.stringify(item))
+    } catch (err) {
+      const { type, componentId } = item as PendingMessage
+      liveWarn('websocket', componentId, `WsSendBatcher dropped a ${type} that is not JSON: ${errorMessage(err)}`)
+    }
+  }
+  const lost = items.length - parts.length
+  if (parts.length === 0) return { frame: null, lost }
+  return { frame: parts.length === 1 && queue.length === 1 ? parts[0]! : `[${parts.join(',')}]`, lost }
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -298,18 +266,35 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
  * Fixes #22: the previous shallow spread `{ ...a, ...b }` would overwrite an
  * entire nested object (e.g. `players`) when both deltas touched the same key,
  * silently dropping updates from the first delta.
+ *
+ * Returns null when one delta cannot say what the two say in order: a field that
+ * was cleared (or replaced) and is an object again, or a nested key removed later.
+ * The client merges, so it would keep what was removed in between.
  */
-function mergeDeltas(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
+function mergeDeltas(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+  nested = false,
+): Record<string, unknown> | null {
   const result: Record<string, unknown> = { ...a }
   for (const key of Object.keys(b)) {
-    result[key] = isPlainObject(a[key]) && isPlainObject(b[key]) ? mergeDeltas(a[key], b[key]) : b[key]
+    const next = b[key]
+    const before = a[key]
+    if (isPlainObject(next) && key in a) {
+      const merged = isPlainObject(before) ? mergeDeltas(before, next, true) : null
+      if (!merged) return null
+      result[key] = merged
+    } else {
+      if (nested && next === null && before !== null) return null
+      result[key] = next
+    }
   }
   return result
 }
 
 /**
  * Merge STATE_DELTA messages for the same componentId.
- * Other message types are preserved as-is.
+ * Other message types and pre-serialized strings are preserved as-is.
  *
  * Fast path (the common case): if no componentId appears twice in the batch,
  * we return the input array unchanged — zero allocation. Only when a
@@ -317,55 +302,36 @@ function mergeDeltas(a: Record<string, unknown>, b: Record<string, unknown>): Re
  * the slow path that materialises a new array. This matters because every
  * fanned-out STATE_DELTA broadcast hits this function once per recipient.
  */
-function deduplicateDeltas(messages: PendingMessage[]): PendingMessage[] {
+function deduplicateDeltas(messages: QueueItem[]): QueueItem[] {
   // Fast path: scan once to detect duplicates. If none, return input as-is.
-  const firstSeen = new Map<string, number>()
-  let firstDupIdx = -1
-  for (let i = 0; i < messages.length; i++) {
-    const msg = messages[i]!
-    if (deltaOf(msg)) {
-      if (firstSeen.has(msg.componentId)) {
-        firstDupIdx = i
-        break
-      }
-      firstSeen.set(msg.componentId, i)
-    }
-  }
-  if (firstDupIdx === -1) return messages
+  const firstSeen = new Set<string>()
+  const hasDuplicate = messages.some((msg) => {
+    if (!deltaOf(msg)) return false
+    const { componentId } = msg as PendingMessage
+    if (firstSeen.has(componentId)) return true
+    firstSeen.add(componentId)
+    return false
+  })
+  if (!hasDuplicate) return messages
 
-  // Slow path: at least one duplicate exists. Build a deduplicated array
-  // starting from the conflict point — earlier entries are kept as-is.
-  const deltaIndices = new Map<string, number>()
-  const result: PendingMessage[] = new Array(firstDupIdx)
-  for (let i = 0; i < firstDupIdx; i++) {
-    const m = messages[i]!
-    result[i] = m
-    if (deltaOf(m)) {
-      deltaIndices.set(m.componentId, i)
-    }
-  }
-  for (let i = firstDupIdx; i < messages.length; i++) {
-    const msg = messages[i]!
-    const msgDelta = deltaOf(msg)
-    if (msgDelta) {
-      const existing = deltaIndices.get(msg.componentId)
-      if (existing !== undefined) {
-        // Deep-merge into existing message. We clone the target lazily here
-        // (once per dedup site) so the original input is never mutated.
-        const target = result[existing]!
-        const cloned: PendingMessage = {
-          ...target,
-          payload: { delta: mergeDeltas(deltaOf(target) ?? {}, msgDelta) },
-          timestamp: msg.timestamp,
-        }
-        result[existing] = cloned
-      } else {
-        deltaIndices.set(msg.componentId, result.length)
-        result.push(msg)
+  /** Onde está o delta que ainda aceita os seguintes do mesmo componente. */
+  const openDelta = new Map<string, number>()
+  const result: QueueItem[] = []
+  for (const item of messages) {
+    const delta = deltaOf(item)
+    if (delta) {
+      const msg = item as PendingMessage
+      const index = openDelta.get(msg.componentId)
+      const target = index === undefined ? undefined : (result[index] as PendingMessage)
+      const merged = target && mergeDeltas(deltaOf(target) ?? {}, delta)
+      if (merged) {
+        // Copia a mensagem: o delta de quem enviou não é alterado.
+        result[index!] = { ...target, payload: { delta: merged }, timestamp: msg.timestamp }
+        continue
       }
-    } else {
-      result.push(msg)
+      openDelta.set(msg.componentId, result.length)
     }
+    result.push(item)
   }
   return result
 }

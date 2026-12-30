@@ -54,6 +54,7 @@ export function formatSseEvent(event: string, data: string): string {
 
 /** Conexão SSE vista pelo LiveServer como um WebSocket. */
 class SseSocket implements GenericWebSocket {
+  readonly ordered = true
   data: LiveWSData
   private state: 1 | 3 = 1
   private controller: ReadableStreamDefaultController<Uint8Array> | null = null
@@ -103,7 +104,9 @@ class SseSocket implements GenericWebSocket {
   }
 
   send(data: string | ArrayBuffer | Uint8Array): void {
-    const frame = typeof data === 'string' ? formatSseEvent('message', data) : formatSseEvent('binary', toBase64(data))
+    // base64 não tem quebra de linha: dispensa a busca de formatSseEvent.
+    const frame =
+      typeof data === 'string' ? formatSseEvent('message', data) : `event: binary\ndata: ${toBase64(data)}\n\n`
     this.write(encoder.encode(frame))
   }
 

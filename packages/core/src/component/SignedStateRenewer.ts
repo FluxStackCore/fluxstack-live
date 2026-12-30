@@ -16,7 +16,7 @@
 //
 // Resultado: uma rajada de N deltas gera ~2 assinaturas (1 + 1 por janela
 // adicional), e a última sempre reflete o estado final. Componente ocioso
-// (sem deltas) não assina nada.
+// (sem deltas) só assina quando a última está perto de vencer (`renewOlderThan`).
 //
 // O módulo não conhece assinatura nem transporte: o registry passa `renew`.
 
@@ -95,6 +95,15 @@ export class SignedStateRenewer {
     if (!entry.timer) return
     clearTimeout(entry.timer)
     this.schedule(componentId, entry)
+  }
+
+  /** Re-assina quem está parado há mais de `maxAge` ms: a assinatura que o cliente guarda não pode vencer com ele na página. */
+  renewOlderThan(maxAge: number): void {
+    if (!this.enabled) return
+    const now = this.now()
+    for (const [componentId, entry] of this.entries) {
+      if (!entry.timer && now - entry.lastSignedAt >= maxAge) this.fire(componentId, entry)
+    }
   }
 
   private schedule(componentId: string, scheduled: RenewEntry): void {

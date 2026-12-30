@@ -280,6 +280,8 @@ export abstract class LiveComponent<
       serverOnlyState: ctor.$options?.serverOnlyRoomState,
       componentName: ctor.componentName,
       onMembershipFn: () => this[STATE_DELTA_HOOK_KEY]?.('rooms'),
+      onJoinFn: (roomId) => this.runRoomHook('onRoomJoin', roomId),
+      onLeaveFn: (roomId) => this.runRoomHook('onRoomLeave', roomId),
     })
 
     // Create direct property accessors (this.count instead of this.state.count)
@@ -344,6 +346,23 @@ export abstract class LiveComponent<
     this._authContext = ANONYMOUS_CONTEXT
   }
 
+  /** @internal - Ver `ComponentRoomProxy.canUse`. */
+  public _canUseRoom(roomId: string): boolean {
+    return this._roomProxyManager.canUse(roomId)
+  }
+
+  /** @internal - Sai da sala em que entrou pela conexão `ws`; o cliente recebe `ROOM_LEFT`. */
+  public async _refuseRoom(roomId: string, ws: GenericWebSocket): Promise<void> {
+    if (this.ws === ws) await this._roomProxyManager.refuse(roomId)
+  }
+
+  /** @internal - A conexão `from` saiu de um singleton que continua: as salas dele seguem por `to`. */
+  public _replaceConnection(from: GenericWebSocket, to: GenericWebSocket): void {
+    if (this.ws !== from) return
+    this.ws = to
+    this._roomProxyManager.useConnection(to)
+  }
+
   // ========================================
   // $persistent - HMR-Safe State
   // ========================================
@@ -371,7 +390,9 @@ export abstract class LiveComponent<
   protected onDisconnect(): void {}
   protected onDestroy(): void {}
   protected onStateChange(changes: Partial<TState>): void {}
+  /** Entrou numa sala, pelo servidor ou pelo navegador. */
   protected onRoomJoin(roomId: string): void {}
+  /** Saiu de uma sala. No unmount e na queda da conexão, roda antes de `onDestroy`. */
   protected onRoomLeave(roomId: string): void {}
   protected onRehydrate(previousState: TState): void {}
   protected onAction(action: string, payload: unknown): void | false | Promise<void | false> {}
@@ -489,7 +510,26 @@ export abstract class LiveComponent<
     return defaultGenerateId()
   }
 
+  private runRoomHook(hook: 'onRoomJoin' | 'onRoomLeave', roomId: string): void {
+    const fail = (err: unknown) => console.error(`[${this.id}] ${hook} error:`, errorMessage(err))
+    try {
+      // O tipo é `void`, mas nada impede uma subclasse de escrever um hook `async`.
+      const result: unknown = this[hook](roomId)
+      if (result instanceof Promise) result.catch(fail)
+    } catch (err) {
+      fail(err)
+    }
+  }
+
+  /** @internal - O navegador entrou ou saiu da sala com ROOM_JOIN/ROOM_LEAVE. */
+  public _roomChanged(roomId: string, joined: boolean): void {
+    if (joined) this._roomProxyManager.announceJoin(roomId)
+    else this._roomProxyManager.announceLeave(roomId)
+  }
+
   public destroy() {
+    this._roomProxyManager.announceLeaveAll()
+
     try {
       this.onDestroy()
     } catch (err) {
