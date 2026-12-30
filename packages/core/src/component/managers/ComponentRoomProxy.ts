@@ -162,8 +162,8 @@ export class ComponentRoomProxy {
   private outside = new Map<string, string>()
   private stays = new Map<string, number>()
   private warnedRooms = new Set<string>()
-  /** A sala padrão tem classe: o componente não entra nela pelo `payload.room` do cliente. */
-  private defaultRoomRefused = false
+  /** Salas pedidas pelo cliente em que ele não pode estar. Valem de novo se o servidor puser o componente nelas. */
+  private refused = new Set<string>()
   private destroyed = false
   private roomHandles: Map<string, ServerRoomHandle> = new Map()
   /** Separado de `roomHandles`: `$room('chat:1')` não pode fazer `$room(ChatRoom, '1')` perder os métodos da sala. */
@@ -201,7 +201,7 @@ export class ComponentRoomProxy {
     if (room && this.ctx.roomManager.isTypedRoom?.(room)) {
       // `room` vem do cliente (payload.room do mount): entrar por aqui pularia a
       // regra de que salas com classe só aceitam entrada decidida pelo servidor.
-      this.defaultRoomRefused = true
+      this.refused.add(room)
       this.warn(
         `did not auto-join '${room}': it is a LiveRoom. Join it from the server: this.$room(RoomClass, id).join()`,
       )
@@ -213,6 +213,11 @@ export class ComponentRoomProxy {
         (err: unknown) => this.warn(`could not join default room ${JSON.stringify(room)}: ${errorMessage(err)}`),
       )
     }
+  }
+
+  /** `false` se o componente só tem o nome da sala (`payload.room`), sem o direito de estar nela. */
+  canUse(roomId: string): boolean {
+    return !this.refused.has(roomId) || this.ctx.roomManager.isInRoom(this.componentId, roomId)
   }
 
   /** Lazy context resolution — cached after first access */
@@ -432,12 +437,14 @@ export class ComponentRoomProxy {
       return createHandle(roomIdOrClass)
     }) as LiveComponentRoomAccessor
 
-    const defaultRoom = this.defaultRoomRefused ? undefined : this.room
+    const { room } = this
+    const defaultRoomRefused = room !== undefined && this.refused.has(room)
+    const defaultRoom = defaultRoomRefused ? undefined : room
     const defaultHandle = defaultRoom ? createHandle(defaultRoom) : null
     const noDefaultRoom = () =>
       new Error(
-        this.defaultRoomRefused
-          ? `Room '${this.room}' is a LiveRoom and cannot be the default room. Use this.$room(RoomClass, id).join()`
+        defaultRoomRefused
+          ? `Room '${room}' is a LiveRoom and cannot be the default room. Use this.$room(RoomClass, id).join()`
           : 'No default room set',
       )
 
@@ -593,6 +600,10 @@ export class ComponentRoomProxy {
       liveWarn('rooms', this.componentId, `[${this.componentId}] Cannot emit room event '${event}' - no room set`)
       return 0
     }
+    if (!this.canUse(this.room)) {
+      this.warn(`refused to emit '${event}' to '${this.room}': the component is not in the room`)
+      return 0
+    }
 
     const excludeId = notifySelf ? undefined : this.componentId
     const notified = this.ctx.roomEvents.emit(this.roomType, this.room, event, data, excludeId)
@@ -612,7 +623,10 @@ export class ComponentRoomProxy {
       return
     }
 
-    const unsubscribe = this.ctx.roomEvents.on(this.roomType, this.room, event, this.componentId, handler)
+    const { room } = this
+    const unsubscribe = this.ctx.roomEvents.on<T>(this.roomType, room, event, this.componentId, (data) => {
+      if (this.canUse(room)) handler(data)
+    })
 
     this.roomEventUnsubscribers.push(unsubscribe)
 
@@ -625,6 +639,7 @@ export class ComponentRoomProxy {
   }
 
   subscribeToRoom(roomId: string): void {
+    this.refused.delete(roomId) // decisão do servidor
     this.room = roomId
   }
 

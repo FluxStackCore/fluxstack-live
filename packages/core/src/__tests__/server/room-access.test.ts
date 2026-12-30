@@ -8,9 +8,21 @@ import { startServer } from './harness'
 class Panel extends LiveComponent<{ n: number }> {
   static componentName = 'Panel'
   static defaultState = { n: 0 }
-  static publicActions = ['enter'] as const
+  static publicActions = ['enter', 'enterGame', 'say', 'listen', 'shout'] as const
   async enter(id: string) {
     await this.$room(id).join()
+  }
+  async enterGame(id: string) {
+    await this.$room(Game, id).join()
+  }
+  say(text: string) {
+    this.broadcast('msg', text)
+  }
+  listen() {
+    this.onRoomEvent('shout', () => this.state.n++)
+  }
+  shout() {
+    this.emitRoomEvent('shout', 1)
   }
 }
 class Game extends LiveRoom<{}, {}, { score: number; typing: string }> {
@@ -52,6 +64,42 @@ describe('sala pedida no mount', () => {
 
     await mount(client, 'publica')
     expect(app.server.roomManager.getMemberCount('publica')).toBe(1)
+  })
+})
+
+describe('sala com classe pedida no mount', () => {
+  const said = (client: Awaited<ReturnType<typeof app.connect>>) =>
+    client.ofType('BROADCAST').map((m) => m.payload.data)
+
+  it.each(['mount', 'reidratação'])('%s: só o nome da sala não dá acesso ao que se fala nela', async (how) => {
+    app = await startServer({ components: [Panel], rooms: [Game] })
+    const [ana, bia, intruder] = [await app.connect(), await app.connect(), await app.connect()]
+    const ids: string[] = []
+    for (const client of [ana, bia, intruder]) {
+      await mount(client, 'game:vip')
+      let { componentId, signedState } = client.received.find((m) => m.requestId === 'mount').result
+      if (how === 'reidratação') {
+        await client.unmount(componentId)
+        const payload = { component: 'Panel', signedState, room: 'game:vip' }
+        await client.send({ type: 'COMPONENT_REHYDRATE', componentId, payload, requestId: 'r' })
+        componentId = client.received.find((m) => m.requestId === 'r').result.newComponentId
+      }
+      ids.push(componentId)
+      await client.call(componentId, 'listen')
+    }
+    await ana.call(ids[0]!, 'enterGame', 'vip')
+    await bia.call(ids[1]!, 'enterGame', 'vip')
+
+    await ana.call(ids[0]!, 'say', 'segredo')
+    await intruder.call(ids[2]!, 'say', 'invasão')
+    await ana.call(ids[0]!, 'shout')
+    await intruder.call(ids[2]!, 'shout')
+    await Promise.resolve()
+
+    expect(said(bia)).toEqual(['segredo'])
+    expect(said(intruder)).toEqual([])
+    const heard = ids.map((id) => (app.server.registry.getComponent(id)!.state as { n: number }).n)
+    expect(heard).toEqual([0, 1, 0])
   })
 })
 

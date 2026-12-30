@@ -22,6 +22,8 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **core/build**: `liveStripPlugin` only replaced components imported with `@server/live/` by a file under `client/`. Imported from a folder shared with the server, by a relative path, or with `@server` declared in Vite's `resolve.alias`, the server class went into the browser bundle without a warning. Now every component of the live folder is replaced in the browser environment. Files of that folder without components are not affected.
 
+- **core**: mounting with the `room` of a `LiveRoom` class (`Live.use(X, { room: 'vip:1' })`) did not enter the room, but received what other components said there with `this.broadcast()` and `emitRoomEvent()`, and could speak too. Now only components the server put in the room take part. **What to do:** if a component uses these two with a room that has a class, join it first: `await this.$room(Vip, '1').join()`. Rooms without a class do not change.
+
 ### Added
 
 - **core**: `static mountFields` lists the fields the browser may set only while mounting, besides `updatableFields`.

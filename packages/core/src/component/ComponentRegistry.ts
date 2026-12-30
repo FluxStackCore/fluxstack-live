@@ -1138,6 +1138,13 @@ export class ComponentRegistry {
     if (!message.room) return
     const roomComponents = this.rooms.get(message.room)
     if (!roomComponents) return
+    const sender = senderComponentId ? this.components.get(senderComponentId) : undefined
+    if (sender && !sender._canUseRoom(message.room)) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(`[LiveRoom] broadcast('${message.type}') to '${message.room}' refused: the sender is not in it`)
+      }
+      return
+    }
 
     const broadcastMessage: LiveMessage = {
       type: 'BROADCAST',
@@ -1151,6 +1158,7 @@ export class ComponentRegistry {
 
     for (const componentId of Array.from(roomComponents)) {
       const component = this.components.get(componentId)
+      if (component && !component._canUseRoom(message.room)) continue
       if (message.excludeUser && component?.userId === message.excludeUser) continue
       const ws = this.wsConnections.get(componentId)
       if (ws) queuePreSerialized(ws, serialized)
