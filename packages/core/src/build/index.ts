@@ -190,7 +190,16 @@ function extractDefaultState(classBody: string): string {
 function assertStandalone(value: string, before: string, field: string, filePath: string): void {
   try {
     // Hidden here because they exist where the build runs, and not in the browser.
-    new Function('process', 'Bun', 'Buffer', 'require', 'module', `${before}\nreturn (${value}\n)`)()
+    new Function(
+      'process',
+      'Bun',
+      'Buffer',
+      'require',
+      'module',
+      'global',
+      'globalThis',
+      `${before}\nreturn (${value}\n)`,
+    )()
   } catch (error) {
     throw new Error(
       `[live-strip] ${filePath}: ${field} cannot be sent to the browser ` +

@@ -343,7 +343,22 @@ export class ComponentRegistry {
   }
 
   registerComponentClass(name: string, componentClass: LiveComponentClass) {
+    this.assertRulesMatchActions(name, componentClass)
     this.autoDiscoveredComponents.set(name, componentClass)
+  }
+
+  /** Uma regra com o nome errado não protege nada: melhor não ligar. As herdadas podem sobrar numa subclasse com menos actions. */
+  private assertRulesMatchActions(name: string, componentClass: LiveComponentClass): void {
+    const actions: readonly string[] = componentClass.publicActions ?? []
+    for (const field of ['actionAuth', 'actionSchemas'] as const) {
+      const rules = Object.hasOwn(componentClass, field) ? componentClass[field] : undefined
+      const unknown = Object.keys(rules ?? {}).find((action) => !actions.includes(action))
+      if (unknown === undefined) continue
+      throw new Error(
+        `LiveComponent '${name}': ${field} has '${unknown}', which is not in publicActions (${actions.join(', ')}). ` +
+          'Fix the name or remove the rule.',
+      )
+    }
   }
 
   async autoDiscoverComponents(componentsPath: string) {

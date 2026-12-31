@@ -480,7 +480,7 @@ export class ComponentRoomProxy {
 
   private setStateOf(roomId: string, updates: object): void {
     this.warnIfOutside(roomId, 'setState()')
-    this.ctx.roomManager.setRoomState(roomId, updates, this.componentId)
+    this.ctx.roomManager.setRoomState(roomId, updates)
   }
 
   get $room(): LiveComponentRoomAccessor {
