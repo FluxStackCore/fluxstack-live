@@ -68,6 +68,11 @@ export class MessageLanes {
     return true
   }
 
+  /** Há uma mensagem global em andamento: o que chegar agora espera por ela. */
+  get holding(): boolean {
+    return this.globalActive
+  }
+
   /** A conexão caiu: o que esperava não roda mais. */
   close(): void {
     this.closed = true

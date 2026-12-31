@@ -12,6 +12,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **core**: the log could be forged. A line break in the name of a component, action or room, which come from the browser, wrote whole lines of its own in the server log. Each record is now one line, with line breaks and control characters visible (`\n`). Asking for a component that does not exist writes one short warning, without the stack.
 - **core**: with two components of the same page in the same room, one of them leaving (`$room(id).leave()`) made the server forget that the browser had asked for that room. After a logout the other one stayed in it, receiving its events, although `authorizeRoom` refused the new user.
+- **core / client**: the last login or logout asked for is the one that counts. Over WebSocket, a logout asked for while a slow login was being checked finished first, and the login came back over it. In every transport the client kept the credentials of that login and used them on the next connection.
 
 ### Added
 
@@ -22,6 +23,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **core**: `onDisconnect`, `onClientLeave` and the `onDestroy` of an empty room, when called by a timer, ran inside the `AsyncLocalStorage` context of another request: the first one that opened an HTTP polling connection, or the last one that left the room.
 - **core/build**: deleting the components folder left the generated registry importing its files, and the server did not start. It is now regenerated empty.
+- **core**: over WebSocket, with an asynchronous `authorizeRoom`, `join()` followed by `leave()` left the component in the room. The messages of a component to a room now run in the order they were sent, as over SSE and HTTP. Whoever comes back after a disconnection no longer finds a room with `maxMembers` full because of its own previous connection.
 
 ## [0.12.1]
 

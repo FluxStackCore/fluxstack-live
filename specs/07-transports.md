@@ -140,7 +140,8 @@ provideLiveConnection({ transport: 'sse' })
   - o desmonte espera as actions já pedidas (até 30 s);
   - teto de 100 mensagens paradas por componente, 1000 e 16 MB por conexão: acima, `ERROR RATE_LIMITED`;
   - a queda da conexão descarta o que esperava.
-  No WebSocket nada disso se aplica: actions `async` do mesmo componente rodam juntas.
+  No WebSocket actions `async` do mesmo componente rodam juntas. Só têm ordem as mensagens de um componente para uma
+  mesma sala, o que chega durante um `CONNECTION_REPLACE` e os logins: vale o último pedido, mesmo que termine antes.
 - **POST que falha:** rede, 401/404/408/410 e 5xx fecham o transporte (1006): os pedidos em voo rejeitam com
   `CONNECTION_LOST` e a reconexão retoma. Outros 4xx são definitivos e rejeitam só o pedido que o POST levava
   (`onSendFailed`, opcional em transportes custom): 429 → `RATE_LIMITED`, 413 e demais → `INVALID_MESSAGE`.
