@@ -109,7 +109,9 @@ export type {
   InferRoomState,
   InferRoomMeta,
   InferRoomEvents,
+  InferRoomPresence,
 } from './rooms/LiveRoom'
+export type { RoomPerson, RoomPersonInfo, RoomPresenceHandle, RoomPresenceOptions } from './rooms/RoomPresence'
 export { RoomRegistry } from './rooms/RoomRegistry'
 export {
   msgpackCodec,

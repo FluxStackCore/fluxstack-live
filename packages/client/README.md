@@ -92,6 +92,17 @@ const connection = new LiveConnection({
 
 `connection.setAuth(auth)` replaces them now and for the next connections. A refused automatic login leaves the connection anonymous and warns in the console.
 
+## Rooms
+
+`handle.room('name:id')` is a room the component joined on the server: `state`, `on()`, `emit()` and, when the room has `static presence`, who is there.
+
+```ts
+const doc = handle.room<DocRoom>('doc:1')
+doc.onPresence((people) => {
+  list.textContent = people.map((person) => person.name).join(', ')
+})
+```
+
 ## When an action fails
 
 The promise rejects with a `LiveError`. Decide by the code:

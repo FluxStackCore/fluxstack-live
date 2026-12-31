@@ -19,6 +19,7 @@ const BLOCKED_ACTIONS: ReadonlySet<string> = new Set([
   'onStateChange',
   'onRoomJoin',
   'onRoomLeave',
+  'onAuthChange',
   'onRehydrate',
   'onAction',
   'onClientJoin',

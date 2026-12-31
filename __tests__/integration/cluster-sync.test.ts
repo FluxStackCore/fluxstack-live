@@ -21,7 +21,7 @@ import { RoomEventBus } from '../../packages/core/src/rooms/RoomEventBus'
 import { LiveRoomManager } from '../../packages/core/src/rooms/LiveRoomManager'
 import { RedisClusterAdapter } from '../../packages/redis/src/RedisClusterAdapter'
 import { createMockWS, spyOnConsole } from '../../packages/core/src/__tests__/helpers'
-import { redisAvailable } from '../../packages/redis/src/__tests__/redis-available'
+import { REDIS_TEST_PORT, redisAvailable } from '../../packages/redis/src/__tests__/redis-available'
 
 /** Sem Redis local: pula. Na CI: falha (ver redis-available.ts). */
 const REDIS_UP = await redisAvailable()
@@ -139,7 +139,7 @@ async function waitFor(cond: () => boolean | Promise<boolean>, timeoutMs = 5000)
 
 // ===== Tests =====
 
-const REDIS_PORT = 16379
+const REDIS_PORT = REDIS_TEST_PORT
 const REDIS_HOST = '127.0.0.1'
 
 describe.skipIf(!REDIS_UP)('Cluster Sync - Integration (Real Redis)', () => {

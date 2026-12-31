@@ -70,8 +70,24 @@ describe('conexão substituída', () => {
 
   it('cada conexão tem um token secreto próprio', async () => {
     const [a, b] = [await inRoom(), await app.connect()]
-    expect(a.token).toMatch(/^[0-9a-f]{64}$/)
+    expect(a.token).toMatch(/^[0-9a-f]{64}\./)
     expect(b.ofType('CONNECTION_ESTABLISHED')[0].resumeToken).not.toBe(a.token)
+  })
+
+  it('o visitante volta como a mesma pessoa, e um token alterado não o faz passar por outro', async () => {
+    const [a, b] = [await inRoom(), await inRoom()]
+    const visitor = (client: { ws: { data: { visitorId?: string } } }) => client.ws.data.visitorId
+    const before = visitor(a.client)
+    const back = await app.connect()
+    await back.send({ type: 'CONNECTION_REPLACE', token: a.token })
+    expect(visitor(back)).toBe(before)
+    expect(back.ofType('RESUME_TOKEN')[0].resumeToken.split('.')[1]).toBe(before)
+
+    const thief = await app.connect()
+    const [secret, , signature] = b.token.split('.')
+    await thief.send({ type: 'CONNECTION_REPLACE', token: `${secret}.${before}.${signature}` })
+    expect(visitor(thief)).not.toBe(before)
+    expect(thief.ofType('RESUME_TOKEN')).toEqual([])
   })
 })
 

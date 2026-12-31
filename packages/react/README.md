@@ -174,6 +174,15 @@ A value that was on its way when the connection dropped stays on screen and is s
 
 Changing the `room` prop sends the pending text to the old room and starts the new one clean. Text typed while offline cannot be delivered to a room you already left, and is dropped.
 
+## Who is in the room
+
+For a room with `static presence`, `$room<DocRoom>('doc:1').presence` is the list of people, one entry each, and the component renders again when it changes.
+
+```tsx
+const people = doc.$room<DocRoom>('doc:1').presence
+const typing = people.filter((person) => person.typing && !person.me)
+```
+
 ## Errors
 
 A failed action rejects with a `LiveError`. Decide by the code, not by the text:

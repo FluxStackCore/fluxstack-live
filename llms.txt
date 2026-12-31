@@ -123,6 +123,7 @@ Server-side component base class. Subclass it to define state, actions, and life
 
 Multi-user pub/sub channels with shared state:
 - Server: `this.$room.join()`, `this.$room.emit()`, `this.$room.on()`, `this.$room.setState()`
+- Presence: `static presence = true` on a LiveRoom; `this.$room(Room, id).presence.set({ name })` on the server; `proxy.$room<Room>('name:id').presence` in the browser.
 - Client: `proxy.$room.join()`, `proxy.$room.emit()`, `proxy.$room.on()`
 - Cross-instance: Use `@fluxstack/live-redis` for horizontal scaling.
 

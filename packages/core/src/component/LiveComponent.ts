@@ -296,6 +296,7 @@ export abstract class LiveComponent<
       deepDiffDepth: ctor.$options?.deepDiffDepth,
       serverOnlyState: ctor.$options?.serverOnlyRoomState,
       componentName: ctor.componentName,
+      shared: ctor.singleton === true,
       onMembershipFn: () => this[STATE_DELTA_HOOK_KEY]?.('rooms'),
       onJoinFn: (roomId) => this.runRoomHook('onRoomJoin', roomId),
       onLeaveFn: (roomId) => this.runRoomHook('onRoomLeave', roomId),
@@ -363,6 +364,15 @@ export abstract class LiveComponent<
     this._authContext = ANONYMOUS_CONTEXT
   }
 
+  /** @internal - O login da conexão mudou com o componente montado. */
+  public _identityChanged(context: LiveAuthContext): void {
+    this._resetAuthContext()
+    this.userId = undefined
+    this.setAuthContext(context)
+    this._roomProxyManager.identityChanged()
+    this.runHook('onAuthChange', () => this.onAuthChange())
+  }
+
   /** @internal - Ver `ComponentRoomProxy.canUse`. */
   public _canUseRoom(roomId: string): boolean {
     return this._roomProxyManager.canUse(roomId)
@@ -426,6 +436,11 @@ export abstract class LiveComponent<
   protected onRoomJoin(roomId: string): void {}
   /** Saiu de uma sala. No unmount e na queda da conexão, roda antes de `onDestroy`. */
   protected onRoomLeave(roomId: string): void {}
+  /**
+   * The connection logged in, logged out or had its user updated, and this component is still allowed:
+   * `this.$auth` is the new one. Not called on singletons, whose `$auth` is of who created them.
+   */
+  protected onAuthChange(): void | Promise<void> {}
   protected onRehydrate(previousState: TState): void {}
   protected onAction(action: string, payload: unknown): void | false | Promise<void | false> {}
   protected onClientJoin(connectionId: string, connectionCount: number): void {}
@@ -550,10 +565,14 @@ export abstract class LiveComponent<
   }
 
   private runRoomHook(hook: 'onRoomJoin' | 'onRoomLeave', roomId: string): void {
-    const fail = (err: unknown) => logError(`[${this.id}] ${hook} error:`, errorMessage(err))
+    this.runHook(hook, () => this[hook](roomId))
+  }
+
+  private runHook(name: string, hook: () => unknown): void {
+    const fail = (err: unknown) => logError(`[${this.id}] ${name} error:`, errorMessage(err))
     try {
       // O tipo é `void`, mas nada impede uma subclasse de escrever um hook `async`.
-      const result: unknown = this[hook](roomId)
+      const result = hook()
       if (result instanceof Promise) result.catch(fail)
     } catch (err) {
       fail(err)

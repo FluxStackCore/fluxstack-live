@@ -13,6 +13,7 @@ import { assignOwned, computeDeepDiff, isSameValue, toOwned } from '../utils/dee
 import type { AnyLiveRoom, LiveRoom, LiveRoomClass, LiveRoomOptions, RoomLeaveContext } from './LiveRoom'
 import type { LiveRoomManagerInterface, RoomJoinExtra, RoomJoinOptions, RoomJoinOutcome } from '../component/context'
 import { RoomRegistry } from './RoomRegistry'
+import { RoomPresence, type PresencePerson } from './RoomPresence'
 import type { LiveAuthSession } from '../auth/types'
 import {
   resolveCodec,
@@ -143,6 +144,8 @@ interface Room {
   failure?: string | undefined
   /** Entradas em andamento: impedem apagar a sala e, com `holdsSlot`, contam em `maxMembers`. */
   entering: Map<string, PendingEntry>
+  /** Quem está na sala, quando a classe tem `static presence`. */
+  presence?: RoomPresence
   /** Já teve algum membro (senão, some assim que a última entrada é recusada). */
   used?: boolean
   /** O estado atual tem dados gravados pelo cliente. */
@@ -163,6 +166,17 @@ interface HookFrame {
   running: boolean
   parent: HookFrame | undefined
 }
+
+/** Quem a conexão é agora: o login pode ter mudado durante o `onJoin`. */
+function personOf({ ws, session, componentId }: RoomMember): PresencePerson {
+  const auth = ws?.data?.authContext
+  const id = (auth ? auth.session : session)?.id
+  if (id !== undefined) return { key: `u:${id}`, id: String(id) }
+  const visitor = ws?.data?.visitorId ?? componentId
+  return { key: `a:${visitor}`, id: visitor }
+}
+
+const connectionOf = ({ ws, componentId }: RoomMember): string => ws?.data?.connectionId ?? componentId
 
 /** Prazo para esperar um hook de sala. Depois dele a sala segue sem o hook, com aviso. */
 const HOOK_WAIT_MS = 30_000
@@ -266,6 +280,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         codec: resolveCodec(opts.codec),
         entering: new Map(),
       }
+      if (roomClass.presence) room.presence = this.createPresence(roomId, roomClass.presence)
     } else {
       // Legacy untyped room — no binary codec (JSON text mode)
       // Só ROOM_JOIN entra sem `options`; `$room().join()` sempre as passa.
@@ -312,6 +327,48 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       }
     }
     return room
+  }
+
+  private createPresence(roomId: string, options: NonNullable<LiveRoomClass['presence']>): RoomPresence {
+    return new RoomPresence(
+      roomId,
+      typeof options === 'object' ? options : {},
+      ($presence) =>
+        this.broadcastToRoom(roomId, {
+          type: 'ROOM_STATE',
+          componentId: '',
+          roomId,
+          event: '$state:update',
+          data: { state: { $presence } },
+          timestamp: Date.now(),
+        }),
+      this.pubsub,
+    )
+  }
+
+  /** O que um membro recebe ao entrar: o estado e, se a sala tem, quem está nela. */
+  joinedState(componentId: string, roomId: string): Record<string, unknown> {
+    const room = this.rooms.get(roomId)
+    if (!room) return {}
+    return room.presence ? { ...room.state, ...room.presence.snapshotFor(componentId) } : room.state
+  }
+
+  getPresence(roomId: string): RoomPresence | undefined {
+    return this.rooms.get(roomId)?.presence
+  }
+
+  /** O usuário da conexão mudou. Devolve as salas em que o componente passou a ser outra pessoa. */
+  refreshPresence(componentId: string): string[] {
+    return this.getComponentRooms(componentId).filter((roomId) => {
+      const room = this.rooms.get(roomId)
+      const member = room?.members.get(componentId)
+      return !!member && !!room?.presence?.identify(componentId, personOf(member), connectionOf(member))
+    })
+  }
+
+  /** O servidor vai desligar: avisa os outros, que esperam a volta de quem estava aqui. */
+  closePresence(): void {
+    for (const room of this.rooms.values()) room.presence?.close()
   }
 
   /**
@@ -362,7 +419,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     const current = room.members.get(componentId)
     if (current) {
       current.ws = ws
-      return { state: room.state as TState }
+      return { state: this.joinedState(componentId, roomId) as TState }
     }
 
     const entry: PendingEntry = { holdsSlot: false, cancelled: false }
@@ -432,6 +489,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     room.emptyTimer = undefined
 
     room.members.set(componentId, member)
+    if (!joinContext?.shared) room.presence?.enter(componentId, personOf(member), connectionOf(member))
     room.used = true
     const now = Date.now()
     room.lastActivity = now
@@ -468,7 +526,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     this.pubsub?.publishMembership(roomId, 'join', componentId)?.catch(() => {})
 
     // O chamador escolhe TState (é o state que ele mesmo semeou/espera).
-    return { state: room.state as TState }
+    return { state: this.joinedState(componentId, roomId) as TState }
   }
 
   /**
@@ -535,6 +593,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
   private dropRoom(room: Room): void {
     clearTimeout(room.emptyTimer)
+    room.presence?.close()
     if (this.rooms.get(room.id) === room) this.rooms.delete(room.id)
   }
 
@@ -576,6 +635,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     const member = room.members.get(componentId)
     if (!member) return
     room.members.delete(componentId)
+    room.presence?.leave(componentId, reason === 'disconnect')
     const compRooms = this.componentRooms.get(componentId)
     compRooms?.delete(roomId)
     if (compRooms?.size === 0) this.componentRooms.delete(componentId)

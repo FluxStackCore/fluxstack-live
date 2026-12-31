@@ -25,6 +25,8 @@ import {
   toRecord,
 } from './protocol'
 import { applyDelta, stateSync } from './state'
+import { componentRooms, type ComponentRooms } from './component-rooms'
+import type { InferRoomEvents, InferRoomPresence, InferRoomState, RoomHandle } from './rooms'
 
 /** Um erro num ouvinte do app não impede os outros, nem vira falha do mount. */
 function guard(run: () => void): void {
@@ -83,6 +85,8 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     if (this._componentId) this.connection.sendMessage(clientMessages.sync(this._componentId)).catch(() => {})
   })
   private unregisterComponent: (() => void) | null = null
+  private rooms: ComponentRooms
+  private roomEventListeners = new Set<(roomId: string, event: string, data: unknown) => void>()
   private binaryDecoder: ((buffer: Uint8Array) => Partial<TState>) | null = null
   private unregisterBinary: (() => void) | null = null
   /** Deve estar montado sempre que houver conexão. */
@@ -105,6 +109,12 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       debug: options.debug ?? false,
     }
 
+    this.rooms = componentRooms(connection, {
+      defaultRoom: options.room,
+      onEvent: (roomId, event, data) => {
+        for (const cb of this.roomEventListeners) guard(() => cb(roomId, event, data))
+      },
+    })
     this.wanted = this.options.autoMount
     if (this.connection.state.connected) this.resume()
     this.unsubConnection = this.connection.onStateChange((connState) => {
@@ -222,6 +232,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this.wanted = true
     this.lostConnection = false
     this.bindBinaryDecoder()
+    this.rooms.manager.setComponentId(componentId)
     this.unregisterComponent = this.connection.registerComponent(componentId, (msg) => this.handleServerMessage(msg))
     for (const cb of this.mountListeners) guard(() => cb(componentId))
   }
@@ -320,6 +331,33 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this.stateListeners.clear()
     this.errorListeners.clear()
     this.mountListeners.clear()
+    this.roomEventListeners.clear()
+    this.rooms.manager.disposeAll()
+  }
+
+  // ── Rooms ──
+
+  /**
+   * A room this component is in: `state`, `on()`, `emit()`, and `presence` when the room keeps it.
+   * Pass the LiveRoom class as the type: `handle.room<ChatRoom>('chat:lobby').presence`.
+   */
+  room<T = Record<string, unknown>>(
+    roomId: string,
+  ): RoomHandle<InferRoomState<T>, InferRoomEvents<T>, InferRoomPresence<T>> {
+    // The types come from the class of the server, chosen by the caller.
+    return this.rooms.manager.createHandle(roomId) as unknown as RoomHandle<
+      InferRoomState<T>,
+      InferRoomEvents<T>,
+      InferRoomPresence<T>
+    >
+  }
+
+  /** Every event of every room that reaches this component. Returns an unsubscribe function. */
+  onRoomEvent(callback: (roomId: string, event: string, data: unknown) => void): () => void {
+    this.roomEventListeners.add(callback)
+    return () => {
+      this.roomEventListeners.delete(callback)
+    }
   }
 
   // ── Actions ──
@@ -427,6 +465,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   // ── Internal ──
 
   private handleServerMessage(msg: WebSocketResponse): void {
+    this.rooms.receive(msg)
     switch (msg.type) {
       case 'STATE_UPDATE': {
         const update = readStateUpdate(msg)
@@ -504,6 +543,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this._componentId = null
     this._mounted = false
     this._mounting = false
+    this.rooms.manager.setComponentId(null)
   }
 
   private log(message: string, data?: unknown): void {

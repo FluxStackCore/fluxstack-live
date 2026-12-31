@@ -32,6 +32,8 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
 - Pub/sub por sala (`fluxstack:room:ch:{roomId}`); persiste state (TTL 24h) → instância
   nova que entra recupera o state anterior; tracking de membership; echo prevention
   via `instanceId` de origem — `:121-213`.
+- O core só escuta o canal da presença (`$presence:<sala>`, ver `02` §1.6.2). Eventos e estado são publicados e nenhum
+  servidor os lê.
 
 ### 1.3 Vue 3 — `packages/vue/src/index.ts`
 

@@ -1137,9 +1137,7 @@ export class ComponentRegistry {
     }
     // O `$auth` de um singleton é o de quem o criou; cada action recebe o de quem chamou.
     if (component && componentClass?.singleton !== true) {
-      component._resetAuthContext()
-      component.userId = undefined
-      component.setAuthContext(auth)
+      component._identityChanged(auth)
     }
     return true
   }

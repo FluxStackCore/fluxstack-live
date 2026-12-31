@@ -1008,6 +1008,9 @@ export function useLiveComponent<
       onBinaryMessage: (handler) => {
         return registerRoomBinaryHandler(handler)
       },
+      onPresence: () => {
+        if (hookAliveRef.current) setLocalVersion((v) => v + 1)
+      },
     })
 
     roomManagerRef.current = manager

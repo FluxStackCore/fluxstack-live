@@ -11,7 +11,8 @@
 import type { GenericWebSocket } from '../../transport/types'
 import type { LiveComponentContext, RoomJoinExtra, RoomJoinOptions } from '../context'
 import type { RoomEmitOptions, ServerRoomHandle, ServerRoomProxy } from '../../protocol/messages'
-import type { AnyLiveRoom, InferRoomEvents, LiveRoomClass } from '../../rooms/LiveRoom'
+import type { AnyLiveRoom, InferRoomEvents, InferRoomPresence, LiveRoomClass } from '../../rooms/LiveRoom'
+import type { RoomPerson, RoomPresenceHandle } from '../../rooms/RoomPresence'
 import { liveLog, liveWarn } from '../../debug/LiveLogger'
 import { sendImmediate } from '../../transport/WsSendBatcher'
 import { errorMessage } from '../../utils/errors'
@@ -33,6 +34,8 @@ export interface RoomProxyContext {
   serverOnlyState?: boolean | undefined
   /** Nome do componente, para os avisos. */
   componentName?: string | undefined
+  /** Singleton: não é uma pessoa na presença das salas. */
+  shared?: boolean | undefined
   /** O componente entrou ou saiu de uma sala. */
   onMembershipFn?: (() => void) | undefined
   /** Hooks do desenvolvedor: uma vez por entrada e uma por saída. */
@@ -74,6 +77,8 @@ export type TypedRoomHandle<R extends AnyLiveRoom> = R & {
   ) => () => void
   setState: (updates: Partial<R['state']>) => void
   readonly memberCount: number
+  /** Quem está na sala. Só em salas com `static presence`. */
+  readonly presence: RoomPresenceHandle<InferRoomPresence<R>>
 }
 
 /** Tipo de `this.$room`: handle da sala padrão + chamadas `$room(id)` e `$room(Classe, id)`. */
@@ -201,6 +206,7 @@ export class ComponentRoomProxy {
   private _deepDiffDepth: number | undefined
   private _serverOnlyState: boolean
   private componentName: string
+  private readonly shared: boolean
 
   constructor(rctx: RoomProxyContext) {
     this.componentId = rctx.componentId
@@ -212,6 +218,7 @@ export class ComponentRoomProxy {
     this._deepDiffDepth = rctx.deepDiffDepth
     this._serverOnlyState = rctx.serverOnlyState ?? false
     this.componentName = rctx.componentName ?? rctx.componentId
+    this.shared = rctx.shared ?? false
     this.onMembershipFn = rctx.onMembershipFn
     this.onJoinFn = rctx.onJoinFn
     this.onLeaveFn = rctx.onLeaveFn
@@ -408,6 +415,27 @@ export class ComponentRoomProxy {
     if (this.destroyed || this.syncMembership(roomId)) return
     if (!this.joining.has(roomId)) this.outside.set(roomId, 'it left the room')
     this.notifyClient('ROOM_LEFT', roomId, {})
+  }
+
+  /** O usuário da conexão mudou: o navegador fica sabendo quem ele é agora em cada sala com presença. */
+  identityChanged(): void {
+    const roomManager = this.contextIfAny()?.roomManager
+    for (const roomId of roomManager?.refreshPresence?.(this.componentId) ?? []) {
+      this.notifyClient('ROOM_JOINED', roomId, { state: roomManager?.joinedState?.(this.componentId, roomId) })
+    }
+  }
+
+  private presenceOf(roomId: string): RoomPresenceHandle {
+    const self = this
+    return {
+      set(info) {
+        self.warnIfOutside(roomId, 'presence.set()')
+        self.ctx.roomManager.getPresence?.(roomId)?.set(self.componentId, info)
+      },
+      get list(): RoomPerson[] {
+        return self.ctx.roomManager.getPresence?.(roomId)?.list(self.componentId) ?? []
+      },
+    }
   }
 
   private announceJoin(roomId: string): void {
@@ -625,7 +653,7 @@ export class ComponentRoomProxy {
       },
 
       join: (payload?: unknown): Promise<RoomJoinResult> =>
-        self.enter(roomId, undefined, undefined, { userId: undefined, payload }),
+        self.enter(roomId, undefined, undefined, { userId: undefined, payload, shared: self.shared }),
 
       leave: () => self.exit(roomId),
 
@@ -637,6 +665,8 @@ export class ComponentRoomProxy {
       setState: (updates: Partial<R['state']>) => self.setStateOf(roomId, updates),
     }
 
+    const presence = this.presenceOf(roomId)
+
     // Create a Proxy that falls through to the LiveRoom instance for custom methods
     const proxied = new Proxy(handle, {
       get(obj, prop, receiver) {
@@ -646,12 +676,16 @@ export class ComponentRoomProxy {
         }
         // Check handle own properties first
         if (prop in obj) return Reflect.get(obj, prop, receiver)
+        if (prop === 'presence' && roomClass.presence) return presence
         // Fall through to LiveRoom instance (custom methods like addMessage, ban, etc.)
         const instance = self.ctx.roomManager.getRoomInstance?.(roomId)
         if (instance && prop in instance) {
           const val: unknown = Reflect.get(instance, prop)
           // Bind methods to the instance
           return typeof val === 'function' ? val.bind(instance) : val
+        }
+        if (prop === 'presence') {
+          throw new Error(`${roomClass.name} does not keep presence. Add 'static presence = true' to the class.`)
         }
         // Issue #30: when no instance exists, silently returning `undefined`
         // makes the caller crash later with an opaque "X is not a function"
