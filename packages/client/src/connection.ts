@@ -181,12 +181,13 @@ function addCallback<T>(map: CallbackMap<T>, id: string, callback: T) {
  * só conhece o componentId depois da resposta, então sem este buffer essas
  * mensagens eram descartadas ("No callback registered").
  */
-const UNROUTED_TTL_MS = 5000
-const UNROUTED_MAX_PER_COMPONENT = 32
+const UNROUTED_MAX_PER_COMPONENT = 1000
 const UNROUTED_MAX_COMPONENTS = 64
 
 /** Quanto esperar pela montagem ou pela retomada do estado: inclui o `onMount()` do servidor. */
 export const MOUNT_TIMEOUT_MS = 10_000
+/** Mais que o prazo da retomada: a primeira mensagem guardada é a que traz o estado inteiro. */
+const UNROUTED_TTL_MS = MOUNT_TIMEOUT_MS + 5000
 
 /** Um erro no código do app não pode descartar as mensagens seguintes nem as dos outros componentes. */
 function deliver<T>(callback: (message: T) => void, message: T): void {
@@ -526,7 +527,13 @@ export class LiveConnection {
       t.close()
     }
     this.reconnectAttempts = this.options.maxReconnectAttempts
-    this.setState({ connected: false, connecting: false, connectionId: null })
+    this.setState({
+      connected: false,
+      connecting: false,
+      connectionId: null,
+      authenticated: false,
+      auth: { authenticated: false, session: null },
+    })
     this.endAuthExchange()
     this.rejectPendingRequests('Connection closed')
   }
@@ -627,6 +634,9 @@ export class LiveConnection {
 
   /** Logins pedidos sem conexão (ou que ela interrompeu), na ordem. */
   private waitingLogins: { source: LiveAuthSource; answer: (accepted: boolean) => void }[] = []
+  /** Logins e logouts pedidos, e qual deles está em `options.auth`. */
+  private logins = 0
+  private rememberedLogin = 0
   private authExchange: Promise<void> = Promise.resolve()
   private endAuthExchange: () => void = () => {}
   /** Quanto esperar pelo login automático antes de seguir sem ele. */
@@ -1029,7 +1039,7 @@ export class LiveConnection {
   async authenticate(credentials: LiveAuthSource): Promise<boolean> {
     // Antes do envio: sem conexão agora, a próxima não pode entrar de novo com a credencial antiga.
     if (typeof credentials !== 'function' && !hasAny(credentials)) {
-      this.options.auth = credentials
+      this.rememberAuth(credentials, ++this.logins)
       this.dropWaitingLogins()
       return (await this.login(credentials)) ?? false
     }
@@ -1042,13 +1052,21 @@ export class LiveConnection {
 
   private async login(credentials: LiveAuthSource): Promise<boolean | undefined> {
     const end = this.beginAuthExchange()
+    const order = ++this.logins
     try {
       const accepted = await this.exchangeAuth(credentials)
-      if (accepted) this.options.auth = credentials
+      if (accepted) this.rememberAuth(credentials, order)
       return accepted
     } finally {
       end()
     }
+  }
+
+  /** Credenciais da próxima conexão: as do último pedido, mesmo que um anterior seja aceito depois dele. */
+  private rememberAuth(auth: LiveAuthSource | undefined, order: number): void {
+    if (order < this.rememberedLogin) return
+    this.rememberedLogin = order
+    this.options.auth = auth
   }
 
   private async runWaitingLogins(): Promise<void> {
@@ -1072,7 +1090,7 @@ export class LiveConnection {
    * todas as próximas, mesmo que o servidor as recuse. Sem credenciais = logout.
    */
   async setAuth(auth: LiveAuthSource | undefined): Promise<boolean> {
-    this.options.auth = auth
+    this.rememberAuth(auth, ++this.logins)
     this.dropWaitingLogins()
     if (!this._state.connected) return false
     const end = this.beginAuthExchange()

@@ -886,6 +886,8 @@ export function useLiveComponent<
           break
         }
         case 'BROADCAST': {
+          // A conexão entrega a todos os componentes da página, inclusive os de outras salas.
+          if (message.room !== undefined && message.room !== mountedRoomRef.current) break
           const broadcast = readBroadcast(message)
           if (broadcast) broadcastHandlerRef.current?.(broadcast)
           break

@@ -32,6 +32,13 @@ export function toBase64(data: ArrayBuffer | Uint8Array): string {
   return btoa(bin)
 }
 
+/** O LiveServer fechou a conexão ao abrir. 403 = origem recusada, definitivo; o resto (servidor lotado) passa. */
+export function refusedConnection(code: number): Response {
+  return code === 4003
+    ? new Response('Forbidden', { status: 403 })
+    : new Response('Server is at capacity', { status: 503 })
+}
+
 /** Socket de sessão HTTP: precisa ao menos do estado e da origem registrada. */
 export interface HttpSessionSocket extends GenericWebSocket {
   readonly token: string
@@ -93,6 +100,8 @@ export async function handleSessionSend(
   // recusado assim que estoura, sem ser bufferizado inteiro.
   const body = await readBodyCapped(request, maxMessageSize)
   if (!body) return new Response('Payload too large', { status: 413 })
+  // Caiu enquanto o corpo chegava: o que o LiveServer guardasse para ela não sairia mais.
+  if ((socket.readyState as number) !== 1) return new Response('Unknown session', { status: 404 })
 
   onActivity?.(socket)
 

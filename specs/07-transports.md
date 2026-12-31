@@ -103,7 +103,7 @@ de ter o token.
 - POST com `Origin` diferente do stream → **403**. Token desconhecido → **404**
   (o cliente fecha e reconecta).
 - `allowedOrigins` do `LiveServer` vale no GET: origem rejeitada → **403** sem stream,
-  e o cliente trata como 4003 (não reconecta).
+  e o cliente trata como 4003 (não reconecta). Servidor em `maxConnections` → **503**, e ele tenta de novo.
 - Corpo acima de `maxMessageSize` → **413** (checa `Content-Length` e o tamanho real).
 - **Backpressure:** o stream usa `ByteLengthQueuingStrategy(maxBufferedBytes)`.
   Cliente que não consome passa do limite → conexão fechada com 1008; ele
@@ -140,7 +140,8 @@ provideLiveConnection({ transport: 'sse' })
   - o desmonte espera as actions já pedidas (até 30 s);
   - teto de 100 mensagens paradas por componente, 1000 e 16 MB por conexão: acima, `ERROR RATE_LIMITED`;
   - a queda da conexão descarta o que esperava.
-  No WebSocket nada disso se aplica: actions `async` do mesmo componente rodam juntas.
+  No WebSocket actions `async` do mesmo componente rodam juntas. Só têm ordem as mensagens de um componente para uma
+  mesma sala, o que chega durante um `CONNECTION_REPLACE` e os logins: vale o último pedido, mesmo que termine antes.
 - **POST que falha:** rede, 401/404/408/410 e 5xx fecham o transporte (1006): os pedidos em voo rejeitam com
   `CONNECTION_LOST` e a reconexão retoma. Outros 4xx são definitivos e rejeitam só o pedido que o POST levava
   (`onSendFailed`, opcional em transportes custom): 429 → `RATE_LIMITED`, 413 e demais → `INVALID_MESSAGE`.

@@ -38,6 +38,23 @@ function laneOf(message: ClientMessage): LaneKind {
   }
 }
 
+/**
+ * No WebSocket as mensagens não esperam umas pelas outras, com duas exceções: o que chega durante a troca de conexão roda
+ * depois dela, e as mensagens de um componente para uma sala seguem a ordem em que foram enviadas.
+ */
+function socketLaneOf(message: ClientMessage): LaneKind {
+  switch (message.type) {
+    case 'ROOM_JOIN':
+    case 'ROOM_LEAVE':
+    case 'ROOM_EMIT':
+    case 'ROOM_STATE_SET':
+    case 'ROOM_STATE_GET':
+      return { lane: `${message.componentId} ${message.roomId}` }
+    default:
+      return 'free'
+  }
+}
+
 /** Mensagens de sala já validadas (roomId normalizado). */
 type RoomClientMessage = ClientMessageOf<'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_STATE_SET' | 'ROOM_STATE_GET'>
 import { MessageLanes, type LaneKind } from './MessageLanes'
@@ -106,8 +123,8 @@ interface OpenConnection {
   usedAt: number
   /** Silêncio tolerado; 0 = cliente que não diz o intervalo do batimento (não é cobrado). */
   silenceLimit: number
-  /** Só nas conexões que pedem ordem por componente (`ws.ordered`). */
-  lanes?: MessageLanes | undefined
+  /** Por componente nas conexões que pedem ordem (`ws.ordered`); nas outras, ver `socketLaneOf`. */
+  lanes: MessageLanes
 }
 
 export interface LiveServerOptions {
@@ -234,6 +251,8 @@ export class LiveServer {
   private open = new Map<string, OpenConnection>()
   /** Troca de usuário ainda sendo aplicada, por conexão. */
   private identityChanges = new WeakMap<GenericWebSocket, Promise<void>>()
+  /** No WebSocket um login lento pode terminar depois do logout pedido em seguida. */
+  private authTurns = new WeakMap<GenericWebSocket, { asked: number; applied: number }>()
   private silenceTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(options: LiveServerOptions) {
@@ -476,7 +495,7 @@ export class LiveServer {
       lastSeen: Date.now(),
       usedAt: Date.now(),
       silenceLimit: 0,
-      lanes: ws.ordered ? new MessageLanes() : undefined,
+      lanes: new MessageLanes(),
     })
 
     sendImmediate(
@@ -678,7 +697,7 @@ export class LiveServer {
 
     if (parsed.type === 'CONNECTION_REPLACE') {
       const replace = () => this.replaceConnection(ws, parsed.token)
-      if (connection?.lanes) connection.lanes.add('global', 0, () => this.guard(ws, {}, replace))
+      if (connection) await this.enqueue(ws, connection.lanes, 'global', 0, () => this.guard(ws, {}, replace))
       else await replace()
       return
     }
@@ -716,11 +735,14 @@ export class LiveServer {
     const lanes = connection?.lanes
     if (!lanes) return this.dispatch(ws, message)
 
-    const kind = laneOf(message)
+    const kind = ws.ordered ? laneOf(message) : socketLaneOf(message)
+    if (!ws.ordered && kind === 'free' && !lanes.holding) return this.dispatch(ws, message)
     // A mensagem é de quem estava logado quando ela foi enviada, mesmo que rode depois de uma troca.
     // O que chega durante um AUTH já é do usuário novo: a identidade é lida quando a vez dele passa.
     let sender: string | undefined
-    const accepted = lanes.add(
+    const accepted = await this.enqueue(
+      ws,
+      lanes,
       kind,
       str.length,
       () =>
@@ -735,6 +757,22 @@ export class LiveServer {
       },
     )
     if (!accepted) this.refuse(ws, message, new LiveError('RATE_LIMITED', 'Too many messages waiting'))
+  }
+
+  /** `false` se a fila está cheia. Em SSE e HTTP responde ao aceitar a mensagem; no WebSocket, depois de atendê-la. */
+  private enqueue(
+    ws: GenericWebSocket,
+    lanes: MessageLanes,
+    kind: LaneKind,
+    bytes: number,
+    run: () => Promise<void>,
+    enter?: () => void,
+  ): Promise<boolean> {
+    if (ws.ordered) return Promise.resolve(lanes.add(kind, bytes, run, enter))
+    return new Promise((resolve) => {
+      const accepted = lanes.add(kind, bytes, () => run().finally(() => resolve(true)), enter)
+      if (!accepted) resolve(false)
+    })
   }
 
   /** Nunca rejeita: o erro vira resposta. */
@@ -767,7 +805,16 @@ export class LiveServer {
       switch (message.type) {
         // Auth message
         case 'AUTH': {
+          const turn = (this.authTurns.get(ws)?.asked ?? 0) + 1
+          this.authTurns.set(ws, { applied: 0, ...this.authTurns.get(ws), asked: turn })
           const authContext = await this.authManager.authenticate(message.payload || {})
+          const turns = this.authTurns.get(ws)
+          if (turns && turns.applied > turn) {
+            // Um login ou logout pedido depois deste já valeu: a resposta é quem está na conexão.
+            this.sendIdentity(ws, ws.data?.authContext ?? ANONYMOUS_CONTEXT, message.requestId)
+            return
+          }
+          if (turns) turns.applied = turn
           const previous = ws.data?.authContext ?? ANONYMOUS_CONTEXT
           if (ws.data) {
             this.setIdentity(ws, authContext)
@@ -974,7 +1021,7 @@ export class LiveServer {
       const connection = this.open.get(connectionId)
       if (!connection) return
       this.open.delete(connectionId)
-      connection.lanes?.close()
+      connection.lanes.close()
     }
     const componentCount = ws.data?.components?.size || 0
 
@@ -1178,8 +1225,8 @@ export class LiveServer {
         break
       }
       case 'ROOM_LEAVE':
+        // A sala só sai de `ws.data.rooms` com o último componente da conexão: os outros ainda são conferidos no logout.
         await this.roomManager.leaveRoom(componentId, roomId)
-        ws.data?.rooms?.delete(roomId)
         sendImmediate(
           ws,
           JSON.stringify({

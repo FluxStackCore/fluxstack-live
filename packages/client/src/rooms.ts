@@ -384,6 +384,8 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       state: TState
       /** Um ROOM_JOIN ficou sem resposta: o servidor pode ter aceitado. */
       unsure?: boolean
+      /** Com um ROOM_JOIN em andamento: o que chegou desde o pedido. */
+      arrived?: { changes: Record<string, unknown>[]; left: boolean } | undefined
     }
   >()
   // Salas que o consumidor abriu com join() (e não fechou): um componente novo,
@@ -441,10 +443,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
       case 'ROOM_STATE': {
         // Server sends data: { state: actualChanges } — extract the actual changes
-        const stateChanges = extractStateChanges(msg.data)
-        const room = this.getOrCreateRoom(msg.roomId)
-        room.state = deepMerge(room.state, stateChanges)
-        this.dispatchToHandlers(msg.roomId, '$state:change', stateChanges)
+        this.applyStateChanges(msg.roomId, extractStateChanges(msg.data))
         break
       }
 
@@ -461,11 +460,19 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
         if (room) {
           room.joined = false
           room.unsure = false
+          if (room.arrived) room.arrived.left = true
         }
         this.wantedRooms.delete(msg.roomId)
         break
       }
     }
+  }
+
+  private applyStateChanges(roomId: string, changes: Record<string, unknown>): void {
+    const room = this.getOrCreateRoom(roomId)
+    room.state = deepMerge(room.state, changes)
+    room.arrived?.changes.push(changes)
+    this.dispatchToHandlers(roomId, '$state:change', changes)
   }
 
   /** Handle binary room frames (0x02 ROOM_EVENT, 0x03 ROOM_STATE) */
@@ -499,10 +506,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       this.dispatchToHandlers(parsed.roomId, parsed.event, data)
     } else if (parsed.frameType === BINARY_ROOM_STATE) {
       // State update: data is { state: changes } or just changes
-      const stateChanges = extractStateChanges(data)
-      const room = this.getOrCreateRoom(parsed.roomId)
-      room.state = deepMerge(room.state, stateChanges)
-      this.dispatchToHandlers(parsed.roomId, '$state:change', stateChanges)
+      this.applyStateChanges(parsed.roomId, extractStateChanges(data))
     }
     return true
   }
@@ -559,6 +563,10 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
     if (initialState) room.state = initialState
 
+    // Em SSE e HTTP vários quadros chegam de uma vez: os que vêm depois da resposta são tratados
+    // antes de o código abaixo continuar, e o estado dela apagaria as mudanças deles.
+    const arrived: { changes: Record<string, unknown>[]; left: boolean } = { changes: [], left: false }
+    room.arrived = arrived
     let response: WebSocketResponse
     try {
       // initialState vai em payload.initialState (antes ia em `data` e era ignorado).
@@ -566,19 +574,26 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     } catch (error) {
       if (this.componentId === componentId) this.getOrCreateRoom(roomId).unsure = true
       throw error
+    } finally {
+      if (room.arrived === arrived) room.arrived = undefined
     }
     // A conexão caiu no meio: a resposta é do componente antigo.
     if (this.componentId !== componentId) return
 
     // O servidor responde ROOM_JOINED com payload { roomId, state } (sem `success`).
     const joinResult = readRoomJoinResponse(response)
-    if (!joinResult.joined) return
+    if (!joinResult.joined || arrived.left) return
     // Re-resolve: the room could have been recreated while we awaited.
     const current = this.getOrCreateRoom(roomId)
     current.joined = true
     current.unsure = false
     // Estado vindo do servidor; a forma é a declarada pelo consumidor (TState).
-    if (joinResult.state) current.state = joinResult.state as TState
+    if (joinResult.state) {
+      // Repetir uma mudança que o estado já traz não o altera.
+      let state = joinResult.state
+      for (const changes of arrived.changes) state = deepMerge(state, changes)
+      current.state = state as TState
+    }
   }
 
   private async requestLeave(roomId: string): Promise<void> {

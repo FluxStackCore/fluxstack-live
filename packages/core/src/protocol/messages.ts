@@ -215,6 +215,8 @@ export interface WebSocketResponse {
   unmounted?: boolean | undefined
   timestamp?: number | undefined
   connectionId?: string | undefined
+  /** BROADCAST: a sala em que foi dito. */
+  room?: string | undefined
   payload?: unknown
   // File upload specific fields
   uploadId?: string | undefined
