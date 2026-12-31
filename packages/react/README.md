@@ -150,11 +150,10 @@ export function Profile() {
 }
 ```
 
-`$field` calls the `setValue` action, so the component must allow it, and list the fields the browser may write:
+List in the component the fields the browser may write. Nothing else is needed:
 
 ```ts
 static updatableFields = ['name', 'email'] as const
-static publicActions = ['setValue'] as const
 ```
 
 Text typed before the component mounts is kept and sent when it does. What is waiting for the debounce, or already left the field, is sent before any action you call, and when the component leaves the screen (closing the tab is not covered).
@@ -170,7 +169,7 @@ try {
 }
 ```
 
-A value that was on its way when the connection dropped stays on screen and is sent again after the reconnection. **The last write wins**, as with text typed offline: it replaces what someone else saved in the meantime. If that matters, keep a version in the state and refuse the old one in `setValue`.
+A value that was on its way when the connection dropped stays on screen and is sent again after the reconnection. **The last write wins**, as with text typed offline: it replaces what someone else saved in the meantime. If that matters, keep a version in the state and refuse the old one in a `setValue` of your own, listed in `publicActions`.
 
 Changing the `room` prop sends the pending text to the old room and starts the new one clean. Text typed while offline cannot be delivered to a room you already left, and is dropped.
 

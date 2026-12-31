@@ -26,6 +26,30 @@ class Draft extends LiveComponent<State> {
   }
 }
 
+class Note extends LiveComponent<{ text: string; owner: string }> {
+  static componentName = 'Note'
+  static defaultState = { text: '', owner: 'sistema' }
+  static publicActions = ['read'] as const
+  static updatableFields = ['text'] as const
+  static actionRateLimit = { maxCalls: 3, windowMs: 60_000, perAction: true }
+  protected onAction(action: string, payload: unknown) {
+    if (action === 'setValue' && (payload as { value: unknown }).value === 'proibido') return false
+  }
+  read() {
+    return { ...this.state }
+  }
+}
+
+class OwnSetValue extends LiveComponent<{ text: string }> {
+  static componentName = 'OwnSetValue'
+  static defaultState = { text: '' }
+  static updatableFields = ['text'] as const
+  static publicActions = [] as const
+  override setValue<K extends 'text'>(payload: { key: K; value: { text: string }[K] }) {
+    return super.setValue(payload)
+  }
+}
+
 class Scoreboard extends LiveComponent<{ score: number }> {
   static componentName = 'Scoreboard'
   static singleton = true
@@ -76,6 +100,43 @@ describe('setValue chamado pelo cliente', () => {
     const other = await client.mount('Profile')
     const refused = await client.call(other, 'setValue', { key: 'role', value: 'admin' })
     expect(refused.error).toContain("static updatableFields = ['name', 'role'] as const")
+  })
+
+  it('updatableFields basta: `setValue` não precisa estar em publicActions', async () => {
+    app = await startServer({ components: [Note] })
+    const client = await app.connect()
+    const id = await client.mount('Note')
+    expect(await client.call(id, 'setValue', { key: 'text', value: 'oi' })).toMatchObject({ success: true })
+    // Os outros campos continuam fechados, e a recusa diz a linha a escrever, e não para abrir a action.
+    for (const key of ['owner', '__proto__', 'constructor', '$secret', '', 7, ['owner'], undefined]) {
+      expect(await client.call(id, 'setValue', { key, value: 'eu' })).toMatchObject({
+        success: false,
+        code: 'PROPERTY_REJECTED',
+      })
+    }
+    expect(await client.call(id, 'setValue', null)).toMatchObject({ code: 'PROPERTY_REJECTED' })
+    expect((await client.call(id, 'read')).result).toEqual({ text: 'oi', owner: 'sistema' })
+  })
+
+  it('a escrita passa pelas mesmas regras das actions: onAction e limite', async () => {
+    app = await startServer({ components: [Note] })
+    const client = await app.connect()
+    const id = await client.mount('Note')
+    expect(await client.call(id, 'setValue', { key: 'text', value: 'proibido' })).toMatchObject({
+      code: 'ACTION_CANCELLED',
+    })
+    await client.call(id, 'setValue', { key: 'text', value: 'a' })
+    await client.call(id, 'setValue', { key: 'text', value: 'b' })
+    expect(await client.call(id, 'setValue', { key: 'text', value: 'c' })).toMatchObject({ code: 'RATE_LIMITED' })
+  })
+
+  it('um `setValue` próprio é uma action comum: só com publicActions', async () => {
+    app = await startServer({ components: [OwnSetValue] })
+    const client = await app.connect()
+    const id = await client.mount('OwnSetValue')
+    expect(await client.call(id, 'setValue', { key: 'text', value: 'oi' })).toMatchObject({
+      code: 'ACTION_NOT_CALLABLE',
+    })
   })
 
   it('uma action do servidor continua gravando qualquer campo', async () => {

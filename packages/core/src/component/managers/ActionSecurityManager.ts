@@ -86,6 +86,8 @@ export interface ActionSecurityContext {
    * chega aqui e é repassada como 2º argumento da action.
    */
   caller?: ActionCaller | undefined
+  /** É o `setValue` herdado gravando um campo de `updatableFields`: a lista já o libera, sem `publicActions`. */
+  fieldWrite?: boolean | undefined
 }
 
 /** Identidade do chamador de uma action (repassada como 2º argumento). */
@@ -126,7 +128,7 @@ export class ActionSecurityManager {
       }
 
       // publicActions check
-      const publicActions = componentClass.publicActions
+      const publicActions = ctx.fieldWrite ? [action] : componentClass.publicActions
       if (!publicActions) {
         logWarn(
           `[SECURITY] Component '${componentClass.componentName || componentClass.name}' has no publicActions defined. All remote actions are blocked.`,

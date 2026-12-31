@@ -9,7 +9,7 @@ import type {
   LiveComponentConstructorOptions,
   LiveComponentStatics,
 } from './LiveComponent'
-import { EMIT_OVERRIDE_KEY, LiveComponent } from './LiveComponent'
+import { clientWritableFields, EMIT_OVERRIDE_KEY, inheritsSetValue, isFieldWrite } from './LiveComponent'
 import { STATE_DELTA_HOOK_KEY } from './managers/ComponentMessaging'
 import { SignedStateRenewer } from './SignedStateRenewer'
 import { internals } from './internals'
@@ -136,11 +136,6 @@ function addUse(uses: Map<string, number>, connId: string): boolean {
   return count === 0
 }
 
-/** O componente definiu o próprio `setValue`: as regras de escrita são dele. */
-function overridesSetValue(component: AnyLiveComponent): boolean {
-  return component.setValue !== LiveComponent.prototype.setValue
-}
-
 /** Desfaz um uso (ou todos, na desconexão). `true` se a conexão saiu de vez. */
 function dropUse(uses: Map<string, number>, connId: string, all: boolean): boolean {
   const count = uses.get(connId)
@@ -171,13 +166,6 @@ function withClearedFields(state: object, defaultState: object | undefined): Rec
     if (value !== undefined && key in signed && signed[key] === undefined) signed[key] = null
   }
   return signed
-}
-
-/** Os campos que o navegador pode gravar. Sem `updatableFields`, nenhum. */
-function clientWritableFields(componentClass: LiveComponentClass): readonly string[] {
-  const declared = componentClass.updatableFields
-  if (declared === '*') return Object.keys(componentClass.defaultState ?? {})
-  return declared ?? []
 }
 
 /** A linha a escrever na classe para liberar `field`, com o que a lista já tem. */
@@ -1041,7 +1029,8 @@ export class ComponentRegistry {
     const run = () => this.runAction(component, action, payload, caller)
     if (!this.wrapAction) return await run()
     const { componentName, name, publicActions } = component.constructor as LiveComponentClass
-    const known = publicActions?.includes(action) ? action : '(rejected)'
+    const allowed = publicActions?.includes(action) || isFieldWrite(component, action, payload)
+    const known = allowed ? action : '(rejected)'
     return this.wrapAction({ component: componentName || name, action: known }, run)
   }
 
@@ -1068,8 +1057,8 @@ export class ComponentRegistry {
       if (!authResult.allowed) throw new LiveError('AUTH_DENIED', `AUTH_DENIED: ${authResult.reason}`)
     }
 
-    // `setValue` herdado grava estado como PROPERTY_UPDATE: vale a mesma lista de campos.
-    if (action === 'setValue' && componentClass.publicActions?.includes(action) && !overridesSetValue(component)) {
+    // `setValue` herdado grava estado como PROPERTY_UPDATE: quem libera é a lista de campos, e não `publicActions`.
+    if (action === 'setValue' && inheritsSetValue(component)) {
       if (isRecord(payload)) internals(component)._stateManager?.forgetSentList(String(payload.key))
       this.assertClientWritable(componentClass, isRecord(payload) ? String(payload.key) : '')
     }

@@ -359,7 +359,10 @@ export async function testLive(options: TestLiveOptions = {}): Promise<TestLive>
           async set(field, value) {
             const componentId = handle.componentId
             if (!componentId) throw new Error(`testLive: cannot set '${field}', the component is not mounted`)
-            await connection.sendMessageAndWait(clientMessages.propertyUpdate(componentId, field, value))
+            // O mesmo pedido de `$field` e `$set`: assim o teste recusa o que o navegador recusaria.
+            await connection.sendMessageAndWait(
+              clientMessages.callAction(componentId, 'setValue', { key: field, value }),
+            )
           },
           onStateChange: (callback) => handle.onStateChange(callback),
           waitFor: (check, what = 'the state') => until(() => check(handle.state), what),

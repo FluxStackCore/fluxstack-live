@@ -53,6 +53,15 @@ class AdminOnly extends LiveComponent<{ ok: boolean }> {
   static auth = { required: true, roles: ['admin'] }
 }
 
+class OwnSetValue extends LiveComponent<{ note: string }> {
+  static componentName = 'OwnSetValue'
+  static defaultState = { note: '' }
+  static updatableFields = ['note'] as const
+  override setValue<K extends 'note'>(payload: { key: K; value: { note: string }[K] }) {
+    return super.setValue(payload)
+  }
+}
+
 let live: TestLive
 afterEach(() => live?.close())
 
@@ -66,6 +75,19 @@ describe('testLive', () => {
     expect(poll.state.coffee).toBe(1)
     await expect(poll.call('reset')).rejects.toThrow()
     expect(await poll.call('whoAmI')).toBe('ana')
+  })
+
+  it('`set` grava pelo caminho de `$field`: aceita e recusa o que o navegador aceita e recusa', async () => {
+    live = await testLive({ components: [LivePoll, OwnSetValue], rooms: [PollRoom] })
+    const client = await live.connect()
+    const poll = await client.mount(LivePoll)
+    await poll.set('note', 'oi') // `setValue` não está em publicActions
+    expect(poll.state.note).toBe('oi')
+    await expect(poll.set('coffee', 9)).rejects.toMatchObject({ code: 'PROPERTY_REJECTED' })
+    // Com um `setValue` próprio fora de publicActions, `$field` é recusado; `set` também.
+    await expect((await client.mount(OwnSetValue)).set('note', 'oi')).rejects.toMatchObject({
+      code: 'ACTION_NOT_CALLABLE',
+    })
   })
 
   it('o estado já chegou quando a action resolve, mesmo com action lenta', async () => {

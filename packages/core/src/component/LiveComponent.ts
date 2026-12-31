@@ -35,6 +35,27 @@ export type { LiveComponentRoomAccessor, TypedRoomHandle } from './managers/Comp
  */
 export type AnyLiveComponent = LiveComponent<object, object, object>
 
+/** Os campos que o navegador pode gravar. Sem `updatableFields`, nenhum. */
+export function clientWritableFields(
+  componentClass: Pick<LiveComponentStatics, 'updatableFields' | 'defaultState'>,
+): readonly string[] {
+  const declared = componentClass.updatableFields
+  if (declared === '*') return Object.keys(componentClass.defaultState ?? {})
+  return declared ?? []
+}
+
+/** O `setValue` herdado, por onde `$field` e `$set` gravam. Um `setValue` definido na classe é uma action comum. */
+export function inheritsSetValue(component: { setValue: unknown }): boolean {
+  return component.setValue === LiveComponent.prototype.setValue
+}
+
+/** `$field` e `$set` gravando um campo que a classe libera em `updatableFields`. */
+export function isFieldWrite(component: { setValue: unknown }, action: string, payload: unknown): boolean {
+  if (action !== 'setValue' || !inheritsSetValue(component)) return false
+  const key: unknown = typeof payload === 'object' && payload !== null ? Reflect.get(payload, 'key') : undefined
+  return typeof key === 'string' && clientWritableFields(component.constructor as LiveComponentStatics).includes(key)
+}
+
 /** Estáticos que o framework lê de uma classe de componente. */
 export interface LiveComponentStatics {
   componentName?: string
@@ -478,6 +499,7 @@ export abstract class LiveComponent<
         else this.emit(type, p)
       },
       caller,
+      fieldWrite: isFieldWrite(this, action, payload),
     })
   }
 
