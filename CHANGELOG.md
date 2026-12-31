@@ -21,6 +21,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **core**: `onDisconnect`, `onClientLeave` and the `onDestroy` of an empty room, when called by a timer, ran inside the `AsyncLocalStorage` context of another request: the first one that opened an HTTP polling connection, or the last one that left the room.
 - **core/build**: deleting the components folder left the generated registry importing its files, and the server did not start. It is now regenerated empty.
+- **client**: back to the tab, or with the network back, a connection that had died without a close event (a phone in the pocket) kept `connected: true` for up to 2 minutes: over SSE the actions still ran on the server and the screen did not change. The client now checks at once, and also when a request times out: if nothing arrives in 5 seconds, it reconnects.
 
 ## [0.12.1]
 

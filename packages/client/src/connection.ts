@@ -311,7 +311,7 @@ export class LiveConnection {
     if (typeof window === 'undefined') return
 
     // Reconexão imediata: cancela o backoff pendente e tenta já (resetando o
-    // contador). connect() é no-op se já estiver CONNECTING/OPEN.
+    // contador). Se ela parece aberta, confere: o celular guardado a perde sem aviso.
     const reconnectNow = () => {
       if (this.destroyed || this.intentionalClose) return
       if (this.reconnectTimeout) {
@@ -319,15 +319,16 @@ export class LiveConnection {
         this.reconnectTimeout = null
       }
       this.reconnectAttempts = 0
-      this.connect()
+      if (this.transport?.isOpen) this.checkAlive()
+      else this.connect()
     }
     this.onlineHandler = () => {
       this.log('Network back online — reconnecting')
       reconnectNow()
     }
     this.visibilityHandler = () => {
-      if (document.visibilityState === 'visible' && !this.transport?.isOpen) {
-        this.log('Tab visible again — reconnecting')
+      if (document.visibilityState === 'visible') {
+        this.log('Tab visible again — checking the connection')
         reconnectNow()
       }
     }
@@ -415,6 +416,7 @@ export class LiveConnection {
         onMessage: (data) => {
           if (this.transport !== transport) return
           this.heardFromServer = true
+          this.stopChecking()
           this.handleIncoming(data)
         },
         onError: (error) => {
@@ -606,6 +608,26 @@ export class LiveConnection {
     }, this.options.heartbeatInterval)
   }
 
+  private aliveCheck: ReturnType<typeof setTimeout> | null = null
+  /** Quanto esperar o PONG quando há motivo para desconfiar da conexão. */
+  private static readonly CHECK_LIMIT_MS = 5000
+
+  /** Pergunta já se a conexão vive, sem esperar os três batimentos. Qualquer mensagem responde. */
+  private checkAlive(): void {
+    // Servidores antigos não respondem ao PING: o silêncio deles não diz nada.
+    if (this.aliveCheck || !this.serverAnswersPing || !this.transport?.isOpen) return
+    this.aliveCheck = setTimeout(() => {
+      this.aliveCheck = null
+      this.heartbeatLost()
+    }, LiveConnection.CHECK_LIMIT_MS)
+    this.beat()
+  }
+
+  private stopChecking(): void {
+    if (this.aliveCheck) clearTimeout(this.aliveCheck)
+    this.aliveCheck = null
+  }
+
   private beat(): void {
     this.sendMessage(clientMessages.ping(this.options.heartbeatInterval)).then(
       () => {
@@ -665,6 +687,7 @@ export class LiveConnection {
   }
 
   private stopHeartbeat(): void {
+    this.stopChecking()
     if (this.heartbeatInterval) {
       clearInterval(this.heartbeatInterval)
       this.heartbeatInterval = null
@@ -812,6 +835,7 @@ export class LiveConnection {
       this.settlePending(requestId)
       onTimeout?.()
       reject(new LiveError('TIMEOUT', timeoutMessage))
+      this.checkAlive()
     }, timeoutMs)
     this.pendingRequests.set(requestId, { resolve, reject, timeout, uploadAlias })
     if (uploadAlias) this.uploadAliases.set(uploadAlias, requestId)

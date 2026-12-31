@@ -38,7 +38,7 @@ class FakeTransport implements ClientTransport {
 
 let created: FakeTransport[]
 let conn: LiveConnection
-function connect(server: Server, failing = false, next = server) {
+function connect(server: Server, failing = false, next = server, heartbeatInterval = BEAT) {
   created = []
   conn = new LiveConnection({
     transport: () => {
@@ -46,7 +46,7 @@ function connect(server: Server, failing = false, next = server) {
       created.push(t)
       return t
     },
-    heartbeatInterval: BEAT,
+    heartbeatInterval,
   })
 }
 
@@ -119,5 +119,69 @@ describe('batimento', () => {
     connect('mudo', true)
     await vi.advanceTimersByTimeAsync(BEAT * 5)
     expect(created.length).toBeGreaterThan(1)
+  })
+
+  describe('suspeita de conexão morta: confere na hora, sem esperar as três batidas', () => {
+    const listeners: Record<string, () => void> = {}
+    const target = {
+      addEventListener: (name: string, listener: () => void) => {
+        listeners[name] = listener
+      },
+      removeEventListener: () => {},
+    }
+    beforeEach(() => {
+      vi.stubGlobal('window', { ...target, location: { protocol: 'http:', host: 'test' } })
+      vi.stubGlobal('document', { ...target, visibilityState: 'visible' })
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+    /** O prazo da conferência, mais a pausa do `reconnect()`. */
+    const CHECK = 5_500
+    /** Batida longa: quem perceber a queda aqui não foi ela. */
+    async function open(server: Server) {
+      connect(server, false, 'responde', 60_000)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+
+    it.each(['visibilitychange', 'online'])('%s com a conexão morta: reconecta', async (event) => {
+      await open('responde')
+      created[0]!.server = 'mudo'
+      listeners[event]!()
+      await vi.advanceTimersByTimeAsync(CHECK)
+      expect(created).toHaveLength(2)
+      expect(conn.state.connected).toBe(true)
+    })
+
+    it.each(['visibilitychange', 'online'])('%s com a conexão boa: continua a mesma', async (event) => {
+      await open('responde')
+      listeners[event]!()
+      await vi.advanceTimersByTimeAsync(CHECK * 2)
+      expect(created).toHaveLength(1)
+    })
+
+    it('pedido que venceu sem resposta: reconecta', async () => {
+      await open('responde')
+      created[0]!.server = 'mudo'
+      const call = conn.sendMessageAndWait({ type: 'CALL_ACTION', componentId: 'c', action: 'a' }, 1_000)
+      call.catch(() => {})
+      await vi.advanceTimersByTimeAsync(1_000 + CHECK)
+      expect(created).toHaveLength(2)
+    })
+
+    it('pedido só lento, com o servidor respondendo ao PING: continua a mesma', async () => {
+      await open('responde')
+      const call = conn.sendMessageAndWait({ type: 'CALL_ACTION', componentId: 'c', action: 'a' }, 1_000)
+      call.catch(() => {})
+      await vi.advanceTimersByTimeAsync(1_000 + CHECK * 2)
+      expect(created).toHaveLength(1)
+    })
+
+    it('servidor 0.10 (sem PONG): voltar para a aba não derruba a conexão', async () => {
+      await open('mudo')
+      listeners.visibilitychange!()
+      await vi.advanceTimersByTimeAsync(CHECK * 2)
+      expect(created).toHaveLength(1)
+    })
   })
 })
