@@ -8,6 +8,11 @@
 //
 // A conta é feita dentro do `JSON.stringify` da mensagem (`toJSON`), isto é, no instante do envio:
 // o que fica guardado é exatamente o que saiu, mesmo que a action mude o item depois de reatribuir.
+//
+// A regra que mantém isso certo: o que está guardado de uma lista ("a base") só vale enquanto o
+// navegador tem exatamente aquilo. Tudo o que muda o campo no navegador por outro caminho, ou que
+// impede a entrega do que foi serializado, chama `forget()`. Cada `forget` abre uma época nova, e
+// uma troca criada numa época anterior, ainda na fila, vai inteira e não vira base.
 
 /** O que o navegador recebe no lugar da lista. */
 export interface ListOps {
@@ -62,6 +67,10 @@ function sameOrder(a: (string | number)[], b: (string | number)[]): boolean {
 /** O que foi enviado de cada lista de um componente. */
 export class SentLists {
   private sent = new Map<string, SentList>()
+  /** Quantas vezes cada lista foi esquecida. */
+  private epochs = new Map<string, number>()
+  /** Quantas vezes todas foram esquecidas de uma vez. */
+  private resets = 0
 
   /** Todos os que recebem este componente entendem operações? Sem isso, a lista vai inteira. */
   constructor(private readonly allowed: () => boolean) {}
@@ -72,12 +81,27 @@ export class SentLists {
 
   /** A lista como vai na mensagem: quem serializa decide entre operações e lista inteira. */
   wrap(key: string, list: unknown[]): ListDelta {
-    return new ListDelta(this, key, list)
+    return new ListDelta(this, key, list, this.epoch(key))
   }
 
-  /** O navegador passa a ter desta lista algo que não saiu daqui (escrita dele, delta binário). */
+  private epoch(key: string): number {
+    return this.resets + (this.epochs.get(key) ?? 0)
+  }
+
+  /**
+   * O navegador passa a ter neste campo algo que não é a base: o campo deixou de ser lista, foi
+   * enviado inteiro a quem não entende operações, o navegador o gravou, um delta binário mexeu
+   * nele, ou a mensagem que levava a troca não foi entregue.
+   */
   forget(key: string): void {
     this.sent.delete(key)
+    this.epochs.set(key, (this.epochs.get(key) ?? 0) + 1)
+  }
+
+  /** O estado foi enviado por um caminho que não passa por aqui: nenhuma base vale mais. */
+  forgetAll(): void {
+    this.sent.clear()
+    this.resets++
   }
 
   /**
@@ -95,10 +119,13 @@ export class SentLists {
   }
 
   /** @internal Chamado pelo `ListDelta` no instante da serialização. */
-  encode(key: string, list: unknown[]): unknown[] | { $list: ListOps } {
+  encode(key: string, list: unknown[], epoch: number): unknown[] | { $list: ListOps } {
+    // De uma época anterior: depois desta troca ser criada o campo mudou por outro caminho, e o
+    // que sai agora pode chegar antes ou depois disso. Vai inteira e não vira base.
+    if (epoch !== this.epoch(key)) return list
     const next = this.allowed() ? serializeById(list) : null
     if (!next) {
-      this.sent.delete(key)
+      this.forget(key)
       return list
     }
     const prev = this.sent.get(key)
@@ -137,11 +164,25 @@ export class ListDelta {
     private readonly key: string,
     /** A lista como está no estado. */
     readonly list: unknown[],
+    private readonly epoch: number,
   ) {}
+
+  /** A mensagem que levava esta troca não saiu (não virou JSON, o envio falhou). */
+  lost(): void {
+    this.lists.forget(this.key)
+  }
 
   toJSON(): unknown[] | { $list: ListOps } {
     // Serializada duas vezes (log, outro destino), a segunda repete a primeira.
-    this.encoded ??= this.lists.encode(this.key, this.list)
+    this.encoded ??= this.lists.encode(this.key, this.list, this.epoch)
     return this.encoded
   }
+}
+
+/** As trocas de lista de uma mensagem que não foi entregue deixam de valer como base. */
+export function listDeltasLost(message: unknown): void {
+  const payload = isPlainObject(message) ? message.payload : undefined
+  const delta = isPlainObject(payload) ? payload.delta : undefined
+  if (!isPlainObject(delta)) return
+  for (const value of Object.values(delta)) if (value instanceof ListDelta) value.lost()
 }

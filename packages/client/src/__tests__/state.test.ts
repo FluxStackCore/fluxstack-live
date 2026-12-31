@@ -1,7 +1,7 @@
 // `applyDelta`: a função única que aplica uma mudança de estado no cliente, no React, no Vue e no CLI.
 import { describe, expect, it } from 'vitest'
 import { computeDeepDiff, deepAssign } from '../../../core/src/utils/deepDiff'
-import { applyDelta, applyDeltaInPlace } from '../state'
+import { applyDelta, applyDeltaInPlace, stateSync } from '../state'
 
 type Apply = (target: Record<string, unknown>, delta: unknown) => Record<string, unknown>
 const copy: Apply = (target, delta) => applyDelta(target, delta)
@@ -191,15 +191,46 @@ describe('lista por operações ($list)', () => {
     expect(applyDelta(state, ops({ del: ['1'], len: 1 })).items).toEqual([{ id: 1 }])
   })
 
-  it('só vale no topo do estado e só com a forma exata: um objeto do app chamado $list segue mesclando', () => {
+  it('só vale no topo do estado e só com a forma exata', () => {
     const nested = { box: { items: [1, 2] } }
     expect(applyDelta(nested, { box: { items: { $list: { len: 0 } } } })).toEqual({
       box: { items: { $list: { len: 0 } } },
     })
-    const own = { cfg: { $list: { a: 1 } } }
-    expect(applyDelta(own, { cfg: { $list: { len: 2 } } })).toEqual({ cfg: { $list: { a: 1, len: 2 } } })
     expect(applyDelta({ items: [1] }, { items: { $list: { len: 1 }, outro: true } })).toEqual({
       items: { $list: { len: 1 }, outro: true },
     })
+    expect(applyDelta({ cfg: { $list: { a: 1 } } }, { cfg: { $list: { b: 2 } } })).toEqual({
+      cfg: { $list: { a: 1, b: 2 } },
+    })
+  })
+
+  it('operações sobre um campo que aqui é um objeto: não mescla um $list dentro dele, avisa', () => {
+    const state = { items: { error: 'fora do ar' } }
+    let stale = 0
+    const result = applyDelta(state, ops({ set: [{ id: 1 }], len: 1 }), () => stale++)
+    expect(result.items).toBe(state.items)
+    expect(stale).toBe(1)
+  })
+})
+
+describe('stateSync', () => {
+  it('uma rajada de operações que não encaixam pede o estado uma vez; depois que ele chega, pede de novo', () => {
+    let sent = 0
+    const sync = stateSync(() => sent++)
+    for (let i = 0; i < 50; i++) sync.ask()
+    expect(sent).toBe(1)
+    sync.arrived()
+    sync.ask()
+    expect(sent).toBe(2)
+  })
+
+  it('o pedido que ficou sem resposta é refeito depois do prazo', async () => {
+    let sent = 0
+    const sync = stateSync(() => sent++, 20)
+    sync.ask()
+    sync.ask()
+    await new Promise((r) => setTimeout(r, 30))
+    sync.ask()
+    expect(sent).toBe(2)
   })
 })

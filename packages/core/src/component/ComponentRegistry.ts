@@ -34,6 +34,7 @@ import type { ActionCaller } from './managers/ActionSecurityManager'
 import type { LiveAuthContext } from '../auth/types'
 import { AuthenticatedContext } from '../auth/LiveAuthContext'
 import { deepAssign } from '../utils/deepDiff'
+import { listDeltasLost } from '../utils/listSync'
 import { errorMessage, toError } from '../utils/errors'
 import { errorCode, isLiveError, LiveError, type AnyLiveErrorCode } from '../protocol/errors'
 import { logError, logWarn } from '../debug/log'
@@ -648,7 +649,14 @@ export class ComponentRegistry {
             userId: component.userId,
             room: component.room,
           }
-          const serialized = JSON.stringify(message)
+          let serialized: string
+          try {
+            serialized = JSON.stringify(message)
+          } catch (error) {
+            // Ninguém recebeu: o que a serialização guardou das listas não vale.
+            listDeltasLost(message)
+            throw error
+          }
           const singleton = this.singletons.get(componentName)
           if (singleton) {
             const dead: string[] = []
@@ -1027,8 +1035,8 @@ export class ComponentRegistry {
 
     // `setValue` herdado grava estado como PROPERTY_UPDATE: vale a mesma lista de campos.
     if (action === 'setValue' && componentClass.publicActions?.includes(action) && !overridesSetValue(component)) {
-      this.assertClientWritable(componentClass, isRecord(payload) ? String(payload.key) : '')
       if (isRecord(payload)) internals(component)._stateManager?.forgetSentList(String(payload.key))
+      this.assertClientWritable(componentClass, isRecord(payload) ? String(payload.key) : '')
     }
 
     return await component.executeAction?.(action, payload, caller)
@@ -1128,8 +1136,9 @@ export class ComponentRegistry {
   updateProperty(componentId: string, property: string, value: unknown) {
     const component = this.components.get(componentId)
     if (!component) throw new LiveError('COMPONENT_NOT_FOUND', `Component '${componentId}' not found`)
-    this.assertClientWritable(component.constructor as LiveComponentClass, property)
+    // Antes de conferir: recusada ou não, o navegador pode já estar mostrando o que escreveu.
     internals(component)._stateManager?.forgetSentList(property)
+    this.assertClientWritable(component.constructor as LiveComponentClass, property)
     component.setState?.({ [property]: value })
   }
 
@@ -1611,11 +1620,16 @@ export class ComponentRegistry {
     if (!access.allowed) {
       throw new LiveError('AUTH_DENIED', `${componentName} requires login: its state cannot be read for every visitor`)
     }
-    const state =
+    let state: unknown =
       this.singletons.get(componentName)?.instance.getSerializableState() ??
       this.remoteSingletons.get(componentName)?.lastState
+    // Cluster: o singleton pode estar vivo em outra instância sem nenhum cliente nesta.
+    if (!state && this.cluster) {
+      const owner = await this.cluster.getSingletonOwner(componentName)
+      if (owner) state = (await this.cluster.loadState(owner.componentId))?.state
+    }
     // Cópia: quem recebe não altera o estado do componente, e só leva o que viraria JSON.
-    return state ? (JSON.parse(JSON.stringify(state)) as Record<string, unknown>) : null
+    return isRecord(state) ? (JSON.parse(JSON.stringify(state)) as Record<string, unknown>) : null
   }
 
   getComponent(componentId: string): AnyLiveComponent | undefined {

@@ -148,14 +148,30 @@ operações.
 recebe listas inteiras; num singleton, basta um cliente assim ligado para todos receberem a lista
 inteira, e as operações voltam quando ele sai. Servidor antigo ignora o campo.
 
-**O que zera a comparação** (a troca seguinte vai inteira): o navegador gravou o campo
-(`PROPERTY_UPDATE`, `setValue`), um delta binário mexeu nele, ou o estado inteiro foi reenviado a
-alguém (entrada num singleton, fila que transbordou, `COMPONENT_SYNC`) quando a lista do estado já
-não era a enviada, isto é, havia alteração no lugar ainda não reatribuída.
+**A base e o que a zera.** O que está guardado de uma lista só vale enquanto o navegador tem
+exatamente aquilo. Tudo o que muda o campo no navegador por outro caminho, ou impede a entrega do que
+foi serializado, esquece a base (`SentLists.forget`), e a troca seguinte vai inteira:
+
+- o campo deixou de ser lista (`null` de "carregando", um objeto de erro) e voltou a ser;
+- a lista foi enviada inteira porque algum cliente ligado não entende operações (cliente antigo que
+  entra e sai de um singleton);
+- o navegador gravou o campo (`PROPERTY_UPDATE`, `setValue`), aceito ou recusado;
+- um delta binário mexeu nele;
+- a mensagem não saiu: não virou JSON (BigInt, referência circular) ou o envio falhou;
+- o componente emitiu estado por conta própria (`this.emit('STATE_DELTA' | 'STATE_UPDATE', ...)`), o
+  que inclui o estado da montagem;
+- o estado inteiro foi reenviado a alguém (entrada num singleton, fila que transbordou,
+  `COMPONENT_SYNC`) quando a lista do estado já não era a enviada: havia alteração no lugar ainda não
+  reatribuída.
+
+Cada esquecimento abre uma época nova para aquela lista. Uma troca criada antes, e ainda na fila de
+envio, vai inteira e não vira base: é o caso da troca em JSON seguida de um delta binário no mesmo
+instante.
 
 **Se o navegador sair do passo** (operação que não encaixa: `len` diferente, `order` com id
-desconhecido, campo que lá não é lista), ele mantém a lista como estava e manda `COMPONENT_SYNC`; o
-servidor responde com um `STATE_UPDATE` do estado inteiro.
+desconhecido, campo que lá é `null` ou um objeto), ele mantém o campo como estava e manda
+`COMPONENT_SYNC`; o servidor responde com um `STATE_UPDATE` do estado inteiro. Uma rajada de operações
+que não encaixam gera um pedido só (`stateSync`, no cliente), refeito se a resposta não vier em 5 s.
 
 **Custo:** um `JSON.stringify` por item a cada troca da lista, e a cópia serializada de cada lista
 que já foi trocada ao menos uma vez (memória da ordem do tamanho da lista, por componente). Lista que
@@ -164,8 +180,10 @@ nunca muda depois do mount não paga nada.
 **Fica de fora:** `STATE_SIGNATURE` (o estado assinado inteiro, renovado no máximo uma vez por
 `renewInterval`) passa a ser a maior mensagem de um componente com lista grande. É assunto próprio.
 
-Testes: `__tests__/integration/list-ops*.test.ts` (memória, 25.000 rodadas ao acaso, os três
-transportes em porta de rede, React e Vue).
+Testes: `__tests__/integration/list-ops*.test.ts`: memória, 25.000 rodadas ao acaso na função, os três
+transportes em porta de rede, React e Vue, as regressões da revisão (`list-ops-base`) e um teste ao
+acaso de ponta a ponta (`list-ops-fuzz`), que exige telas iguais ao servidor sem nenhum pedido de
+estado inteiro.
 
 ### 1.5.2 `static stateVersion` (0.13.0)
 
@@ -184,6 +202,9 @@ o hook do React guarda no `localStorage` por até uma hora: sem a versão, **rec
 resolve**, porque a página nova retoma o mesmo estado. No cluster, o estado de singleton guardado para
 quem assumir depois (`saveSingletonState`) leva a versão, e outra versão começa do `defaultState`.
 
+- O estado que a dona publica para as outras instâncias repassarem aos clientes delas (`saveState`)
+  não leva versão: ele não semeia componente nenhum, só é mostrado. Instâncias de versões diferentes
+  no ar ao mesmo tempo (deploy gradual) mostram o estado da dona até ela sair.
 - Sem `stateVersion` dos dois lados, nada muda. Declarar pela primeira vez descarta, uma vez, os
   estados abertos.
 - Acrescentar um campo com valor padrão não precisa de versão nova.
@@ -222,7 +243,8 @@ O estado atual de um singleton, lido fora de uma conexão: é o que o `liveState
 usa para o primeiro HTML de uma página. Devolve uma cópia (o que viraria JSON; `$private` não entra)
 ou `null` quando ninguém o tem montado: o singleton é destruído quando a última conexão sai. Lança
 para componente que não é singleton (`INVALID_STATE`) e para o que um visitante anônimo não pode
-montar (`AUTH_DENIED`). Numa instância que não é a dona, no cluster, devolve o último estado recebido.
+montar (`AUTH_DENIED`). No cluster, numa instância que não é a dona, devolve o último estado recebido
+ou, se ela não tem nenhum cliente desse singleton, o que a dona guardou (`loadState`).
 
 ### 1.8 `ActionSecurityManager.validateAndExecute()` — `ActionSecurityManager.ts:39-144`
 

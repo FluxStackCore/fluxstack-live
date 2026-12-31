@@ -14,7 +14,7 @@ export interface LiveComponentInternals {
   /** Gravável só pelo registry (troca pelo id do claim de singleton no cluster). */
   id: string
   /** Ausente num componente que não estende `LiveComponent` (o registry aceita quem tem a mesma forma). */
-  _stateManager?: Pick<ComponentStateManager, 'trackLists' | 'forgetSentList' | 'checkSentLists'>
+  _stateManager?: Pick<ComponentStateManager, 'trackLists' | 'forgetSentList' | 'forgetSentLists' | 'checkSentLists'>
   emit(type: string, payload: unknown): void
   onConnect(): void
   onMount(): void | Promise<void>

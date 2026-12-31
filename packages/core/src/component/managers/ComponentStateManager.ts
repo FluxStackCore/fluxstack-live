@@ -225,6 +225,11 @@ export class ComponentStateManager<TState = ComponentState> {
     this._sentLists?.forget(key)
   }
 
+  /** O estado foi enviado por fora daqui (`emit` do próprio componente): nenhuma lista guardada vale. */
+  forgetSentLists(): void {
+    this._sentLists?.forgetAll()
+  }
+
   /** O estado inteiro acabou de ser enviado a alguém: confere se as listas enviadas ainda valem. */
   checkSentLists(): void {
     this._sentLists?.check(this._state as Record<string, unknown>)
@@ -239,10 +244,16 @@ export class ComponentStateManager<TState = ComponentState> {
   /** Só as listas do topo do estado: as de dentro de um objeto continuam indo inteiras. */
   private withListDeltas(delta: unknown): unknown {
     const lists = this._sentLists
-    if (!lists?.active || delta === null || typeof delta !== 'object') return delta
+    if (!lists || delta === null || typeof delta !== 'object') return delta
+    const active = lists.active
     let wire: Record<string, unknown> | null = null
     for (const [key, value] of Object.entries(delta)) {
-      if (!Array.isArray(value)) continue
+      // O campo deixou de ser lista (`null`, um objeto), ou a lista vai inteira a quem não entende
+      // operações: o que estava guardado não é mais o que o navegador tem.
+      if (!active || !Array.isArray(value)) {
+        lists.forget(key)
+        continue
+      }
       wire ??= { ...delta }
       wire[key] = lists.wrap(key, value)
     }
@@ -362,6 +373,7 @@ export class ComponentStateManager<TState = ComponentState> {
     // Antes de gravar: se o encoder lançar, servidor e navegador continuam iguais.
     const payload = encoder(actualChanges)
     Object.assign(this.bag, actualChanges)
+    // Uma troca em JSON destes campos ainda na fila sai antes do quadro binário: não pode virar base.
     for (const key of Object.keys(actualChanges)) this._sentLists?.forget(key)
 
     if (!this._idBytes) {

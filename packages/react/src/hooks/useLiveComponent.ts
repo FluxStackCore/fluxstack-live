@@ -24,6 +24,7 @@ import {
   readBroadcast,
   readErrorMessage,
   applyDelta,
+  stateSync,
   readErrorCode,
   isLiveError,
   LiveError,
@@ -780,6 +781,10 @@ export function useLiveComponent<
   useEffect(() => {
     if (!componentId) return
 
+    // Uma rajada de operações que não encaixam pede o estado inteiro uma vez só.
+    const sync = stateSync(() => {
+      sendMessage(clientMessages.sync(componentId)).catch(() => {})
+    })
     const unregister = registerComponent(componentId, (message: WebSocketResponse) => {
       // Message routed via connection's map may arrive in the gap between
       // unmount and unregister(). Dropping it avoids poisoning zustand with
@@ -792,6 +797,7 @@ export function useLiveComponent<
         case 'STATE_UPDATE': {
           const update = readStateUpdate(message)
           if (update) {
+            sync.arrived()
             const oldState = store.getState().state
             // Estado completo vindo do servidor: chaves do estado deste componente.
             const newState = update.state as TState
@@ -806,9 +812,7 @@ export function useLiveComponent<
           if (delta) {
             const oldState = store.getState().state
             // Operação de lista que não encaixa no que há aqui: o servidor manda o estado inteiro.
-            const mergedState = applyDelta(oldState, delta, () => {
-              sendMessage(clientMessages.sync(componentId)).catch(() => {})
-            })
+            const mergedState = applyDelta(oldState, delta, sync.ask)
             updateState(mergedState)
             handlersRef.current.onStateChange?.(mergedState, oldState)
           }

@@ -12,6 +12,7 @@ import type { GenericWebSocket } from './types'
 import { MAX_QUEUE_SIZE } from '../protocol/constants'
 import { liveWarn } from '../debug/LiveLogger'
 import { errorMessage } from '../utils/errors'
+import { listDeltasLost } from '../utils/listSync'
 
 /** Mensagem JSON enfileirada para envio (serializada no flush). */
 export interface PendingMessage {
@@ -229,6 +230,7 @@ function flushOne(ws: GenericWebSocket): void {
   try {
     ws.send(frame)
   } catch (err) {
+    for (const item of queue) listDeltasLost(item)
     stats.droppedSerializationError += queue.length - lost
     liveWarn(
       'websocket',
@@ -246,6 +248,7 @@ function serialize(queue: QueueItem[]): { frame: string | null; lost: number } {
     try {
       parts.push(typeof item === 'string' ? item : JSON.stringify(item))
     } catch (err) {
+      listDeltasLost(item)
       const { type, componentId } = item as PendingMessage
       liveWarn('websocket', componentId, `WsSendBatcher dropped a ${type} that is not JSON: ${errorMessage(err)}`)
     }

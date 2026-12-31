@@ -453,6 +453,17 @@ describe.skipIf(!REDIS_UP)('Cluster Sync - Integration (Real Redis)', () => {
     expect(owner).toBeNull()
   })
 
+  it('publicSingletonState numa instância sem cliente local devolve o estado do singleton que vive na outra', async () => {
+    const wsA = createMockWS()
+    const { componentId } = await registryA.mountComponent(wsA, 'CounterSingleton')
+    await registryA.executeAction(componentId, 'set', { count: 7 })
+    await waitFor(async () => (await registryB.publicSingletonState('CounterSingleton'))?.count === 7)
+
+    registryA.unmountComponent(componentId, wsA)
+    await waitFor(async () => (await clusterA.getSingletonOwner('CounterSingleton')) === null)
+    expect(await registryB.publicSingletonState('CounterSingleton')).toBeNull()
+  })
+
   // ── stateVersion (#56): quem assume depois não herda estado de outra versão ──
 
   it.each([
