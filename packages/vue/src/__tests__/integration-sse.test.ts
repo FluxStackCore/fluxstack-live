@@ -3,7 +3,7 @@
 // ligados por um `fetch` em memória (mesmo esquema de
 // __tests__/integration/sse-transport.test.ts). Nenhuma porta é aberta.
 import { describe, it, expect, afterEach } from 'vitest'
-import { LiveServer, LiveComponent } from '@fluxstack/live'
+import { AuthenticatedContext, LiveServer, LiveComponent } from '@fluxstack/live'
 import type { LiveTransport, RawHttpRoute, WebSocketConfig } from '@fluxstack/live'
 import { SseClientTransport, persistenceKey } from '@fluxstack/live-client'
 import { useLive, type UseLiveComponentOptions, type UseLiveComponentReturn } from '../index'
@@ -208,6 +208,42 @@ describe('useLive + LiveServer real (SSE)', () => {
     await until(() => live.mounted.value)
     await expect(live.call('constructor')).rejects.toThrow()
     expect(live.error.value).toBeTruthy()
+  })
+
+  it('papel tirado e devolvido: o componente recusado volta sozinho', async () => {
+    class VueAdmin extends LiveComponent<{ ok: boolean }> {
+      static componentName = 'VueAdmin'
+      static defaultState = { ok: true }
+      static auth = { required: true, roles: ['admin'] }
+    }
+    const started = await startServer()
+    server = started.server
+    server.registry.registerComponentClass('VueAdmin', VueAdmin as never)
+    let roles = ['admin']
+    const login = async () => new AuthenticatedContext({ id: 'ana', roles: [...roles] })
+    server.useAuth({ name: 'contas', authenticate: login, refresh: login })
+    const app = mountWithLive(
+      {
+        url: 'ws://app.test/api/live/ws',
+        transport: (ep) => new SseClientTransport(ep.sseUrl, { fetch: started.transport.fetch }),
+        auth: { token: 'ana' },
+        reconnectInterval: 10,
+      },
+      () => useLive<{ ok: boolean }>('VueAdmin', { ok: false }),
+    )
+    try {
+      await until(() => app.child.mounted.value)
+      roles = ['user']
+      await server.refreshAuth()
+      await until(() => app.child.errorCode.value === 'AUTH_DENIED' && !app.child.mounted.value)
+      await new Promise((r) => setTimeout(r, 100))
+      expect(componentsOnServer()).toBe(0)
+      roles = ['admin']
+      await server.refreshAuth()
+      await until(() => app.child.mounted.value)
+    } finally {
+      app.unmount()
+    }
   })
 
   it('desmontar o app libera o componente e a conexão no servidor', async () => {

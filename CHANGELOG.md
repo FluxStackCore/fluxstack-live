@@ -38,6 +38,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Fixed
 
+- **react / vue**: a component unmounted because the user lost a role comes back by itself when the role is given back (`refreshAuth`). It stayed in `AUTH_DENIED` until the page was reloaded, because the retry looked only at who is logged in. The retry is a normal mount: the server checks `static auth` again.
 - **client**: with 7 or more tabs of a site open over HTTP/1.1, the tabs after the 6th never loaded: each tab on SSE or long-polling holds one of the 6 connections the browser allows per site. Now at most 4 tabs keep the streaming connection and the others connect by WebSocket, which is not counted. It applies when the browser has the Web Locks API, unless the page is known to have come over HTTP/2 or 3; `http1TabLimit: false` turns it off. Over HTTP/2 nothing changes, and that is still the setup to use in production (#57).
 - **core**: an action refused before it ran (not in `publicActions`, blocked name) left a rejected promise without a handler for an instant. Nothing was lost, but `bun test` fails the running test when it sees one.
 

@@ -30,6 +30,7 @@ import {
 
 import {
   LiveConnection,
+  accessOf,
   clientMessages,
   clearPersistedState,
   getRehydratableState,
@@ -57,11 +58,6 @@ import type {
   LiveAuthSource,
   ClientTransportKind,
 } from '@fluxstack/live-client'
-
-/** Quem está logado na conexão; `null` = ninguém. */
-function identityOf({ authenticated, auth }: LiveConnectionState): string | null {
-  return authenticated ? String(auth.session?.id ?? '') : null
-}
 
 import type {
   ActionCallArgs,
@@ -673,11 +669,11 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     }
   })
 
-  // Recusado por falta de acesso: tenta de novo quando outro usuário entrar.
-  let identity = identityOf(connection.state)
+  // Recusado por falta de acesso: tenta de novo quando outro usuário entrar, ou os papéis deste mudarem.
+  let identity = accessOf(connection.state.authenticated, connection.state.auth.session)
   unsubConnection = connection.onStateChange((connState) => {
     const previous = identity
-    identity = identityOf(connState)
+    identity = accessOf(connState.authenticated, connState.auth.session)
     if (identity === null || identity === previous) return
     if (componentErrorCode.value === 'AUTH_DENIED' && !busy()) connectComponent()
   })

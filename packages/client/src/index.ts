@@ -10,7 +10,7 @@
 //   counter.call('increment')
 
 // Connection
-export { LiveConnection, MOUNT_TIMEOUT_MS } from './connection'
+export { LiveConnection, MOUNT_TIMEOUT_MS, accessOf } from './connection'
 export {
   WebSocketClientTransport,
   SseClientTransport,

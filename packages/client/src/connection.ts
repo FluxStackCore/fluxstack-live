@@ -187,6 +187,14 @@ export interface LiveClientAuth {
   session: Record<string, unknown> | null
 }
 
+/**
+ * O que decide o acesso de quem está logado: a conta, os papéis e as permissões. `null` = ninguém. Mudou? Vale pedir de
+ * novo o que foi recusado por falta de acesso.
+ */
+export function accessOf(authenticated: boolean, session: LiveClientAuth['session']): string | null {
+  return authenticated ? JSON.stringify([session?.id, session?.roles, session?.permissions]) : null
+}
+
 export interface LiveConnectionState {
   connected: boolean
   /** transporte em uso ('websocket' | 'sse' | custom) — null antes de conectar */

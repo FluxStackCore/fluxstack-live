@@ -16,6 +16,7 @@ import { subscribeWithSelector } from 'zustand/middleware'
 import { useLiveComponents } from '../LiveComponentsProvider'
 import {
   RoomManager,
+  accessOf,
   persistState,
   persistenceKey,
   getRehydratableState,
@@ -938,14 +939,16 @@ export function useLiveComponent<
   }, [connected, autoMount, resume, componentId, rehydrating, mountFailed])
 
   // ===== Auto Re-mount on Auth Change =====
-  const identity = wsAuthenticated ? (wsAuth.session?.id ?? '') : null
+  // Com os papéis e permissões: quem perdeu o acesso volta quando ele é devolvido. É só um novo pedido de mount: quem
+  // decide é o servidor.
+  const identity = accessOf(wsAuthenticated, wsAuth.session)
   const prevIdentityRef = useRef(identity)
   useEffect(() => {
     const changed = prevIdentityRef.current !== identity
     prevIdentityRef.current = identity
 
     if (changed && identity !== null && authDenied) {
-      log('User changed, retrying mount...')
+      log('User or roles changed, retrying mount...')
       setAuthDenied(false)
       setMountFailed(false)
       setFailure(null)

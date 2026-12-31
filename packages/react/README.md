@@ -121,14 +121,14 @@ export function Presence() {
 
 `<Live.Boundary live={presence} loading={...} error={...} offline={...}>` does the same for a piece of screen: the children appear only when the component is ready. `<Live.Status live={presence} />` is a small connection badge. Their default look uses Tailwind classes.
 
-| `$status`      | Meaning                                                   |
-| -------------- | --------------------------------------------------------- |
-| `connecting`   | The connection is opening                                 |
-| `disconnected` | The connection is down                                    |
-| `reconnecting` | Connected again, restoring the previous state             |
-| `loading`      | The mount request is on its way                           |
-| `mounting`     | Connected, waiting for the server to create the component |
-| `synced`       | Ready: `$ready` is `true`                                 |
+| `$status`      | Meaning                                                                                                                                 |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `connecting`   | The connection is opening                                                                                                               |
+| `disconnected` | The connection is down                                                                                                                  |
+| `reconnecting` | Connected again, restoring the previous state                                                                                           |
+| `loading`      | The mount request is on its way                                                                                                         |
+| `mounting`     | Connected, waiting for the server to create the component                                                                               |
+| `synced`       | Ready: `$ready` is `true`                                                                                                               |
 | `error`        | The mount failed, or the server refused an action or a field. In the second case the component is still there and `$ready` stays `true` |
 
 ## Forms
