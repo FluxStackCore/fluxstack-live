@@ -1,5 +1,6 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { LiveComponent } from '../../component/LiveComponent'
+import { setLogOutput } from '../../debug/log'
 import { startServer } from './harness'
 
 type State = { name: string; role: string }
@@ -145,6 +146,37 @@ describe('setValue chamado pelo cliente', () => {
     const id = await client.mount('Profile')
     await client.call(id, 'promote')
     expect((await client.call(id, 'read')).result.role).toBe('admin')
+  })
+})
+
+describe('gravação recusada em produção', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    setLogOutput()
+  })
+
+  it('vai para o log uma vez por componente e campo, só com campo que existe', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const warnings: string[] = []
+    setLogOutput({ info: () => {}, warn: (message) => warnings.push(message), error: () => {} })
+    app = await startServer({ components: [Draft] })
+    const client = await app.connect()
+    const id = await client.mount('Draft')
+    const refused = () => warnings.filter((line) => line.includes('refused'))
+
+    await client.call(id, 'setValue', { key: 'name', value: 'Ana' })
+    await client.call(id, 'setValue', { key: 'name', value: 'Bia' })
+    expect(refused()).toHaveLength(1)
+    expect(refused()[0]).toContain("'name' of 'Draft'")
+    expect(refused()[0]).toContain("static updatableFields = ['name'] as const")
+
+    await client.call(id, 'setValue', { key: 'role', value: 'admin' })
+    expect(refused()).toHaveLength(2)
+
+    // O nome vem do navegador: o que não é campo do estado não ocupa o log
+    for (let i = 0; i < 50; i++) await client.call(id, 'setValue', { key: `inventado${i}`, value: 1 })
+    await client.call(id, 'setValue', { key: '$secreto', value: 1 })
+    expect(refused()).toHaveLength(2)
   })
 })
 

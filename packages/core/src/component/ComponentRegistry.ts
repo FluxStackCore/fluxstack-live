@@ -168,6 +168,8 @@ function withClearedFields(state: object, defaultState: object | undefined): Rec
   return signed
 }
 
+const MAX_REFUSED_WRITES_LOGGED = 200
+
 /** A linha a escrever na classe para liberar `field`, com o que a lista já tem. */
 function fieldsLine(
   list: 'updatableFields' | 'mountFields',
@@ -1227,16 +1229,31 @@ export class ComponentRegistry {
     // (3) Allowlist check.
     if (!clientWritableFields(componentClass).includes(property)) {
       const name = property.slice(0, 100)
-      throw new LiveError(
-        'PROPERTY_REJECTED',
+      const message =
         `PROPERTY_UPDATE rejected: the browser cannot write '${name}' of ` +
-          `'${componentClass.componentName || componentClass.name}'. ` +
-          (componentClass.updatableFields === '*'
-            ? `'*' covers the fields of 'static defaultState' only.`
-            : `To allow it, write in the class: ${fieldsLine('updatableFields', componentClass.updatableFields, name)}. ` +
-              `Otherwise change the value in an action.`),
-      )
+        `'${componentClass.componentName || componentClass.name}'. ` +
+        (componentClass.updatableFields === '*'
+          ? `'*' covers the fields of 'static defaultState' only.`
+          : `To allow it, write in the class: ${fieldsLine('updatableFields', componentClass.updatableFields, name)}. ` +
+            `Otherwise change the value in an action.`)
+      this.logRefusedWrite(componentClass, property, message)
+      throw new LiveError('PROPERTY_REJECTED', message)
     }
+  }
+
+  private refusedWrites = new Set<string>()
+
+  /**
+   * Em produção ninguém vê a recusa: o campo só volta ao que era na tela. Fica uma linha por componente e campo.
+   * O nome vem do navegador, então só entra o que é campo de `defaultState`, e há um teto.
+   */
+  private logRefusedWrite(componentClass: LiveComponentClass, property: string, message: string): void {
+    if (process.env.NODE_ENV !== 'production' || this.refusedWrites.size >= MAX_REFUSED_WRITES_LOGGED) return
+    if (!Object.hasOwn(componentClass.defaultState ?? {}, property)) return
+    const key = `${componentClass.componentName || componentClass.name}.${property}`
+    if (this.refusedWrites.has(key)) return
+    this.refusedWrites.add(key)
+    logWarn(`[live] Write refused (logged once per field): ${message}`)
   }
 
   subscribeToRoom(componentId: string, roomId: string) {
