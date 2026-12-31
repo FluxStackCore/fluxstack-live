@@ -146,19 +146,19 @@ function applyListOps(list: unknown[], ops: ListOps): unknown[] | null {
 /**
  * Asks for the whole state once, however many operations fail to fit before it arrives: pass `ask`
  * as `onStale`, and call `arrived()` when a whole state comes (STATE_UPDATE, STATE_REHYDRATED, a new
- * mount). If nothing comes in `retryAfter` ms, the next operation that does not fit asks again.
+ * mount) and when the component goes away. While nothing comes, it asks again every `retryAfter` ms.
  */
 export function stateSync(send: () => void, retryAfter = 5000): { ask: () => void; arrived: () => void } {
-  let askedAt: number | null = null
+  let waiting: ReturnType<typeof setInterval> | undefined
   return {
     ask() {
-      const now = Date.now()
-      if (askedAt !== null && now - askedAt < retryAfter) return
-      askedAt = now
+      if (waiting !== undefined) return
+      waiting = setInterval(send, retryAfter)
       send()
     },
     arrived() {
-      askedAt = null
+      clearInterval(waiting)
+      waiting = undefined
     },
   }
 }

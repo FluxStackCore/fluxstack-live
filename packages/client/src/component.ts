@@ -494,6 +494,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   }
 
   private cleanup(): void {
+    this.sync.arrived()
     if (this.unregisterComponent) {
       this.unregisterComponent()
       this.unregisterComponent = null

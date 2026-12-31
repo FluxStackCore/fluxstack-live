@@ -423,6 +423,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
 
   /** Esquece o componente local (o do servidor morreu com a conexão). */
   function dropLocalMount() {
+    sync.arrived()
     if (unregisterComponent) {
       unregisterComponent()
       unregisterComponent = null

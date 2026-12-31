@@ -222,7 +222,8 @@ export class ComponentStateManager<TState = ComponentState> {
 
   /** O navegador gravou este campo: o que ele tem não é mais o que foi enviado daqui. */
   forgetSentList(key: string): void {
-    this._sentLists?.forget(key)
+    // O nome vem do navegador, também numa escrita recusada: só um campo do estado é guardado.
+    if (Object.hasOwn(this._state as object, key)) this._sentLists?.forget(key)
   }
 
   /** O estado foi enviado por fora daqui (`emit` do próprio componente): nenhuma lista guardada vale. */

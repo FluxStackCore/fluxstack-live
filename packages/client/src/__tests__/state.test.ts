@@ -234,3 +234,15 @@ describe('stateSync', () => {
     expect(sent).toBe(2)
   })
 })
+
+it('stateSync: sem resposta, pede de novo sozinho; com ela ou ao sair, para', async () => {
+  let sent = 0
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const sync = stateSync(() => sent++, 20)
+  sync.ask()
+  await wait(35)
+  expect(sent).toBe(2) // ninguém mais mexeu na lista, e a tela não pode ficar errada
+  sync.arrived()
+  await wait(60)
+  expect(sent).toBe(2)
+})

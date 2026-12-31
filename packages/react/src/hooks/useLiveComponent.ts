@@ -888,6 +888,7 @@ export function useLiveComponent<
     }
 
     return () => {
+      sync.arrived()
       unregister()
       unregisterBinary?.()
     }

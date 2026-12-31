@@ -1660,8 +1660,13 @@ export class ComponentRegistry {
       this.remoteSingletons.get(componentName)?.lastState
     // Cluster: o singleton pode estar vivo em outra instância sem nenhum cliente nesta.
     if (!state && this.cluster) {
-      const owner = await this.cluster.getSingletonOwner(componentName)
-      if (owner) state = (await this.cluster.loadState(owner.componentId))?.state
+      try {
+        const owner = await this.cluster.getSingletonOwner(componentName)
+        if (owner) state = (await this.cluster.loadState(owner.componentId))?.state
+      } catch (error) {
+        // Redis fora do ar não derruba a página: ela sai com o estado padrão.
+        logError(`[live] Could not read the state of '${componentName}' from the cluster`, error)
+      }
     }
     // Cópia: quem recebe não altera o estado do componente, e só leva o que viraria JSON.
     return isRecord(state) ? (JSON.parse(JSON.stringify(state)) as Record<string, unknown>) : null

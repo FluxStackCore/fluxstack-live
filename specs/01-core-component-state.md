@@ -171,7 +171,7 @@ instante.
 **Se o navegador sair do passo** (operação que não encaixa: `len` diferente, `order` com id
 desconhecido, campo que lá é `null` ou um objeto), ele mantém o campo como estava e manda
 `COMPONENT_SYNC`; o servidor responde com um `STATE_UPDATE` do estado inteiro. Uma rajada de operações
-que não encaixam gera um pedido só (`stateSync`, no cliente), refeito se a resposta não vier em 5 s.
+que não encaixam gera um pedido só (`stateSync`, no cliente), refeito a cada 5 s até a resposta vir.
 
 **Custo:** um `JSON.stringify` por item a cada troca da lista, e a cópia serializada de cada lista
 que já foi trocada ao menos uma vez (memória da ordem do tamanho da lista, por componente). Lista que
