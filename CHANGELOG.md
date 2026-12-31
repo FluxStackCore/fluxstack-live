@@ -44,6 +44,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Fixed
 
+- **core/build**: a build of an SPA project no longer deletes the generated stubs of a dev server that is running, or of another build at the same time. The dev server answered `Could not load .live-stubs/X.js` until it was restarted.
 - **client / react**: a `sendBinaryDelta()` that reached the browser before the component was registered there was lost, and the field stayed old until its next change. It now waits with the other messages, in order. In the plain client, `setBinaryDecoder()` can be called before mounting, and should be.
 - **client / react**: right after a component mounted or came back from a lost connection, the state of a room could go back in time and stay there. A change that arrived before React registered the component was applied first, and the older state sent on joining was put over it: someone stayed "typing" on one screen only. Messages kept for a component are now delivered in the order the server sent them, also when the same singleton is used twice on the page (#51).
 - **react**: a field typed again while its previous value was still being refused left that refusal in `$error` for good, even with the new value accepted.

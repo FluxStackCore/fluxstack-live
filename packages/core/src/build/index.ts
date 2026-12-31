@@ -10,7 +10,7 @@
 //     plugins: [liveStripPlugin({ serverDir: 'src/server/live' })]
 //   })
 
-import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'fs'
+import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync } from 'fs'
 import { resolve, relative, dirname, join, basename, extname, isAbsolute } from 'path'
 import type { Plugin, ModuleNode } from 'vite'
 export const BUILD_VERSION = '0.1.0'
@@ -430,7 +430,6 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
   let projectRoot: string
   let stubDir: string
   let liveDir: string
-  let isMultiEnvBuild = false
   const nameToFile = new Map<string, string>()
   const fileToName = new Map<string, string>()
   const cache = new Map<string, string>()
@@ -440,15 +439,17 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
   function writeStub(name: string, serverPath: string): string {
     const stubPath = join(stubDir, `${name}.js`)
     const content = buildStub(extractMeta(serverPath))
-    if (cache.get(name) !== content) {
+    // Um build pode rodar com o dev aberto, sobre a mesma pasta: só grava o que mudou ou sumiu.
+    const known = cache.get(name) === content && existsSync(stubPath)
+    if (!known && !(existsSync(stubPath) && readFileSync(stubPath, 'utf-8') === content)) {
       // Garante o diretório antes de escrever. No build RSC multi-ambiente,
       // configResolved roda por ambiente e o stubDir pode não ter sido criado
       // no contexto atual — sem isto, writeFileSync falha com ENOENT.
       if (!existsSync(dirname(stubPath))) mkdirSync(dirname(stubPath), { recursive: true })
       writeFileSync(stubPath, content, 'utf-8')
-      cache.set(name, content)
       log(`Generated stub: ${name}`)
     }
+    cache.set(name, content)
     return stubPath
   }
 
@@ -482,13 +483,6 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
         : join(projectRoot, 'app', 'client')
       stubDir = join(clientRoot, stubDirName)
       if (!existsSync(stubDir)) mkdirSync(stubDir, { recursive: true })
-
-      // Detecta build RSC multi-ambiente: o plugin-rsc registra os ambientes
-      // 'rsc' e 'ssr' além do client. Se existirem, o cleanup dos stubs no
-      // buildEnd (que roda por ambiente) apagaria stubs que outro ambiente ainda
-      // vai ler — então só limpamos em build single-env (SPA).
-      const envs = (config as { environments?: Record<string, unknown> }).environments ?? {}
-      isMultiEnvBuild = !!(envs.rsc || envs.ssr)
     },
 
     resolveId(source, importer, resolveOptions) {
@@ -544,14 +538,6 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
       }
     },
 
-    buildEnd() {
-      // Em build RSC multi-ambiente, NÃO apagar os stubs aqui: cada ambiente
-      // (rsc/ssr/client) tem seu próprio buildEnd, e apagar num faz o próximo
-      // falhar com ENOENT ao lê-los. Stubs são temporários (.live-stubs, gitignored).
-      // Só limpamos em build single-env (SPA).
-      if (!isMultiEnvBuild && existsSync(stubDir)) {
-        rmSync(stubDir, { recursive: true, force: true })
-      }
-    },
+    // Os stubs ficam: outro ambiente do mesmo build, outro build ou o dev aberto podem estar lendo.
   }
 }
