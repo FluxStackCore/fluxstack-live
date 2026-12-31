@@ -1,5 +1,7 @@
 // @fluxstack/live - Room Event Bus (Pub/Sub server-side)
 
+import { logError } from '../debug/log'
+
 type EventHandler<T = unknown> = (data: T) => void
 
 interface RoomSubscription {
@@ -110,7 +112,7 @@ export function createTypedRoomEventBus<TRoomEvents extends object>() {
           sub.handler(data)
           notified++
         } catch (error) {
-          console.error(`[RoomEventBus] Error in handler [${key}]:`, error)
+          logError(`[RoomEventBus] Error in handler [${key}]:`, error)
         }
       }
 
@@ -221,7 +223,7 @@ export class RoomEventBus {
         sub.handler(data)
         notified++
       } catch (error) {
-        console.error(`[RoomEventBus] Error in handler [${key}]:`, error)
+        logError(`[RoomEventBus] Error in handler [${key}]:`, error)
       }
     }
 

@@ -8,7 +8,13 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ## [0.12.2]
 
+### Security
+
+- **core**: the log could be forged. A line break in the name of a component, action or room, which come from the browser, wrote whole lines of its own in the server log. Each record is now one line, with line breaks and control characters visible (`\n`). Asking for a component that does not exist writes one short warning, without the stack.
+
 ### Added
+
+- **core**: `LiveServer({ logger: { info, warn, error } })` sends the log of the Live Components to your logger instead of `console`.
 
 - **core**: `LiveServer({ wrapAction })` wraps every action, to measure it, report its errors or give it an `AsyncLocalStorage` context: `wrapAction: ({ component, action }, run) => run()`. An action name that is not in `publicActions` arrives as `(rejected)`.
 

@@ -31,7 +31,7 @@ describe('LiveAuthManager', () => {
         (args) => typeof args[0] === 'string' && args[0].includes("'failing-db' threw"),
       )
       expect(perProviderWarns.length).toBe(1)
-      expect(perProviderWarns[0][1]).toBe('Database connection failed')
+      expect(perProviderWarns[0][0]).toContain('Database connection failed')
 
       // Should have logged a summary warning
       const summaryWarns = consoleSpy.calls.warn.filter(

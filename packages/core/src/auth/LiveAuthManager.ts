@@ -12,6 +12,7 @@ import type {
 } from './types'
 import { ANONYMOUS_CONTEXT, AuthenticatedContext } from './LiveAuthContext'
 import { errorMessage, toError } from '../utils/errors'
+import { logError, logInfo, logWarn } from '../debug/log'
 
 /**
  * Normalize a context returned by a provider so an AUTHENTICATED context always
@@ -65,7 +66,7 @@ export class LiveAuthManager {
       this.defaultProviderName = provider.name
     }
 
-    console.log(`[Auth] Provider registered: ${provider.name}`)
+    logInfo(`[Auth] Provider registered: ${provider.name}`)
   }
 
   /**
@@ -119,13 +120,13 @@ export class LiveAuthManager {
     if (providerName) {
       const provider = this.providers.get(providerName)
       if (!provider) {
-        console.warn(`[Auth] Provider '${providerName}' not found`)
+        logWarn(`[Auth] Provider '${providerName}' not found`)
         return ANONYMOUS_CONTEXT
       }
       try {
         return this.issued(await provider.authenticate(credentials), provider) ?? ANONYMOUS_CONTEXT
       } catch (error) {
-        console.error(`[Auth] Failed via '${providerName}':`, errorMessage(error))
+        logError(`[Auth] Failed via '${providerName}':`, errorMessage(error))
         return ANONYMOUS_CONTEXT
       }
     }
@@ -153,13 +154,13 @@ export class LiveAuthManager {
           return this.issued(context, provider) ?? ANONYMOUS_CONTEXT
         }
       } catch (error) {
-        console.warn(`[Auth] Provider '${provider.name}' threw during authentication:`, errorMessage(error))
+        logWarn(`[Auth] Provider '${provider.name}' threw during authentication:`, errorMessage(error))
         errors.push({ provider: provider.name, error: toError(error) })
       }
     }
 
     if (errors.length > 0) {
-      console.warn(
+      logWarn(
         `[Auth] All ${providersToTry.length} provider(s) failed. Errors: ${errors.map((e) => `${e.provider}: ${errorMessage(e.error)}`).join('; ')}`,
       )
     }

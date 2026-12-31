@@ -20,6 +20,8 @@
 //
 // O módulo não conhece assinatura nem transporte: o registry passa `renew`.
 
+import { logError } from '../debug/log'
+
 export interface SignedStateRenewerOptions {
   /** Janela mínima entre duas assinaturas do mesmo componente (ms). `<= 0` desliga. */
   intervalMs: number
@@ -124,7 +126,7 @@ export class SignedStateRenewer {
     try {
       this.renew(componentId)
     } catch (err) {
-      console.error(
+      logError(
         `[LiveComponents] signedState renewal failed for ${componentId}:`,
         err instanceof Error ? err.message : err,
       )

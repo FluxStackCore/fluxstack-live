@@ -70,6 +70,7 @@ import { generateLiveComponentsFile } from '../build/index'
 import { generateId as defaultGenerateId } from '../utils/generateId'
 import { errorMessage } from '../utils/errors'
 import { LiveError, errorCode, type AnyLiveErrorCode } from '../protocol/errors'
+import { logError, setLogOutput, type LiveLogOutput } from '../debug/log'
 
 /** Silêncio que encerra uma conexão com batimento. Abas em segundo plano só batem 1 vez por minuto. */
 const MIN_SILENCE_MS = 120_000
@@ -196,6 +197,11 @@ export interface LiveServerOptions {
    *   wrapAction: ({ component, action }, run) => measure(`${component}.${action}`, run)
    */
   wrapAction?: WrapAction | undefined
+  /**
+   * Para onde vai o log dos Live Components (padrão: `console`). Cada chamada é um registro, com o texto que veio do
+   * navegador já em uma linha. Vale para o processo.
+   */
+  logger?: LiveLogOutput | undefined
 }
 
 export class LiveServer {
@@ -228,6 +234,7 @@ export class LiveServer {
   constructor(options: LiveServerOptions) {
     this.options = options
     this.transport = options.transport
+    if (options.logger) setLogOutput(options.logger)
 
     // Create all singletons
     this.roomEvents = new RoomEventBus()
@@ -336,11 +343,11 @@ export class LiveServer {
       // rejeição sem tratamento encerra o processo.
       onMessage: (ws, message, isBinary) =>
         this.handleMessage(ws, message, isBinary).catch((error: unknown) =>
-          console.error('[LiveServer] message handler failed:', errorMessage(error)),
+          logError('[LiveServer] message handler failed:', errorMessage(error)),
         ),
       onClose: (ws, code, reason) =>
         this.handleClose(ws, code, reason).catch((error: unknown) =>
-          console.error('[LiveServer] close handler failed:', errorMessage(error)),
+          logError('[LiveServer] close handler failed:', errorMessage(error)),
         ),
       onError: (ws, error) => this.handleError(ws, error),
     }
@@ -504,7 +511,7 @@ export class LiveServer {
       const { silenceLimit, lastSeen } = connection
       if (silenceLimit === 0 || now - lastSeen <= silenceLimit) continue
       this.dropConnection(connection, 'No heartbeat').catch((error: unknown) =>
-        console.error('[LiveServer] close handler failed:', errorMessage(error)),
+        logError('[LiveServer] close handler failed:', errorMessage(error)),
       )
     }
   }
@@ -901,7 +908,7 @@ export class LiveServer {
         await this.applyIdentity(ws)
         this.sendIdentity(ws, current)
       } catch (error) {
-        console.error('[LiveServer] refreshAuth failed:', errorMessage(error))
+        logError('[LiveServer] refreshAuth failed:', errorMessage(error))
       }
     }
   }
@@ -989,7 +996,7 @@ export class LiveServer {
   }
 
   private handleError(_ws: GenericWebSocket, error: Error): void {
-    console.error(`[LiveServer] WebSocket error:`, errorMessage(error))
+    logError(`[LiveServer] WebSocket error:`, errorMessage(error))
   }
 
   // ===== Room Message Router =====

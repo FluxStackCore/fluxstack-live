@@ -5,6 +5,7 @@
 
 import { errorCode, isLiveError, LiveError } from '../../protocol/errors'
 import { errorMessage } from '../../utils/errors'
+import { logWarn } from '../../debug/log'
 
 const BLOCKED_ACTIONS: ReadonlySet<string> = new Set([
   'constructor',
@@ -127,7 +128,7 @@ export class ActionSecurityManager {
       // publicActions check
       const publicActions = componentClass.publicActions
       if (!publicActions) {
-        console.warn(
+        logWarn(
           `[SECURITY] Component '${componentClass.componentName || componentClass.name}' has no publicActions defined. All remote actions are blocked.`,
         )
         throw new LiveError(

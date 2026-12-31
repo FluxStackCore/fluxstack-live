@@ -9,6 +9,7 @@ import { assignOwned, computeDeepDiff, isSameValue, registerCopy, toOwned } from
 import { sendBinaryImmediate } from '../../transport/WsSendBatcher'
 import { liveWarn } from '../../debug/LiveLogger'
 import { errorMessage } from '../../utils/errors'
+import { logError } from '../../debug/log'
 
 /** Per-class cache for forbidden property names in createDirectStateAccessors */
 const _forbiddenSetCache = new WeakMap<Function, Set<string>>()
@@ -124,7 +125,7 @@ export class ComponentStateManager<TState = ComponentState> {
             try {
               self.onStateChangeFn(changes)
             } catch (err) {
-              console.error(`[${self.componentId}] onStateChange error:`, errorMessage(err))
+              logError(`[${self.componentId}] onStateChange error:`, errorMessage(err))
             } finally {
               self._inStateChange = false
             }
@@ -175,7 +176,7 @@ export class ComponentStateManager<TState = ComponentState> {
         try {
           self.onStateChangeFn(subDiff as Partial<TState>)
         } catch (err) {
-          console.error(`[${self.componentId}] onStateChange error:`, errorMessage(err))
+          logError(`[${self.componentId}] onStateChange error:`, errorMessage(err))
         } finally {
           self._inStateChange = false
         }
@@ -219,7 +220,7 @@ export class ComponentStateManager<TState = ComponentState> {
     try {
       this.onDeltaFn()
     } catch (err) {
-      console.error(`[${this.componentId}] onDelta hook error:`, errorMessage(err))
+      logError(`[${this.componentId}] onDelta hook error:`, errorMessage(err))
     }
   }
 
@@ -297,7 +298,7 @@ export class ComponentStateManager<TState = ComponentState> {
       try {
         this.onStateChangeFn(actualChanges)
       } catch (err) {
-        console.error(`[${this.componentId}] onStateChange error:`, errorMessage(err))
+        logError(`[${this.componentId}] onStateChange error:`, errorMessage(err))
       } finally {
         this._inStateChange = false
       }

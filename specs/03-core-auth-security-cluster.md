@@ -46,6 +46,10 @@ upload), para sessões que renovam com o uso. O core não chama sozinho: quem sa
 incluindo a autorização e as chamadas vindas do cluster. O nome que não está em `publicActions` chega como `(rejected)`: vem do navegador
 e, usado como rótulo de métrica, cresceria sem fim.
 
+**Log:** no core nada chama `console` direto: passa por `debug/log.ts` (`logInfo`, `logWarn`, `logError`), que escreve cada registro numa
+linha, com quebras e controles à mostra (`\n`). Nome de componente, action e sala vêm do navegador, e uma quebra de linha neles forjava
+linhas no log. `LiveServer({ logger })` troca o console por outro destino.
+
 **Salas na troca de usuário:** `LiveServer.reauthorizeRooms` repete `authorizeRoom` para as salas que o
 navegador pediu (ROOM_JOIN ou `room` do mount) e sai das negadas; o cliente recebe `ROOM_LEFT`. Da
 sala do mount o componente volta sozinho (`ROOM_JOINED`) quando entra um usuário que `authorizeRoom` aceita, a menos que

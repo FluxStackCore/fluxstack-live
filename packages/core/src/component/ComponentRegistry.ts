@@ -36,6 +36,7 @@ import { AuthenticatedContext } from '../auth/LiveAuthContext'
 import { deepAssign } from '../utils/deepDiff'
 import { errorMessage, toError } from '../utils/errors'
 import { errorCode, isLiveError, LiveError, type AnyLiveErrorCode } from '../protocol/errors'
+import { logError, logWarn } from '../debug/log'
 
 export interface ComponentMetadata {
   id: string
@@ -148,7 +149,7 @@ function dropUse(uses: Map<string, number>, connId: string, all: boolean): boole
 function logSwallowed(context: string): (err: unknown) => void {
   return (err: unknown) => {
     const msg = errorMessage(err)
-    console.error(`[LiveComponents] ${context} failed: ${msg}`)
+    logError(`[LiveComponents] ${context} failed: ${msg}`)
   }
 }
 
@@ -360,12 +361,12 @@ export class ComponentRegistry {
               }
             })
           } catch (error) {
-            console.error(`[live] ${file} was not registered: it failed to load.`, error)
+            logError(`[live] ${file} was not registered: it failed to load.`, error)
           }
         }
       }
     } catch (error) {
-      console.error('Auto-discovery failed:', error)
+      logError('Auto-discovery failed:', error)
     }
   }
 
@@ -694,8 +695,11 @@ export class ComponentRegistry {
         liveLog('lifecycle', null, `Mount de ${componentName} abandonado: a conexão caiu`)
       } else if (isLiveError(error, 'AUTH_DENIED')) {
         liveWarn('lifecycle', null, `Mount de ${componentName} negado: ${message}`)
+      } else if (isLiveError(error)) {
+        // Pedido que não pode ser atendido (componente que não existe...): a pilha não diz nada, e qualquer um a pediria.
+        logWarn(`Failed to mount component ${componentName}: ${message}`)
       } else {
-        console.error(`Failed to mount component ${componentName}:`, error)
+        logError(`Failed to mount component ${componentName}:`, error)
       }
       throw error
     } finally {
@@ -1121,7 +1125,7 @@ export class ComponentRegistry {
     const key = `${componentName}.${name}`
     if (this.warnedProps.has(key) || this.warnedProps.size >= 1000) return
     this.warnedProps.add(key)
-    console.warn(
+    logWarn(
       `[live] Mount of '${componentName}' ignored the initial value of '${name}' sent by the browser. ` +
         (known
           ? `To accept it, add the field to 'static mountFields' (only on mount) or 'static updatableFields'.`
@@ -1181,7 +1185,7 @@ export class ComponentRegistry {
     const sender = senderComponentId ? this.components.get(senderComponentId) : undefined
     if (sender && !sender._canUseRoom(message.room)) {
       if (process.env.NODE_ENV !== 'production') {
-        console.warn(`[LiveRoom] broadcast('${message.type}') to '${message.room}' refused: the sender is not in it`)
+        logWarn(`[LiveRoom] broadcast('${message.type}') to '${message.room}' refused: the sender is not in it`)
       }
       return
     }

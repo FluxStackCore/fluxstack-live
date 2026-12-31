@@ -23,6 +23,7 @@ import {
   type RoomCodec,
 } from './RoomCodec'
 import { errorMessage } from '../utils/errors'
+import { logWarn } from '../debug/log'
 
 /**
  * Cheap JSON byte-size estimate. Walks the value once without allocating
@@ -167,7 +168,7 @@ const HOOK_WAIT_MS = 30_000
 
 /** Erro em código de sala: sempre visível, porque para o cliente só chega "recusado". */
 function warnRoom(message: string): void {
-  console.warn(`[LiveRoom] ${message}`)
+  logWarn(`[LiveRoom] ${message}`)
 }
 
 /** `false` se `work` não terminou no prazo. `work` nunca rejeita. */
@@ -998,7 +999,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     if (allowed === '*' || allowed?.includes(event)) return true
     if (!allowed && !this.warnedClientEvents.has(roomClass)) {
       this.warnedClientEvents.add(roomClass)
-      console.warn(
+      logWarn(
         `[LiveRoom] '${roomClass.roomName}' refused an event emitted by a browser. ` +
           `List the ones browsers may emit: static $options = { clientEvents: ['name'] }`,
       )

@@ -20,6 +20,8 @@
 //   LIVE_LOGGING=lifecycle,rooms     -> only these categories to console
 //   (unset or 'false')              -> silent console (default)
 
+import { logInfo, logWarn } from './log'
+
 export type LiveLogCategory = 'lifecycle' | 'messages' | 'state' | 'performance' | 'rooms' | 'websocket'
 
 export type LiveLogConfig = boolean | readonly LiveLogCategory[]
@@ -93,11 +95,7 @@ export function liveLog(
   ...args: unknown[]
 ): void {
   if (shouldLog(componentId, category)) {
-    if (args.length > 0) {
-      console.log(message, ...args)
-    } else {
-      console.log(message)
-    }
+    logInfo(message, ...args)
   }
 }
 
@@ -111,10 +109,6 @@ export function liveWarn(
   ...args: unknown[]
 ): void {
   if (shouldLog(componentId, category)) {
-    if (args.length > 0) {
-      console.warn(message, ...args)
-    } else {
-      console.warn(message)
-    }
+    logWarn(message, ...args)
   }
 }

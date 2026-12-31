@@ -16,6 +16,7 @@ import { liveLog, liveWarn } from '../../debug/LiveLogger'
 import { sendImmediate } from '../../transport/WsSendBatcher'
 import { errorMessage } from '../../utils/errors'
 import { LiveError } from '../../protocol/errors'
+import { logWarn } from '../../debug/log'
 
 export interface RoomProxyContext {
   componentId: string
@@ -227,7 +228,7 @@ export class ComponentRoomProxy {
     }
   }
 
-  /** Entrada que nenhuma action espera: a recusa vai para o console. */
+  /** Entrada que nenhuma action espera: a recusa vai para o log. */
   private async enterAsked(roomId: string, notify: boolean): Promise<void> {
     try {
       const result = await this.enter(roomId, undefined, this.untypedOptions(), undefined, notify)
@@ -327,7 +328,7 @@ export class ComponentRoomProxy {
   }
 
   private warn(message: string): void {
-    console.warn(`[LiveRoom] ${this.componentName}: ${message}`)
+    logWarn(`[LiveRoom] ${this.componentName}: ${message}`)
   }
 
   /** `$rooms` segue o gerenciador, que é quem decide se a entrada valeu. */

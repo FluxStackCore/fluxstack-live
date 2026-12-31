@@ -22,6 +22,7 @@ import { ComponentMessaging, EMIT_OVERRIDE_KEY, STATE_DELTA_HOOK_KEY } from './m
 import { ActionSecurityManager, type ActionCaller, type ActionPayloadSchema } from './managers/ActionSecurityManager'
 import { ComponentRoomProxy, type LiveComponentRoomAccessor } from './managers/ComponentRoomProxy'
 import { errorMessage } from '../utils/errors'
+import { logError } from '../debug/log'
 
 // Re-export EMIT_OVERRIDE_KEY for external consumers
 export { EMIT_OVERRIDE_KEY }
@@ -526,7 +527,7 @@ export abstract class LiveComponent<
   }
 
   private runRoomHook(hook: 'onRoomJoin' | 'onRoomLeave', roomId: string): void {
-    const fail = (err: unknown) => console.error(`[${this.id}] ${hook} error:`, errorMessage(err))
+    const fail = (err: unknown) => logError(`[${this.id}] ${hook} error:`, errorMessage(err))
     try {
       // O tipo é `void`, mas nada impede uma subclasse de escrever um hook `async`.
       const result: unknown = this[hook](roomId)
@@ -547,7 +548,7 @@ export abstract class LiveComponent<
     try {
       this.onDestroy()
     } catch (err) {
-      console.error(`[${this.id}] onDestroy error:`, errorMessage(err))
+      logError(`[${this.id}] onDestroy error:`, errorMessage(err))
     }
 
     // Cleanup room proxy (unsubscribers, leave rooms, clear handles)
