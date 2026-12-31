@@ -25,6 +25,10 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **client / react / vue / cli**: one function applies a state change from the server: `applyDelta(target, delta)` and `applyDeltaInPlace(target, delta)`, exported by `@fluxstack/live-client`. The five copies that existed are gone; nothing changes in behavior. `@fluxstack/live-cli` now depends on `@fluxstack/live-client`.
 
+### Docs
+
+- Optimistic updates are a recipe, not an API: React's `useOptimistic` over `Live.use`, with the guess written as the value to show. Rollback when the server refuses comes from React. See `specs/04-client-react.md` §1.8.3 (#52).
+
 ### Fixed
 
 - **client**: with 7 or more tabs of a site open over HTTP/1.1, the tabs after the 6th never loaded: each tab on SSE or long-polling holds one of the 6 connections the browser allows per site. Now at most 4 tabs keep the streaming connection and the others connect by WebSocket, which is not counted. It applies only when the page came over HTTP/1.1 and the browser has the Web Locks API; `http1TabLimit: false` turns it off. Over HTTP/2 nothing changes, and that is still the setup to use in production (#57).

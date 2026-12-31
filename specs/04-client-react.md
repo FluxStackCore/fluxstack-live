@@ -192,6 +192,29 @@ await live.close()
 Junto vieram `LiveComponentHandle.onMount(cb)` (chamado a cada montagem e retomada, com o id novo) e
 `RoomManager({ onEvent })` (vê todo evento que chega ao componente).
 
+### 1.8.3 Atualização otimista: receita, sem API (0.13.0)
+
+O `useOptimistic` do React já funciona sobre `Live.use`; o rollback e a ordem ficam com o React.
+
+```tsx
+const poll = Live.use(LivePoll)
+const [coffee, show] = useOptimistic(poll.$state.coffee, (_: number, next: number) => next)
+
+<button onClick={() => startTransition(async () => {
+  show(poll.$state.coffee + 1)
+  await poll.voteCoffee().catch(() => {})
+})}>Coffee: {coffee}</button>
+```
+
+Na tela, com action lenta: aceita `0, 1`; recusada `0, 1, 0`; outra pessoa soma 10 no meio
+`0, 1, 11`. O palpite diz o valor a mostrar; um palpite que soma (`n => n + 1`) mostra um valor a mais
+(`0, 1, 2, 1`), porque a mudança de estado chega um instante antes da resposta da action.
+
+Regra: **a action muda o estado antes de devolver.** Se ela só grava no banco e o estado é
+atualizado depois, a tela volta ao valor antigo no meio. Em Vue: um `ref` local com o palpite, limpo
+no `finally` da chamada. O guia completo e o teste que mantém a receita ficam no app FluxStack
+(`LLMD/resources/live-components.md`, `tests/unit/app/live-optimistic.test.ts`).
+
 ### 1.9 Upload adaptativo — `upload.ts:36-123`
 
 `AdaptiveChunkSizer` mede latência por chunk (janela de 3), ajusta tamanho ±1.5×
