@@ -275,6 +275,22 @@ describe('sala vazia', () => {
     expect(online()).toBe(1)
   })
 
+  it('o prazo da sala vazia não chama onDestroy com alguém ainda entrando', async () => {
+    vi.useFakeTimers()
+    await join('a')
+    await mgr.leaveRoom('a', ID)
+    const g = gate()
+    hooks.join = () => g.promise
+    const destroyed = vi.fn()
+    hooks.destroy = destroyed
+    const entering = join('b')
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    expect(destroyed).not.toHaveBeenCalled()
+    g.open()
+    await entering
+    expect(mgr.isInRoom('b', ID)).toBe(true)
+  })
+
   it('onDestroy que cancela mantém a sala para quem esperava', async () => {
     vi.useFakeTimers()
     await join('a')
