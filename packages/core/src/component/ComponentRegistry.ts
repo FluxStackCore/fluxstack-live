@@ -1589,6 +1589,35 @@ export class ComponentRegistry {
     return [...new Set([...this.definitions.keys(), ...this.autoDiscoveredComponents.keys()])]
   }
 
+  /**
+   * Estado atual de um singleton que qualquer visitante pode montar, para quem precisa dele fora
+   * de uma conexão (o primeiro HTML de uma página). `null` quando ninguém o tem montado: o
+   * singleton é destruído quando a última conexão sai.
+   *
+   * Recusa componente que não é singleton (o estado é de uma conexão) e componente que pede
+   * login (o estado não pode ir para um HTML que é igual para todos). `$private` não entra.
+   */
+  async publicSingletonState(componentName: string): Promise<Record<string, unknown> | null> {
+    const componentClass = (this.definitions.get(componentName)?.component ??
+      this.autoDiscoveredComponents.get(componentName)) as LiveComponentClass | undefined
+    if (!componentClass) throw new LiveError('COMPONENT_NOT_FOUND', `Component '${componentName}' not found`)
+    if (componentClass.singleton !== true) {
+      throw new LiveError(
+        'INVALID_STATE',
+        `${componentName} is not a singleton: its state belongs to one connection and cannot be read outside it`,
+      )
+    }
+    const access = await this.authManager.authorizeComponent(ANONYMOUS_CONTEXT, componentClass.auth)
+    if (!access.allowed) {
+      throw new LiveError('AUTH_DENIED', `${componentName} requires login: its state cannot be read for every visitor`)
+    }
+    const state =
+      this.singletons.get(componentName)?.instance.getSerializableState() ??
+      this.remoteSingletons.get(componentName)?.lastState
+    // Cópia: quem recebe não altera o estado do componente, e só leva o que viraria JSON.
+    return state ? (JSON.parse(JSON.stringify(state)) as Record<string, unknown>) : null
+  }
+
   getComponent(componentId: string): AnyLiveComponent | undefined {
     return this.components.get(componentId)
   }

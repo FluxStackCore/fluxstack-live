@@ -216,6 +216,14 @@ envia `STATE_DELTA` para **todas** as conexões locais (`singleton.connections` 
 e depois `cluster.publishDelta` se habilitado. Permite que todos os clients de um
 singleton vejam updates sem precisar de room.
 
+### 1.7.1 `registry.publicSingletonState(nome)` (0.13.0)
+
+O estado atual de um singleton, lido fora de uma conexão: é o que o `liveState()` do app FluxStack
+usa para o primeiro HTML de uma página. Devolve uma cópia (o que viraria JSON; `$private` não entra)
+ou `null` quando ninguém o tem montado: o singleton é destruído quando a última conexão sai. Lança
+para componente que não é singleton (`INVALID_STATE`) e para o que um visitante anônimo não pode
+montar (`AUTH_DENIED`). Numa instância que não é a dona, no cluster, devolve o último estado recebido.
+
 ### 1.8 `ActionSecurityManager.validateAndExecute()` — `ActionSecurityManager.ts:39-144`
 
 Sequência: (1) `BLOCKED_ACTIONS` → (2) bloqueia prefixos `_`/`#` → (3) `publicActions`
