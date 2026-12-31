@@ -188,7 +188,11 @@ export class InspectorSession {
     if (msg.type === 'STATE_DELTA' && msg.componentId) {
       const delta = msg.payload?.delta ?? msg.delta
       const entry = this.mountedComponents.get(msg.componentId)
-      if (delta && entry) applyStateDelta(entry.state, delta)
+      const componentId = msg.componentId
+      // Operação de lista que não encaixa no espelho: pede o estado inteiro, como os outros clientes.
+      if (delta && entry) {
+        applyDeltaInPlace(entry.state, delta, () => this.send({ type: 'COMPONENT_SYNC', componentId }))
+      }
     }
 
     if (msg.type === 'COMPONENT_MOUNTED' && msg.componentId) {
