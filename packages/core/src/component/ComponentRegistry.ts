@@ -90,6 +90,15 @@ export type WrapAction = (
   run: () => Promise<unknown>,
 ) => Promise<unknown>
 
+/** Um pedido do navegador que não foi atendido. */
+export interface LiveRefusal {
+  code: AnyLiveErrorCode
+  message: string
+  component: string
+  /** A action ou o campo; ausente na montagem. */
+  name?: string | undefined
+}
+
 export interface ComponentRegistryDeps {
   authManager: LiveAuthManager
   stateSignature: StateSignatureManager
@@ -97,6 +106,7 @@ export interface ComponentRegistryDeps {
   cluster?: IClusterAdapter | undefined
   generateId?: (() => string) | undefined
   wrapAction?: WrapAction | undefined
+  onRefused?: ((refusal: LiveRefusal) => void) | undefined
 }
 
 /** Remote singleton proxy — represents a singleton owned by another server instance. */
@@ -183,6 +193,7 @@ export class ComponentRegistry {
   private performanceMonitor: PerformanceMonitor
   private _generateId?: (() => string) | undefined
   private wrapAction?: WrapAction | undefined
+  private onRefused?: ((refusal: LiveRefusal) => void) | undefined
 
   /**
    * Renovação throttled do signedState (ver `SignedStateRenewer`). Sem ela a
@@ -201,6 +212,7 @@ export class ComponentRegistry {
     this.cluster = deps.cluster
     this._generateId = deps.generateId
     this.wrapAction = deps.wrapAction
+    this.onRefused = deps.onRefused
 
     // `renewInterval` pode faltar em mocks de StateSignatureManager -> desligado.
     const renewInterval: unknown = (deps.stateSignature as { renewInterval?: unknown }).renewInterval
@@ -1297,7 +1309,20 @@ export class ComponentRegistry {
     } catch (error) {
       if (message.componentId) this.recordComponentError(message.componentId, toError(error))
       const fallback = message.type === 'CALL_ACTION' ? 'ACTION_FAILED' : 'INTERNAL'
-      return { success: false, error: errorMessage(error), code: errorCode(error, fallback) }
+      const code = errorCode(error, fallback)
+      this.onRefused?.({ code, message: errorMessage(error), ...this.askedFor(message) })
+      return { success: false, error: errorMessage(error), code }
+    }
+  }
+
+  /** De que componente, e de que action ou campo, a mensagem fala. */
+  private askedFor(message: RegistryClientMessage): Pick<LiveRefusal, 'component' | 'name'> {
+    if (message.type === 'COMPONENT_MOUNT') return { component: message.payload.component }
+    const componentClass = this.components.get(message.componentId)?.constructor as LiveComponentClass | undefined
+    const asked = message.type === 'CALL_ACTION' ? message.action : undefined
+    return {
+      component: componentClass?.componentName || componentClass?.name || message.componentId,
+      name: message.type === 'PROPERTY_UPDATE' ? message.property : asked,
     }
   }
 

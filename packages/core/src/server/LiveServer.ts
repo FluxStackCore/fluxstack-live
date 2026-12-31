@@ -48,7 +48,7 @@ import { StateSignatureManager, type StateSignatureConfig } from '../security/St
 import { PerformanceMonitor, type PerformanceConfig } from '../monitoring/PerformanceMonitor'
 import { FileUploadManager, type FileUploadConfig } from '../upload/FileUploadManager'
 import { WebSocketConnectionManager, type ConnectionConfig } from '../connection/WebSocketConnectionManager'
-import { ComponentRegistry, type WrapAction } from '../component/ComponentRegistry'
+import { ComponentRegistry, type LiveRefusal, type WrapAction } from '../component/ComponentRegistry'
 import { setLiveComponentContext } from '../component/context'
 import type { LiveComponentClass } from '../component/LiveComponent'
 import { RateLimiterRegistry } from '../connection/RateLimiter'
@@ -198,6 +198,11 @@ export interface LiveServerOptions {
    */
   wrapAction?: WrapAction | undefined
   /**
+   * Avisa quando uma montagem, action ou gravação de campo do navegador falha ou é recusada, com o código do erro.
+   * Para ferramentas de desenvolvimento: os textos vêm do navegador.
+   */
+  onRefused?: ((refusal: LiveRefusal) => void) | undefined
+  /**
    * Para onde vai o log dos Live Components (padrão: `console`). Cada chamada é um registro, com o texto que veio do
    * navegador já em uma linha. Vale para o processo.
    */
@@ -264,6 +269,7 @@ export class LiveServer {
       cluster: options.cluster,
       generateId: options.generateId,
       wrapAction: options.wrapAction,
+      onRefused: options.onRefused,
     })
 
     // Recover connections that dropped outgoing messages to backpressure: the
