@@ -189,7 +189,8 @@ function extractDefaultState(classBody: string): string {
 /** The value is copied as text into the browser stub, so it can only depend on what the stub has before it. */
 function assertStandalone(value: string, before: string, field: string, filePath: string): void {
   try {
-    new Function(`${before}\nreturn (${value}\n)`)()
+    // Hidden here because they exist where the build runs, and not in the browser.
+    new Function('process', 'Bun', 'Buffer', 'require', 'module', `${before}\nreturn (${value}\n)`)()
   } catch (error) {
     throw new Error(
       `[live-strip] ${filePath}: ${field} cannot be sent to the browser ` +
