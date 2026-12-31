@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [0.13.0]
+
+### Added
+
+- **client**: `@fluxstack/live-client/testing`. `testLive({ components, rooms })` starts a real `LiveServer` in memory and connects real clients to it, with no browser and no ports: `live.connect({ user })`, `client.mount(Component)`, `await component.call('action')` (the state has arrived when it resolves), `component.events`, `client.drop()` and `goOffline()` / `goOnline()` for connection loss, `live.transport` for a screen under test. Works in Vitest and `bun test` (#53).
+- **client**: `LiveComponentHandle.onMount(callback)` runs on the first mount and on every resume, with the new component id. `RoomManager` takes `onEvent`, which sees every room event that reaches the component.
+
+### Fixed
+
+- **core**: an action refused before it ran (not in `publicActions`, blocked name) left a rejected promise without a handler for an instant. Nothing was lost, but `bun test` fails the running test when it sees one.
+
 ## [0.12.2]
 
 ### Security

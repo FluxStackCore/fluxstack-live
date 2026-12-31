@@ -127,6 +127,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
 
   private stateListeners = new Set<StateChangeCallback<TState>>()
   private errorListeners = new Set<ErrorCallback>()
+  private mountListeners = new Set<(componentId: string) => void>()
   private unregisterComponent: (() => void) | null = null
   private binaryDecoder: ((buffer: Uint8Array) => Partial<TState>) | null = null
   private unregisterBinary: (() => void) | null = null
@@ -266,6 +267,18 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this.lostConnection = false
     this.bindBinaryDecoder()
     this.unregisterComponent = this.connection.registerComponent(componentId, (msg) => this.handleServerMessage(msg))
+    for (const cb of this.mountListeners) guard(() => cb(componentId))
+  }
+
+  /**
+   * Called every time the handle is bound to a component on the server: the first mount and each
+   * resume after a lost connection, which brings a new id. Returns an unsubscribe function.
+   */
+  onMount(callback: (componentId: string) => void): () => void {
+    this.mountListeners.add(callback)
+    return () => {
+      this.mountListeners.delete(callback)
+    }
   }
 
   /** Mount the component on the server */
@@ -349,6 +362,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     }
     this.stateListeners.clear()
     this.errorListeners.clear()
+    this.mountListeners.clear()
   }
 
   // ── Actions ──

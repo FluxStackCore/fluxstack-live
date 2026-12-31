@@ -26,7 +26,7 @@ Severidades: 🔴 critical · 🟠 high · 🟡 medium · ⚪ low.
 | [01-core-component-state.md](01-core-component-state.md) | `LiveComponent`, state proxy, `deepDiff`, `ComponentRegistry`, actions, singletons |
 | [02-core-rooms-protocol.md](02-core-rooms-protocol.md) | `LiveRoom`, lifecycle, `RoomCodec`/msgpack, frames binários, `WsSendBatcher` |
 | [03-core-auth-security-cluster.md](03-core-auth-security-cluster.md) | RBAC, `StateSignature` (HMAC + nonce), `LiveServer`, cluster, upload, rate limit |
-| [04-client-react.md](04-client-react.md) | `LiveConnection`, reconexão resiliente, `Live.use()`, `Live.Boundary`, connection pool |
+| [04-client-react.md](04-client-react.md) | `LiveConnection`, reconexão resiliente, `Live.use()`, `Live.Boundary`, connection pool, `testLive` (testes) |
 | [05-adapters-redis-vue-cli-spatial.md](05-adapters-redis-vue-cli-spatial.md) | Adapters transport, Redis (cluster+room), Vue, CLI inspector, `spatial-room` |
 | [06-plugin-kit.md](06-plugin-kit.md) | `@fluxstack/plugin-kit` — runtime de plugins (discovery, executor, manager) |
 | [07-transports.md](07-transports.md) | Transportes modulares: WebSocket, **SSE + POST**, `auto`, custom |

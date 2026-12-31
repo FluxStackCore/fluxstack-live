@@ -982,7 +982,7 @@ export class ComponentRegistry {
     if (!component) throw new LiveError('REHYDRATION_REQUIRED', `COMPONENT_REHYDRATION_REQUIRED:${componentId}`)
 
     const run = () => this.runAction(component, action, payload, caller)
-    if (!this.wrapAction) return run()
+    if (!this.wrapAction) return await run()
     const { componentName, name, publicActions } = component.constructor as LiveComponentClass
     const known = publicActions?.includes(action) ? action : '(rejected)'
     return this.wrapAction({ component: componentName || name, action: known }, run)
@@ -1495,6 +1495,11 @@ export class ComponentRegistry {
       backup: false,
     })
     internals(component).emit('STATE_SIGNATURE', { signedState })
+  }
+
+  /** Components with a state signature scheduled and not sent yet. */
+  get pendingSignatureRenewals(): number {
+    return this.signatureRenewer.pendingCount
   }
 
   private forgetSignedState(componentId: string): void {

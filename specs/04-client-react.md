@@ -137,6 +137,47 @@ por vez, numa rede lenta só o primeiro de vários campos pendentes é garantido
 - `auth` aceita objeto ou função (`LiveAuthSource`); a função é chamada a cada conexão. No React a prop
   é acompanhada pelo conteúdo (função = sempre a mesma origem); no Vue, por `ref`/`computed`.
 
+### 1.10 Testes: `@fluxstack/live-client/testing` (0.13.0) — `client/src/testing/index.ts`
+
+Um `LiveServer` de verdade em memória, com clientes de verdade ligados a ele: login, `publicActions`,
+schemas, salas e estado assinado são conferidos como em produção. Sem navegador e sem porta; roda no
+Vitest e no `bun test`.
+
+```ts
+import { testLive } from '@fluxstack/live-client/testing'
+
+const live = await testLive({ components: [LivePoll], rooms: [] }) // aceita as opções do LiveServer
+const ana = await live.connect({ user: { id: 'ana', roles: ['admin'] } })
+const poll = await ana.mount(LivePoll)
+
+await poll.call('voteCoffee')
+expect(poll.state.coffee).toBe(1)                   // o estado já chegou quando `call` resolve
+await expect(poll.call('reset')).rejects.toThrow()  // fora de publicActions
+
+const bob = await (await live.connect()).mount(LivePoll)   // segundo cliente, anônimo
+await bob.waitFor((s) => s.coffee === 1)                   // mudança feita por outro cliente
+await ana.drop()                                           // queda; resolve quando os componentes voltam
+await live.close()
+```
+
+| Onde | O que há |
+| --- | --- |
+| `live` | `server` (o `LiveServer`), `connect({ user, auth, connection })`, `transport` (para `<LiveComponentsProvider transport>` ou `new LiveConnection`), `drop()` (derruba todas), `settle()`, `close()` |
+| cliente | `mount(Classe ou nome, { initialState, room })`, `drop()`, `goOffline()` / `goOnline()`, `login(user?)`, `connection`, `close()` |
+| componente | `state`, `call()`, `set(campo, valor)`, `onStateChange()`, `waitFor()`, `events` (eventos de sala recebidos), `room(id)`, `error`, `handle`, `unmount()` |
+
+- `connect({ user })` registra um provider de teste e entra com ele. Para o seu provider:
+  `live.server.useAuth(...)` e `connect({ auth: { token } })`.
+- O estado que um componente retoma depois da queda é o último **assinado**, e a assinatura é
+  renovada com atraso (1 s em produção, 5 ms aqui). Antes de `drop()`, `await live.settle()`.
+- Num singleton, `this.$auth` é de quem montou primeiro: para conferir quem chamou a action, use um
+  componente comum.
+- Fica no pacote do cliente, e não em `@fluxstack/live/testing`, porque o cliente já depende do
+  core; o contrário criaria um ciclo entre os pacotes.
+
+Junto vieram `LiveComponentHandle.onMount(cb)` (chamado a cada montagem e retomada, com o id novo) e
+`RoomManager({ onEvent })` (vê todo evento que chega ao componente).
+
 ### 1.9 Upload adaptativo — `upload.ts:36-123`
 
 `AdaptiveChunkSizer` mede latência por chunk (janela de 3), ajusta tamanho ±1.5×

@@ -449,7 +449,9 @@ export abstract class LiveComponent<
   // ========================================
 
   public async executeAction(action: string, payload: unknown, caller?: ActionCaller): Promise<unknown> {
-    return this._actionSecurity.validateAndExecute(action, payload, {
+    // `await`: devolver a promessa já rejeitada deixaria a rejeição sem dono por um instante, e o
+    // `bun test` falha o teste em curso quando vê isso.
+    return await this._actionSecurity.validateAndExecute(action, payload, {
       component: this,
       componentClass: this.constructor as typeof LiveComponent,
       componentId: this.id,

@@ -369,6 +369,8 @@ export interface RoomManagerOptions {
   onMessage: (handler: (msg: RoomServerMessage) => void) => Unsubscribe
   /** Optional: register for binary room frames (0x02 ROOM_EVENT, 0x03 ROOM_STATE) */
   onBinaryMessage?: ((handler: (frame: Uint8Array) => void) => Unsubscribe) | undefined
+  /** Sees every event that reaches this component, from any room, with or without a handler. */
+  onEvent?: ((roomId: string, event: string, data: unknown) => void) | undefined
 }
 
 /** Client-side room manager. Framework-agnostic. */
@@ -405,6 +407,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
   private binaryUnsubscribe: Unsubscribe | null = null
   private onBinaryMessage: ((handler: (frame: Uint8Array) => void) => Unsubscribe) | null = null
   private onMessageFactory: ((handler: (msg: RoomServerMessage) => void) => Unsubscribe) | null = null
+  private onEvent: ((roomId: string, event: string, data: unknown) => void) | null = null
 
   constructor(options: RoomManagerOptions) {
     this.componentId = options.componentId
@@ -413,6 +416,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     this.sendMessageAndWait = options.sendMessageAndWait
     this.onBinaryMessage = options.onBinaryMessage ?? null
     this.onMessageFactory = options.onMessage
+    this.onEvent = options.onEvent ?? null
     this.globalUnsubscribe = options.onMessage((msg) => this.handleServerMessage(msg))
     if (options.onBinaryMessage) {
       this.binaryUnsubscribe = options.onBinaryMessage((frame) => this.handleBinaryFrame(frame))
@@ -513,6 +517,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
   /** Dispatch to handlers registered in this.roomHandlers (decoupled from this.rooms). */
   private dispatchToHandlers(roomId: string, event: string, data: unknown): void {
+    this.onEvent?.(roomId, event, data)
     const handlers = this.roomHandlers.get(roomId)?.get(event)
     if (!handlers) return
     for (const handler of handlers) {
