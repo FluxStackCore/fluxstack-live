@@ -111,7 +111,7 @@ export class PendingFields<K> {
         }
         // Também a de um valor já trocado: o servidor avisa da recusa à parte, e ela já está em `$error`.
         // De outra sala, ou de um componente que já saiu, não interessa mais.
-        if (current?.room === field.room) {
+        if (current && current.room === field.room) {
           this.lastError = { key, error }
           this.host.onError(error)
         }
