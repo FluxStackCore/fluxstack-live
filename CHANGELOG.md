@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [0.12.2]
+
+### Added
+
+- **core**: `LiveServer({ wrapAction })` wraps every action, to measure it, report its errors or give it an `AsyncLocalStorage` context: `wrapAction: ({ component, action }, run) => run()`. An action name that is not in `publicActions` arrives as `(rejected)`.
+
 ## [0.12.1]
 
 ### Security
@@ -16,7 +22,6 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Added
 
-- **core**: `LiveServer({ wrapAction })` wraps every action, to measure it, report its errors or give it an `AsyncLocalStorage` context: `wrapAction: ({ component, action }, run) => run()`. An action name that is not in `publicActions` arrives as `(rejected)`.
 - **core**: `liveServer.refreshAuth(where?)` checks again the login of the open connections, with the new optional `refresh(context, usedAt)` of the auth provider that accepted it. Call it when a session ends or the roles of a user change: components the user may no longer see are unmounted, the others get the new `$auth`, and the browser receives an `AUTH_RESPONSE`. Before, a connection kept the user it had at login until it closed.
 
 ### Fixed
