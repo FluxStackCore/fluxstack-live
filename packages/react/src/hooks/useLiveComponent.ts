@@ -23,6 +23,7 @@ import {
   clientMessages,
   readBroadcast,
   readErrorMessage,
+  applyDelta,
   readErrorCode,
   isLiveError,
   LiveError,
@@ -49,62 +50,6 @@ import { computeStatus, notReadyError as makeNotReadyError } from './readiness'
 import { PendingFields } from './pendingFields'
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
-
-// ===== Deep Merge (always-on, retrocompatible) =====
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
-}
-
-/**
- * Apply a STATE_DELTA coming from the server.
- *
- * Semantics (matches core's `deepAssign`, fixes #6):
- * - Top-level (depth === 0): `null` is a real value — `result[key] = null`.
- *   Top-level state keys are part of the component schema and are not
- *   dynamically added/removed, so there is no ambiguity with a deletion
- *   signal.
- * - Nested (depth > 0): `null` is the deletion sentinel from the core's
- *   `computeDeepDiff` — remove the key. This is what the
- *   `Record<string, T>` scenario from issue #1/#3 relies on.
- * - `undefined` is a no-op (skipped) — these values don't cross the wire.
- */
-function deepMerge<T extends object>(target: T, source: object, seen?: Set<object>): T {
-  // Deltas do servidor trazem chaves do próprio estado: o resultado mantém o tipo do alvo.
-  return deepMergeImpl(toRecord(target), toRecord(source), 0, seen) as T
-}
-
-function deepMergeImpl(
-  target: Record<string, unknown>,
-  source: Record<string, unknown>,
-  depth: number,
-  seen?: Set<object>,
-): Record<string, unknown> {
-  if (!seen) seen = new Set()
-  if (seen.has(source)) return target
-  seen.add(source)
-
-  const result: Record<string, unknown> = { ...target }
-  for (const key of Object.keys(source)) {
-    const newVal = source[key]
-    if (newVal === undefined) continue
-    if (newVal === null) {
-      if (depth === 0) {
-        result[key] = null
-      } else {
-        delete result[key]
-      }
-      continue
-    }
-    const oldVal = result[key]
-    if (isPlainObject(oldVal) && isPlainObject(newVal)) {
-      result[key] = deepMergeImpl(oldVal, newVal, depth + 1, seen)
-    } else {
-      result[key] = newVal
-    }
-  }
-  return result
-}
 
 // ===== Types =====
 
@@ -858,7 +803,7 @@ export function useLiveComponent<
           const delta = readStateDelta(message)
           if (delta) {
             const oldState = store.getState().state
-            const mergedState = deepMerge(oldState, delta)
+            const mergedState = applyDelta(oldState, delta)
             updateState(mergedState)
             handlersRef.current.onStateChange?.(mergedState, oldState)
           }
@@ -924,7 +869,7 @@ export function useLiveComponent<
           if (!decoder) return
           const delta = decoder(payload)
           const oldState = store.getState().state
-          const mergedState = deepMerge(oldState, delta)
+          const mergedState = applyDelta(oldState, delta)
           updateState(mergedState)
           handlersRef.current.onStateChange?.(mergedState, oldState)
         } catch (e) {

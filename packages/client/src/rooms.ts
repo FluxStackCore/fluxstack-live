@@ -11,57 +11,7 @@ import {
   type LiveOutgoingMessage,
   type OutgoingMessageOf,
 } from './protocol'
-
-// ===== Deep Merge (always-on, retrocompatible) =====
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
-}
-
-/**
- * Apply a room STATE_DELTA coming from the server.
- *
- * Semantics (matches core's `deepAssign`, fixes #6):
- * - Top-level `null` is a real value (set to null).
- * - Nested `null` is the deletion sentinel from `computeDeepDiff`.
- * - `undefined` is skipped — it never crosses the wire.
- */
-function deepMerge<T>(target: T, source: unknown, seen?: Set<object>): T {
-  // O estado da sala é sempre um objeto; o resultado mantém o tipo declarado do alvo.
-  return deepMergeImpl(isRecord(target) ? target : {}, isRecord(source) ? source : {}, 0, seen) as T
-}
-
-function deepMergeImpl(
-  target: Record<string, unknown>,
-  source: Record<string, unknown>,
-  depth: number,
-  seen?: Set<object>,
-): Record<string, unknown> {
-  if (!seen) seen = new Set()
-  if (seen.has(source)) return target
-  seen.add(source)
-
-  const result: Record<string, unknown> = { ...target }
-  for (const key of Object.keys(source)) {
-    const newVal = source[key]
-    if (newVal === undefined) continue
-    if (newVal === null) {
-      if (depth === 0) {
-        result[key] = null
-      } else {
-        delete result[key]
-      }
-      continue
-    }
-    const oldVal = result[key]
-    if (isPlainObject(oldVal) && isPlainObject(newVal)) {
-      result[key] = deepMergeImpl(oldVal, newVal, depth + 1, seen)
-    } else {
-      result[key] = newVal
-    }
-  }
-  return result
-}
+import { applyDelta } from './state'
 
 /**
  * Handler de evento de sala. Parâmetro bivariante (truque do método) para que
@@ -474,7 +424,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
   private applyStateChanges(roomId: string, changes: Record<string, unknown>): void {
     const room = this.getOrCreateRoom(roomId)
-    room.state = deepMerge(room.state, changes)
+    room.state = applyDelta(room.state, changes)
     room.arrived?.changes.push(changes)
     this.dispatchToHandlers(roomId, '$state:change', changes)
   }
@@ -596,7 +546,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     if (joinResult.state) {
       // Repetir uma mudança que o estado já traz não o altera.
       let state = joinResult.state
-      for (const changes of arrived.changes) state = deepMerge(state, changes)
+      for (const changes of arrived.changes) state = applyDelta(state, changes)
       current.state = state as TState
     }
   }
@@ -709,7 +659,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
         this.warnIfOutside(roomId, 'setState()')
         if (!this.componentId) return
         const room = getRoom()
-        room.state = deepMerge(room.state, updates)
+        room.state = applyDelta(room.state, updates)
         // O servidor lê payload.state (antes ia em `data` no topo e era recusado).
         const state: Record<string, unknown> = isRecord(updates) ? updates : {}
         fireAndForget(this.sendMessage(clientMessages.roomStateSet(this.componentId, roomId, state)))

@@ -36,7 +36,7 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
 ### 1.3 Vue 3 — `packages/vue/src/index.ts`
 
 `provideLiveConnection` (provider) + `useLiveComponent` (composable reativo).
-`deepMerge` aplica `STATE_DELTA` com a semântica null-as-deletion (top-level null real,
+`applyDeltaInPlace` (do `@fluxstack/live-client`) aplica `STATE_DELTA` com a semântica null-as-deletion (top-level null real,
 nested null deleta, undefined no-op) — `:52-78`.
 
 **Re-hidratação (2026-09-26, paridade com o React).** O `useLive` guarda sempre o

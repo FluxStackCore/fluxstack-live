@@ -105,12 +105,13 @@
     },
     "packages/cli": {
       "name": "@fluxstack/live-cli",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "bin": {
         "fluxstack-inspect": "./dist/inspector.js",
       },
       "dependencies": {
-        "@fluxstack/live": "^0.11.0",
+        "@fluxstack/live": "^0.12.2",
+        "@fluxstack/live-client": "^0.12.2",
       },
       "devDependencies": {
         "tsup": "^9.0.0",
@@ -119,9 +120,9 @@
     },
     "packages/client": {
       "name": "@fluxstack/live-client",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "dependencies": {
-        "@fluxstack/live": "^0.12.0",
+        "@fluxstack/live": "^0.12.2",
       },
       "devDependencies": {
         "tsup": "^9.0.0",
@@ -130,7 +131,7 @@
     },
     "packages/core": {
       "name": "@fluxstack/live",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "devDependencies": {
         "@types/node": "^26.6.12",
         "ioredis": "^6.2.0",
@@ -141,7 +142,7 @@
     },
     "packages/elysia": {
       "name": "@fluxstack/live-elysia",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "dependencies": {
         "@fluxstack/live": "^0.11.0",
       },
@@ -157,7 +158,7 @@
     },
     "packages/express": {
       "name": "@fluxstack/live-express",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "dependencies": {
         "@fluxstack/live": "^0.11.0",
         "@fluxstack/live-client": "^0.11.0",
@@ -177,7 +178,7 @@
     },
     "packages/fastify": {
       "name": "@fluxstack/live-fastify",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "dependencies": {
         "@fluxstack/live": "^0.12.0",
         "@fluxstack/live-client": "^0.12.0",
@@ -203,7 +204,7 @@
     },
     "packages/react": {
       "name": "@fluxstack/live-react",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "dependencies": {
         "@fluxstack/live": "^0.11.0",
         "@fluxstack/live-client": "^0.11.0",
@@ -222,7 +223,7 @@
     },
     "packages/redis": {
       "name": "@fluxstack/live-redis",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "dependencies": {
         "@fluxstack/live": "^0.11.0",
       },
@@ -237,7 +238,7 @@
     },
     "packages/spatial-room": {
       "name": "@fluxstack/spatial-room",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "devDependencies": {
         "tsup": "^9.0.0",
         "typescript": "~6.0.3",
@@ -249,7 +250,7 @@
     },
     "packages/vue": {
       "name": "@fluxstack/live-vue",
-      "version": "0.12.0",
+      "version": "0.12.2",
       "dependencies": {
         "@fluxstack/live": "^0.11.0",
         "@fluxstack/live-client": "^0.11.0",

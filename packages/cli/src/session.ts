@@ -6,6 +6,7 @@
 // `InspectorIO` — o CLI liga isso em WebSocket + console; os testes, num
 // LiveServer real em memória.
 
+import { applyDeltaInPlace } from '@fluxstack/live-client'
 import { C, color } from './colors.js'
 import { formatMessage, formatBinaryFrame, type FormatOptions, type WireMessage } from './format.js'
 import { decodeBinaryFrame } from './msgpack.js'
@@ -65,31 +66,9 @@ export function resolveConfig(args: Record<string, string | true>): InspectorCon
 
 export type ComponentState = Record<string, unknown>
 
-/**
- * Aplica um STATE_DELTA no estado espelhado (muta `target`), com a mesma
- * semântica do core/clients: `null` no topo é valor real; `null` aninhado
- * remove a chave; objetos planos mesclam; o resto substitui.
- */
-export function applyStateDelta(target: ComponentState, delta: unknown, depth = 0): void {
-  if (!delta || typeof delta !== 'object') return
-  for (const [k, v] of Object.entries(delta) as [string, unknown][]) {
-    const current = target[k]
-    if (v === undefined) continue
-    if (v === null) {
-      if (depth === 0) target[k] = null
-      else delete target[k]
-    } else if (
-      typeof v === 'object' &&
-      !Array.isArray(v) &&
-      typeof current === 'object' &&
-      current !== null &&
-      !Array.isArray(current)
-    ) {
-      applyStateDelta(current as ComponentState, v, depth + 1)
-    } else {
-      target[k] = v
-    }
-  }
+/** Aplica um STATE_DELTA no estado espelhado (muta `target`): é o `applyDeltaInPlace` do cliente. */
+export function applyStateDelta(target: ComponentState, delta: unknown): void {
+  applyDeltaInPlace(target, delta)
 }
 
 // ─── Sessão ────────────────────────────────────────────────────────────────

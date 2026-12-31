@@ -26,7 +26,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fluxstack/live": "^0.12.2"
+    "@fluxstack/live": "^0.12.2",
+    "@fluxstack/live-client": "^0.12.2"
   },
   "devDependencies": {
     "tsup": "^9.0.0",

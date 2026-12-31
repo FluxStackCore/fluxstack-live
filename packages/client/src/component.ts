@@ -24,57 +24,7 @@ import {
   readStateUpdate,
   toRecord,
 } from './protocol'
-
-// ===== Deep Merge (always-on, retrocompatible) =====
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
-}
-
-/**
- * Apply a STATE_DELTA coming from the server (component state).
- *
- * Semantics (matches core's `deepAssign`, fixes #6):
- * - Top-level `null` is a real value (set to null).
- * - Nested `null` is the deletion sentinel from `computeDeepDiff`.
- * - `undefined` is skipped — it never crosses the wire.
- */
-function deepMerge<T extends object>(target: T, source: object, seen?: Set<object>): T {
-  // Deltas do servidor trazem chaves do próprio estado: o resultado mantém o tipo do alvo.
-  return deepMergeImpl(toRecord(target), toRecord(source), 0, seen) as T
-}
-
-function deepMergeImpl(
-  target: Record<string, unknown>,
-  source: Record<string, unknown>,
-  depth: number,
-  seen?: Set<object>,
-): Record<string, unknown> {
-  if (!seen) seen = new Set()
-  if (seen.has(source)) return target
-  seen.add(source)
-
-  const result: Record<string, unknown> = { ...target }
-  for (const key of Object.keys(source)) {
-    const newVal = source[key]
-    if (newVal === undefined) continue
-    if (newVal === null) {
-      if (depth === 0) {
-        result[key] = null
-      } else {
-        delete result[key]
-      }
-      continue
-    }
-    const oldVal = result[key]
-    if (isPlainObject(oldVal) && isPlainObject(newVal)) {
-      result[key] = deepMergeImpl(oldVal, newVal, depth + 1, seen)
-    } else {
-      result[key] = newVal
-    }
-  }
-  return result
-}
+import { applyDelta } from './state'
 
 /** Um erro num ouvinte do app não impede os outros, nem vira falha do mount. */
 function guard(run: () => void): void {
@@ -448,7 +398,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this.unregisterBinary = this.connection.registerBinaryHandler(this._componentId, (payload: Uint8Array) => {
       try {
         const delta = decoder(payload)
-        this._state = deepMerge(this._state, delta)
+        this._state = applyDelta(this._state, delta)
         this.notifyStateChange(this._state, delta)
       } catch (e) {
         console.error('Binary decode error:', e)
@@ -501,7 +451,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       case 'STATE_DELTA': {
         const delta = readStateDelta(msg)
         if (delta) {
-          this._state = deepMerge(this._state, delta)
+          this._state = applyDelta(this._state, delta)
           // Delta do servidor: chaves do estado deste componente.
           this.notifyStateChange(this._state, delta as Partial<TState>)
         }

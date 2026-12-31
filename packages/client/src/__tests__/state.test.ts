@@ -1,0 +1,123 @@
+// `applyDelta`: a função única que aplica uma mudança de estado no cliente, no React, no Vue e no CLI.
+import { describe, expect, it } from 'vitest'
+import { computeDeepDiff, deepAssign } from '../../../core/src/utils/deepDiff'
+import { applyDelta, applyDeltaInPlace } from '../state'
+
+type Apply = (target: Record<string, unknown>, delta: unknown) => Record<string, unknown>
+const copy: Apply = (target, delta) => applyDelta(target, delta)
+const inPlace: Apply = (target, delta) => {
+  applyDeltaInPlace(target, delta)
+  return target
+}
+
+describe.each([
+  ['applyDelta', copy],
+  ['applyDeltaInPlace', inPlace],
+])('%s', (_name, apply) => {
+  it('null no topo é valor; null dentro de um objeto remove a chave', () => {
+    const state = { owner: 'ana', users: { a: 1, b: 2 } }
+    expect(apply(state, { owner: null, users: { a: null } })).toEqual({ owner: null, users: { b: 2 } })
+  })
+
+  it('objetos mesclam em qualquer profundidade', () => {
+    const state = { a: { b: { c: 1, d: 2 }, e: 3 } }
+    expect(apply(state, { a: { b: { c: 9 } } })).toEqual({ a: { b: { c: 9, d: 2 }, e: 3 } })
+  })
+
+  it('lista é trocada inteira, mesmo dentro de um objeto', () => {
+    const state = { list: [1, 2, 3], box: { tags: ['a', 'b'] } }
+    expect(apply(state, { list: [9], box: { tags: [] } })).toEqual({ list: [9], box: { tags: [] } })
+  })
+
+  it('undefined é ignorado; chave nova entra', () => {
+    expect(apply({ a: 1 }, { a: undefined, b: 2 })).toEqual({ a: 1, b: 2 })
+  })
+
+  it('objeto no lugar de um valor simples, e o contrário, substituem', () => {
+    expect(apply({ a: 1, b: { x: 1 } }, { a: { x: 1 }, b: 'texto' })).toEqual({ a: { x: 1 }, b: 'texto' })
+  })
+
+  it('o que não é objeto simples (Date, Uint8Array) substitui, não mescla', () => {
+    const bytes = new Uint8Array([1, 2])
+    const result = apply({ at: new Date(0), raw: new Uint8Array([9]) }, { raw: bytes })
+    expect(result.raw).toBe(bytes)
+  })
+
+  it('mudança que aponta para si mesma não prende num laço', () => {
+    const delta: Record<string, unknown> = { a: { n: 1 } }
+    ;(delta.a as Record<string, unknown>).self = delta.a
+    const result = apply({ a: { self: {}, keep: true } }, delta)
+    expect((result.a as Record<string, unknown>).n).toBe(1)
+    expect((result.a as Record<string, unknown>).keep).toBe(true)
+  })
+
+  it('mudança que não é objeto não muda nada', () => {
+    for (const delta of [null, undefined, 5, 'x', [1, 2]]) expect(apply({ a: 1 }, delta)).toEqual({ a: 1 })
+  })
+})
+
+describe('applyDelta', () => {
+  it('não toca no alvo e reaproveita o que não mudou', () => {
+    const state = { a: { n: 1 }, b: { n: 2 }, list: [1] }
+    const next = applyDelta(state, { a: { n: 5 } })
+    expect(state.a.n).toBe(1)
+    expect(next.a).not.toBe(state.a)
+    expect(next.b).toBe(state.b)
+    expect(next.list).toBe(state.list)
+  })
+
+  it('alvo que não é objeto conta como vazio (estado de sala ainda não recebido)', () => {
+    expect(applyDelta(undefined as unknown, { a: 1 })).toEqual({ a: 1 })
+  })
+})
+
+describe('applyDeltaInPlace', () => {
+  it('mantém o mesmo objeto, inclusive os de dentro (estado reativo do Vue)', () => {
+    const inner = { n: 1 }
+    const state = { a: inner }
+    applyDeltaInPlace(state, { a: { n: 2 } })
+    expect(state.a).toBe(inner)
+    expect(inner.n).toBe(2)
+  })
+})
+
+describe('igual ao servidor', () => {
+  /** Estados aleatórios pequenos: números, null, objetos e listas. */
+  function randomState(rand: () => number, depth = 0): Record<string, unknown> {
+    const out: Record<string, unknown> = {}
+    for (const key of ['a', 'b', 'c', 'd']) {
+      const pick = rand()
+      if (pick < 0.15) continue
+      if (pick < 0.3) out[key] = null
+      else if (pick < 0.5) out[key] = Math.floor(rand() * 3)
+      else if (pick < 0.65) out[key] = [Math.floor(rand() * 3), { n: Math.floor(rand() * 3) }]
+      else if (depth < 2) out[key] = randomState(rand, depth + 1)
+      else out[key] = 'folha'
+    }
+    return out
+  }
+
+  it('2.000 mudanças aleatórias: o diff do servidor aplicado aqui dá o estado do servidor', () => {
+    let seed = 42
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296
+      return seed / 4294967296
+    }
+    for (let round = 0; round < 2000; round++) {
+      // No topo as chaves são fixas (o esquema do componente); dentro, entram e saem.
+      const base = { a: 0, b: 0, c: 0, d: 0 }
+      const server: Record<string, unknown> = { ...base, ...randomState(rand) }
+      const client = JSON.parse(JSON.stringify(server)) as Record<string, unknown>
+      const reactive = JSON.parse(JSON.stringify(server)) as Record<string, unknown>
+      const updates = { ...base, ...randomState(rand) }
+
+      const diff = computeDeepDiff(server, updates, 0, 3)
+      if (diff === null) continue
+      deepAssign(server, diff)
+      const wire = JSON.parse(JSON.stringify(diff)) as unknown
+      applyDeltaInPlace(reactive, wire)
+      expect(applyDelta(client, wire)).toEqual(server)
+      expect(reactive).toEqual(server)
+    }
+  })
+})

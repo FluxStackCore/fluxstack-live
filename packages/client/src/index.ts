@@ -78,6 +78,9 @@ export type {
   MountResult,
 } from './protocol'
 
+// Applying a state change sent by the server
+export { applyDelta, applyDeltaInPlace } from './state'
+
 // Component Handle (vanilla JS equivalent of Live.use)
 export { LiveComponentHandle } from './component'
 export type { LiveComponentOptions } from './component'

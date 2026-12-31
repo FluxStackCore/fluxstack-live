@@ -13,6 +13,10 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **client**: `@fluxstack/live-client/testing`. `testLive({ components, rooms })` starts a real `LiveServer` in memory and connects real clients to it, with no browser and no ports: `live.connect({ user })`, `client.mount(Component)`, `await component.call('action')` (the state has arrived when it resolves), `component.events`, `client.drop()` and `goOffline()` / `goOnline()` for connection loss, `live.transport` for a screen under test. Works in Vitest and `bun test` (#53).
 - **client**: `LiveComponentHandle.onMount(callback)` runs on the first mount and on every resume, with the new component id. `RoomManager` takes `onEvent`, which sees every room event that reaches the component.
 
+### Changed
+
+- **client / react / vue / cli**: one function applies a state change from the server: `applyDelta(target, delta)` and `applyDeltaInPlace(target, delta)`, exported by `@fluxstack/live-client`. The five copies that existed are gone; nothing changes in behavior. `@fluxstack/live-cli` now depends on `@fluxstack/live-client`.
+
 ### Fixed
 
 - **core**: an action refused before it ran (not in `publicActions`, blocked name) left a rejected promise without a handler for an instant. Nothing was lost, but `bun test` fails the running test when it sees one.

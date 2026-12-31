@@ -7,7 +7,7 @@ Separação limpa: `client` é transport-agnostic (connection/rooms/codec); `rea
 adiciona os bindings (context + Zustand) e helpers de UI.
 
 > **Desmentido importante (docs antigas):** **NÃO existe DOM patching** no client.
-> A arquitetura é *state sync* puro: o server manda deltas, o client faz `deepMerge`
+> A arquitetura é *state sync* puro: o server manda deltas, o client faz `applyDelta`
 > no store Zustand / handle, e React/vanilla re-renderiza. É **inspirado** em
 > LiveView, não uma reimplementação de DOM diffing. **Evidência:** todo `client/src`.
 
@@ -42,10 +42,19 @@ Auto-infere tipos de campo a partir do `initialState` (`number→float64`, `bool
 (`u8/u16/u32/i8/i16/i32/f32/f64/bool/string`). **Deve casar exatamente** com o
 encoder do server.
 
-### 1.4 `deepMerge` no client — `component.ts:31-60`, `rooms.ts:21-50`, `useLiveComponent.ts:48-77`
+### 1.4 `applyDelta`: uma função só para aplicar mudanças — `client/src/state.ts`
 
-Aplica `STATE_DELTA` com a **mesma semântica do server**: top-level `null` = valor
-real; nested `null` = delete; `undefined` skip; guarda circular.
+Aplica `STATE_DELTA` (de componente e de sala) com a **mesma semântica do servidor** (`deepAssign`):
+`null` no topo é valor; `null` dentro de um objeto remove a chave; `undefined` é ignorado; objeto
+simples mescla e todo o resto (lista incluída) substitui; mudança que aponta para si mesma não trava.
+
+- `applyDelta(alvo, mudança)` devolve um estado novo e reaproveita o que não mudou: é o que o
+  `LiveComponentHandle`, o `RoomManager` e o hook do React usam.
+- `applyDeltaInPlace(alvo, mudança)` altera o próprio objeto: é o que o Vue (estado reativo) e o CLI usam.
+
+Até a 0.12.2 eram cinco cópias (`component.ts`, `rooms.ts`, `useLiveComponent.ts`, `vue/index.ts` e o
+`applyStateDelta` do CLI). Um tipo novo de mudança entra aqui, uma vez. Testes em
+`client/src/__tests__/state.test.ts`, inclusive 2.000 mudanças aleatórias conferidas contra o servidor.
 
 ### 1.5 `Live.use()` (React) — proxy — `useLiveComponent.ts:777-865`
 
