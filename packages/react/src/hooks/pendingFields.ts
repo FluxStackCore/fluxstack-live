@@ -49,7 +49,7 @@ export interface PendingFieldsHost<K> {
 
 export class PendingFields<K> {
   private readonly fields = new Map<K, PendingField>()
-  private lastError: { error: unknown } | null = null
+  private lastError: { key: K; error: unknown } | null = null
 
   constructor(private readonly host: PendingFieldsHost<K>) {}
 
@@ -95,18 +95,24 @@ export class PendingFields<K> {
     field.sending = this.host.send(target.id, key, field.value).then(
       () => {
         this.drop(key, field)
-        if (errorBefore && errorBefore === this.lastError) {
+        // Do mesmo campo, vale mesmo que a recusa tenha chegado depois deste envio: era do valor anterior.
+        if (this.lastError && (errorBefore === this.lastError || this.lastError.key === key)) {
           this.lastError = null
           this.host.onRecovered()
         }
       },
       (error: unknown) => {
         field.sending = undefined
-        if (this.fields.get(key) === field) {
+        const current = this.fields.get(key)
+        if (current === field) {
           if (undelivered(error)) field.waiting = true
           else this.drop(key, field)
           if (isLiveError(error, 'RATE_LIMITED')) this.retryLater(key, field)
-          this.lastError = { error }
+        }
+        // Também a de um valor já trocado: o servidor avisa da recusa à parte, e ela já está em `$error`.
+        // De outra sala, ou de um componente que já saiu, não interessa mais.
+        if (current?.room === field.room) {
+          this.lastError = { key, error }
           this.host.onError(error)
         }
         throw error

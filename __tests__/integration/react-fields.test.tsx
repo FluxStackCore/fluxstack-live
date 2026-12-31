@@ -235,24 +235,31 @@ describe('resposta do servidor', () => {
     await until(() => shown() === 'antigo' && doc.$error === 'valor recusado')
   })
 
-  it.each(['valor recusado', 'queda durante o envio'])(
-    '%s: $error some quando dá certo',
-    async (why) => {
-      await open()
-      type(why === 'valor recusado' ? 'recusado' : 'bom', { debounce: 0 })
-      if (why === 'valor recusado') {
-        // A recusa aparece, e o componente continua montado: quem trava botões com `$ready` pode tentar de novo.
-        await until(() => doc.$errorCode === 'ACTION_FAILED' && doc.$status === 'error' && doc.$ready)
-        type('bom', { debounce: 0 })
-      } else {
-        await until(() => links[0]!.sent.some((m) => m.action === 'setValue'))
-        links[0]!.drop()
-      }
-      const connections = why === 'valor recusado' ? 1 : 2
-      await until(() => links.length === connections && db.a === 'bom' && !doc.$dirty)
-      await until(() => doc.$status === 'synced' && doc.$ready)
-    },
-  )
+  it.each(['valor recusado', 'queda durante o envio'])('%s: $error some quando dá certo', async (why) => {
+    await open()
+    type(why === 'valor recusado' ? 'recusado' : 'bom', { debounce: 0 })
+    if (why === 'valor recusado') {
+      // A recusa aparece, e o componente continua montado: quem trava botões com `$ready` pode tentar de novo.
+      await until(() => doc.$errorCode === 'ACTION_FAILED' && doc.$status === 'error' && doc.$ready)
+      type('bom', { debounce: 0 })
+    } else {
+      await until(() => links[0]!.sent.some((m) => m.action === 'setValue'))
+      links[0]!.drop()
+    }
+    const connections = why === 'valor recusado' ? 1 : 2
+    await until(() => links.length === connections && db.a === 'bom' && !doc.$dirty)
+    await until(() => doc.$status === 'synced' && doc.$ready)
+  })
+
+  it('valor corrigido enquanto o anterior ainda era recusado: $error some', async () => {
+    await open()
+    type('recusado', { debounce: 0 })
+    await until(() => links[0]!.sent.some((m) => m.action === 'setValue'))
+    type('bom', { debounce: 0 }) // a recusa ainda não chegou
+    await until(() => db.a === 'bom' && !doc.$dirty)
+    await until(() => doc.$status === 'synced')
+    expect(doc.$error).toBeNull()
+  })
 
   it('um campo aceito que já estava a caminho não apaga a recusa de outro', async () => {
     await open()
