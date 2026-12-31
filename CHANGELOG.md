@@ -37,6 +37,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core**: with the server at `maxConnections`, SSE and HTTP answered 403, which the client takes as a refused origin: it gave up until the page was reloaded. The answer is now 503, and it tries again, as it already did over WebSocket.
 - **core**: a singleton that talks to one room per user (`this.$room(id).emit()`) kept in memory something of every room it ever used.
 - **core**: a POST that finished arriving after its SSE or HTTP connection was gone left a rate limiter in memory for good.
+- **client**: back to the tab, or with the network back, a connection that had died without a close event (a phone in the pocket) kept `connected: true` for up to 2 minutes: over SSE the actions still ran on the server and the screen did not change. The client now checks at once, and also when a request times out: if nothing arrives in 5 seconds, it reconnects.
 
 ## [0.12.1]
 
