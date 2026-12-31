@@ -126,6 +126,9 @@ const TYPED_RESERVED_KEYS = new Set<string | symbol>([
   Symbol.hasInstance,
 ])
 
+/** Handles e avisos guardados por componente: um singleton que fala com uma sala por usuário não pode guardar todas. */
+const MAX_REMEMBERED_ROOMS = 500
+
 /** Wrap a handle/proxy so unknown property access falls through to state */
 function wrapWithStateProxy<T extends object>(
   target: T,
@@ -457,6 +460,7 @@ export class ComponentRoomProxy {
   private warnIfOutside(roomId: string, operation: string): void {
     if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return
     if (this.warnedRooms.has(roomId) || this.ctx.roomManager.isInRoom(this.componentId, roomId)) return
+    if (this.warnedRooms.size >= MAX_REMEMBERED_ROOMS) return
     this.warnedRooms.add(roomId)
     const reason = this.joining.has(roomId)
       ? 'its join has not finished yet'
@@ -518,7 +522,7 @@ export class ComponentRoomProxy {
         () => self.ctx.roomManager.getRoomState(roomId),
         (updates) => self.setStateOf(roomId, updates),
       )
-      this.roomHandles.set(roomId, proxied)
+      this.rememberHandle(this.roomHandles, roomId, proxied)
       return proxied
     }
 
@@ -666,8 +670,17 @@ export class ComponentRoomProxy {
     // enxerga isso, daí o cast para o handle tipado.
     const typed = proxied as TypedRoomHandle<R>
     // Coleção heterogênea: o R de cada sala é apagado no Map.
-    this.typedHandles.set(roomId, typed as unknown as TypedRoomHandle<AnyLiveRoom>)
+    this.rememberHandle(this.typedHandles, roomId, typed as unknown as TypedRoomHandle<AnyLiveRoom>)
     return typed
+  }
+
+  /** O handle só tem o id da sala: o mais antigo pode sair, e é refeito no próximo `$room(id)`. */
+  private rememberHandle<T>(handles: Map<string, T>, roomId: string, handle: T): void {
+    if (handles.size >= MAX_REMEMBERED_ROOMS) {
+      const [oldest] = handles.keys()
+      if (oldest !== undefined) handles.delete(oldest)
+    }
+    handles.set(roomId, handle)
   }
 
   /** Sem isto, uma classe fora de `LiveServer({ rooms })` viraria sala comum, sem `onJoin`. */
