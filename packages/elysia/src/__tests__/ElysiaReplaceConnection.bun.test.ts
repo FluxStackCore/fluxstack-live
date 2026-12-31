@@ -50,7 +50,7 @@ it('SSE: o stream velho termina', async () => {
   const reader = stream.body!.getReader()
   let text = ''
   while (!text.includes('resumeToken')) text += new TextDecoder().decode((await reader.read()).value)
-  const token = /"resumeToken":"([0-9a-f]+)"/.exec(text)![1]
+  const token = /"resumeToken":"([^"]+)"/.exec(text)![1]
   const fresh = openWs(host)
   await fresh.token
   fresh.ws.send(JSON.stringify({ type: 'CONNECTION_REPLACE', token }))

@@ -5,5 +5,7 @@
     "rootDir": "./src",
     "lib": ["ES2022", "DOM"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  // Compara com o código-fonte do core, fora do rootDir: o vitest o roda, o tsc deste pacote não o confere.
+  "exclude": ["src/__tests__/state.test.ts"]
 }

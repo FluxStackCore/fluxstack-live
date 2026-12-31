@@ -18,7 +18,7 @@ it('POST cujo corpo termina depois da queda → 404, e a mensagem não é proces
       }
     },
   })
-  const init = { method: 'POST', headers: { 'x-live-session': token }, body, duplex: 'half' }
+  const init = { method: 'POST', headers: { 'x-live-session': token }, body, duplex: 'half' as const }
   const sending = hub.handleSend(new Request('http://app/api/live/sse/send', init))
   await stream.cancel()
   finish()
