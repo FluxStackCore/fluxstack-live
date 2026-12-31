@@ -236,12 +236,13 @@ describe('resposta do servidor', () => {
   })
 
   it.each(['valor recusado', 'queda durante o envio'])(
-    '%s: $error some e $ready volta quando dá certo',
+    '%s: $error some quando dá certo',
     async (why) => {
       await open()
       type(why === 'valor recusado' ? 'recusado' : 'bom', { debounce: 0 })
       if (why === 'valor recusado') {
-        await until(() => doc.$errorCode === 'ACTION_FAILED' && !doc.$ready)
+        // A recusa aparece, e o componente continua montado: quem trava botões com `$ready` pode tentar de novo.
+        await until(() => doc.$errorCode === 'ACTION_FAILED' && doc.$status === 'error' && doc.$ready)
         type('bom', { debounce: 0 })
       } else {
         await until(() => links[0]!.sent.some((m) => m.action === 'setValue'))
@@ -249,7 +250,7 @@ describe('resposta do servidor', () => {
       }
       const connections = why === 'valor recusado' ? 1 : 2
       await until(() => links.length === connections && db.a === 'bom' && !doc.$dirty)
-      await until(() => doc.$error === null && doc.$ready)
+      await until(() => doc.$status === 'synced' && doc.$ready)
     },
   )
 
