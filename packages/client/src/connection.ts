@@ -130,6 +130,37 @@ export interface LiveConnectionOptions {
   heartbeatInterval?: number | undefined
   /** Enable debug logging. Default: false */
   debug?: boolean | undefined
+  /**
+   * On a page served over HTTP/1.1 the browser opens at most 6 connections to a site, all tabs
+   * together, and each tab on SSE or long-polling holds one: the 7th tab would never load. With this
+   * on, at most 4 tabs of the site keep a streaming connection and the others use WebSocket, which
+   * does not count against that limit. Nothing changes over HTTP/2 or with a custom transport.
+   * Default: true
+   */
+  http1TabLimit?: boolean | undefined
+}
+
+/** HTTP/1.1: das 6 conexões por site, 4 podem ficar presas em stream; sobram 2 para os pedidos. */
+const STREAM_SLOTS = 4
+
+/**
+ * Pega uma das vagas de stream do site, pela Web Locks API: o navegador solta a vaga sozinho
+ * quando a aba fecha, sem as abas conversarem. Devolve como soltar a vaga, ou `null` se não há.
+ */
+async function takeStreamSlot(): Promise<(() => void) | null> {
+  for (let slot = 1; slot <= STREAM_SLOTS; slot++) {
+    const release = await new Promise<(() => void) | null>((resolve, reject) => {
+      navigator.locks
+        .request(`fluxstack-live-stream-${slot}`, { ifAvailable: true }, (lock) => {
+          if (!lock) return resolve(null)
+          // A vaga fica presa enquanto esta promessa não resolver.
+          return new Promise<void>((free) => resolve(free))
+        })
+        .catch(reject)
+    })
+    if (release) return release
+  }
+  return null
 }
 
 /** Auth state exposed to the client */
@@ -213,7 +244,13 @@ export class LiveConnection {
   /** modo efetivo (em 'auto' começa em websocket e pode cair para sse) */
   private activeMode: ClientTransportMode | ClientTransportFactory
   /** cadeia de fallback resolvida a partir de `options.transport` */
-  private readonly chain: ReadonlyArray<ClientTransportMode | ClientTransportFactory>
+  private chain: ReadonlyArray<ClientTransportMode | ClientTransportFactory>
+  /**
+   * Vaga de stream em HTTP/1.1 (`http1TabLimit`): ainda não pedida, pedindo, com vaga (ou sem
+   * precisar de uma), ou sem vaga (esta aba começa pelo WebSocket).
+   */
+  private streamSlot: 'unknown' | 'asking' | 'settled' | 'none' = 'unknown'
+  private releaseStreamSlot: (() => void) | null = null
   /** falhas seguidas do transporte atual sem nunca abrir (modo 'auto') */
   private autoWsFailures = 0
   /** ordem de fallback do modo 'auto': do melhor para o que passa em qualquer rede */
@@ -289,6 +326,7 @@ export class LiveConnection {
       maxReconnectAttempts: options.maxReconnectAttempts ?? Infinity,
       heartbeatInterval: options.heartbeatInterval ?? 30000,
       debug: options.debug ?? false,
+      http1TabLimit: options.http1TabLimit ?? true,
     }
     this.endpoints = resolveTransportEndpoints(this.options.url, this.options.sseUrl, this.options.httpUrl)
     this.chain = resolveTransportChain(this.options.transport)
@@ -389,8 +427,67 @@ export class LiveConnection {
     // Reconectar (manual, online, visibility, ou auto) limpa a flag de
     // fechamento intencional — a partir daqui quedas voltam a reconectar.
     this.intentionalClose = false
+    // Já pedindo a vaga: a conexão abre quando a resposta chegar.
+    if (this.streamSlot === 'asking') return
     this.setState({ connecting: true, error: null })
 
+    if (this.needsStreamSlot()) {
+      this.streamSlot = 'asking'
+      takeStreamSlot()
+        .then((release) => {
+          if (this.destroyed || this.intentionalClose) {
+            release?.()
+            this.streamSlot = 'unknown'
+            return
+          }
+          this.releaseStreamSlot = release
+          this.streamSlot = release ? 'settled' : 'none'
+          if (!release) {
+            // 4 abas do site já seguram um stream. WebSocket primeiro; se não abrir, a lista configurada.
+            this.log('HTTP/1.1 page and 4 tabs already streaming: this one starts on WebSocket')
+            this.chain = ['websocket', ...this.chain.filter((mode) => mode !== 'websocket')]
+            this.activeMode = 'websocket'
+          }
+          this.openTransport()
+        })
+        .catch(() => {
+          // Sem como contar as abas: como antes.
+          this.streamSlot = 'settled'
+          if (!this.destroyed && !this.intentionalClose) this.openTransport()
+        })
+      return
+    }
+    this.openTransport()
+  }
+
+  /**
+   * Só quando a conexão que vai abrir prende uma das 6 do site: SSE ou long-polling, numa página
+   * em HTTP/1.1, para o mesmo endereço da página. Web Locks pede contexto seguro: num site em
+   * `http://` que não é `localhost` ela não existe, e nada muda.
+   */
+  private needsStreamSlot(): boolean {
+    if (this.streamSlot !== 'unknown' || !this.options.http1TabLimit) return false
+    if (this.activeMode !== 'sse' && this.activeMode !== 'http') return false
+    if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function') return false
+    if (typeof performance === 'undefined' || typeof location === 'undefined') return false
+    try {
+      const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
+      if (navigation?.nextHopProtocol !== 'http/1.1') return false
+      const endpoint = this.activeMode === 'sse' ? this.endpoints.sseUrl : this.endpoints.httpUrl
+      return new URL(endpoint, location.href).host === location.host
+    } catch {
+      return false
+    }
+  }
+
+  private freeStreamSlot(): void {
+    this.releaseStreamSlot?.()
+    this.releaseStreamSlot = null
+    // Quem ficou sem vaga continua pelo WebSocket; quem tinha pede de novo na próxima conexão.
+    if (this.streamSlot === 'settled') this.streamSlot = 'unknown'
+  }
+
+  private openTransport(): void {
     try {
       const mode = this.activeMode
       const transport = createClientTransport(mode, this.endpoints)
@@ -528,6 +625,7 @@ export class LiveConnection {
       this.transport = null
       t.close()
     }
+    this.freeStreamSlot()
     this.reconnectAttempts = this.options.maxReconnectAttempts
     this.setState({
       connected: false,

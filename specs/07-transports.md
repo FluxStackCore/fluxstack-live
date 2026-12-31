@@ -29,7 +29,7 @@ roteamento por componente e auth ficam no `LiveConnection`.
 | Modo | Servidor→cliente | Cliente→servidor | Quando usar |
 |---|---|---|---|
 | `websocket` | frame WS | frame WS | latência mínima: jogos, cursor ao vivo, muitas actions/s |
-| `sse` | `text/event-stream` (GET) | POST por frame | a maioria dos apps; passa em proxies, CDNs, HTTP/2. Em HTTP/1.1 o navegador abre só 6 conexões por site, e cada aba usa uma: a 7ª não carrega (#57). Use HTTP/2 no proxy, ou `transport: 'websocket'` |
+| `sse` | `text/event-stream` (GET) | POST por frame | a maioria dos apps; passa em proxies, CDNs, HTTP/2. Em HTTP/1.1 o navegador abre só 6 conexões por site, e cada aba usa uma: desde a 0.13.0 só 4 abas ficam com o stream e as outras usam WebSocket (ver "Muitas abas em HTTP/1.1") |
 | `http` | long-poll (GET que o servidor segura) | POST por frame | último recurso: redes que bloqueiam WS **e** bufferizam stream, serverless |
 | lista, ex. `['sse', 'http']` | começa no 1º; após 2 falhas **sem nunca abrir**, desce para o próximo | | padrão do app FluxStack |
 | `auto` | = `['websocket', 'sse', 'http']` | | apps públicos |
@@ -181,6 +181,29 @@ new LiveConnection({ transport })
 - `packages/{express,fastify}/src/__tests__/*SseHttp.test.ts` — porta real + `fetch`
   global: ciclo completo SSE/HTTP, `express.json()` antes das rotas, POST binário cru,
   413, token forjado, desconexão, backpressure com cliente TCP que para de ler.
+
+## Muitas abas em HTTP/1.1 (0.13.0)
+
+Em HTTP/1.1 o navegador abre no máximo 6 conexões por site, somando todas as abas, e cada aba em SSE
+ou long-polling prende uma: com 6 abas abertas a 7ª nunca carregava. WebSocket não entra nessa conta.
+
+O `LiveConnection` resolve sozinho. Antes de abrir SSE ou long-polling, se a página veio por HTTP/1.1
+(`performance.getEntriesByType('navigation')[0].nextHopProtocol`), a aba tenta pegar uma de 4 vagas
+pela Web Locks API (`fluxstack-live-stream-1..4`, `ifAvailable`). O navegador solta a vaga quando a
+aba fecha; as abas não conversam entre si.
+
+- Com vaga: nada muda. A queda da conexão não solta a vaga; `disconnect()` e `destroy()` soltam.
+- Sem vaga: a aba começa pelo WebSocket e, se ele não abrir (proxy que não repassa o upgrade), desce
+  para a lista configurada depois de 2 tentativas, como antes. Fica no WebSocket até ser recarregada.
+- Não se aplica em HTTP/2 ou 3, com `transport: 'websocket'`, com fábrica própria de transporte,
+  quando o servidor Live está em outro endereço, e onde não há Web Locks (site em `http://` que não é
+  `localhost`): nesses casos o comportamento é o de antes.
+- Para desligar: `http1TabLimit: false` no `LiveConnection`, no `<LiveComponentsProvider>` ou no
+  `provideLiveConnection`.
+
+Em produção o caminho continua sendo **HTTP/2 no proxy**: aí não há limite de 6 e todas as abas ficam
+em SSE. Testes: `client/src/__tests__/connection.http1-tab-limit.test.ts` e, no app, o e2e de 8 abas em
+`tests/e2e/transport/sse.spec.ts`.
 
 ## Limitações conhecidas
 

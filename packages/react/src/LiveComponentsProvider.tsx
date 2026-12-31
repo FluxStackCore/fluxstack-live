@@ -80,6 +80,7 @@ export function LiveComponentsProvider({
   maxReconnectAttempts,
   heartbeatInterval = 30000,
   debug = false,
+  http1TabLimit,
 }: LiveComponentsProviderProps) {
   const connectionRef = useRef<import('@fluxstack/live-client').LiveConnection | null>(null)
   // Depois do unmount, a conexão devolvida ao pool. Os componentes avisam o servidor
@@ -155,6 +156,7 @@ export function LiveComponentsProvider({
             maxReconnectAttempts,
             heartbeatInterval,
             debug,
+            http1TabLimit,
           }),
       )
 
