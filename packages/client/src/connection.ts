@@ -526,7 +526,13 @@ export class LiveConnection {
       t.close()
     }
     this.reconnectAttempts = this.options.maxReconnectAttempts
-    this.setState({ connected: false, connecting: false, connectionId: null })
+    this.setState({
+      connected: false,
+      connecting: false,
+      connectionId: null,
+      authenticated: false,
+      auth: { authenticated: false, session: null },
+    })
     this.endAuthExchange()
     this.rejectPendingRequests('Connection closed')
   }
