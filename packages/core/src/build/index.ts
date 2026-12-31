@@ -331,11 +331,13 @@ export function generateLiveComponentsFile(options: GenerateLiveComponentsOption
         return `${prefix}/${fileName}`
       }
 
-  if (!existsSync(componentsDir)) return -1
+  // The folder was deleted: a registry generated before would still import its files
+  const hasFolder = existsSync(componentsDir)
+  if (!hasFolder && !existsSync(outFile)) return -1
 
   const components: { className: string; fileName: string }[] = []
 
-  for (const file of readdirSync(componentsDir)) {
+  for (const file of hasFolder ? readdirSync(componentsDir) : []) {
     if (!file.endsWith('.ts') || !isComponentFile(file)) continue
     for (const { className } of findComponents(readFileSync(join(componentsDir, file), 'utf-8'))) {
       components.push({ className, fileName: basename(file, extname(file)) })
@@ -364,14 +366,14 @@ ${entries}
     const existing = readFileSync(outFile, 'utf-8')
     // Compare ignoring the timestamp line
     const strip = (s: string) => s.replace(/^\/\/ Generated at:.*$/m, '')
-    if (strip(existing) === strip(generated)) return components.length
+    if (strip(existing) === strip(generated)) return hasFolder ? components.length : -1
   }
 
   // Ensure output directory exists
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true })
 
   writeFileSync(outFile, generated)
-  return components.length
+  return hasFolder ? components.length : -1
 }
 
 // ===== Stub Generation =====

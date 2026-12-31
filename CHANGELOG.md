@@ -20,6 +20,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 ### Fixed
 
 - **core**: `onDisconnect`, `onClientLeave` and the `onDestroy` of an empty room, when called by a timer, ran inside the `AsyncLocalStorage` context of another request: the first one that opened an HTTP polling connection, or the last one that left the room.
+- **core/build**: deleting the components folder left the generated registry importing its files, and the server did not start. It is now regenerated empty.
 
 ## [0.12.1]
 
