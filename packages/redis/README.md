@@ -4,7 +4,7 @@
 
 One server owns the instance. The others forward actions to it through Redis and pass the state changes on to their own clients.
 
-> **Experimental.** Known limits in 0.11:
+> **Experimental.** Known limits:
 >
 > - **Rooms do not cross instances.** Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server.
 > - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.

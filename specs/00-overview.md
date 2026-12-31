@@ -1,12 +1,12 @@
 # 00 — Overview do monorepo `fluxstack-live`
 
-**Versão de referência:** `@fluxstack/live` **0.11.0** · versões conferidas em **2026-12-27**
+**Versão de referência:** `@fluxstack/live` **0.12.2** · versões conferidas em **2026-12-31**
 
 ## O que é
 
 `@fluxstack/live` é um framework realtime onde **LiveComponents** — classes
 server-side com estado reativo — sincronizam automaticamente seu estado para os
-clientes via WebSocket. O modelo é inspirado em Phoenix LiveView, mas **não faz
+clientes via WebSocket, SSE ou HTTP (ver `07`). O modelo é inspirado em Phoenix LiveView, mas **não faz
 DOM patching**: é puro *state sync* (server envia deltas de estado; o client
 faz merge e re-renderiza via React/Vue/vanilla). Ver `04` para o desmentido do
 "DOM patching" que aparece em docs antigas.
@@ -15,17 +15,17 @@ faz merge e re-renderiza via React/Vue/vanilla). Ver `04` para o desmentido do
 
 | Pacote (dir) | npm | Versão | Papel |
 |---|---|---|---|
-| `core` | `@fluxstack/live` | **0.11.0** | Engine: LiveComponent, LiveServer, LiveRoom, auth, security, codec, cluster |
-| `client` | `@fluxstack/live-client` | **0.11.0** | WebSocket client (vanilla), reconexão, codec binário, rooms, upload |
-| `react` | `@fluxstack/live-react` | **0.11.0** | `Live.use()`, Provider, `Live.Boundary`/`Live.Status`, connection pool |
-| `elysia` | `@fluxstack/live-elysia` | **0.11.0** | Transport adapter Elysia/Bun |
-| `vue` | `@fluxstack/live-vue` | **0.11.0** | Composables Vue 3 |
-| `express` | `@fluxstack/live-express` | **0.11.0** | Transport adapter Express |
-| `fastify` | `@fluxstack/live-fastify` | **0.11.0** | Transport adapter Fastify |
-| `redis` | `@fluxstack/live-redis` | **0.11.0** | `RedisClusterAdapter` + `RedisRoomAdapter` |
-| `cli` | `@fluxstack/live-cli` | **0.11.0** | **NOVO** — inspector WS interativo + decoder msgpack |
+| `core` | `@fluxstack/live` | **0.12.2** | Engine: LiveComponent, LiveServer, LiveRoom, auth, security, codec, cluster |
+| `client` | `@fluxstack/live-client` | **0.12.2** | WebSocket client (vanilla), reconexão, codec binário, rooms, upload |
+| `react` | `@fluxstack/live-react` | **0.12.2** | `Live.use()`, Provider, `Live.Boundary`/`Live.Status`, connection pool |
+| `elysia` | `@fluxstack/live-elysia` | **0.12.2** | Transport adapter Elysia/Bun |
+| `vue` | `@fluxstack/live-vue` | **0.12.2** | Composables Vue 3 |
+| `express` | `@fluxstack/live-express` | **0.12.2** | Transport adapter Express |
+| `fastify` | `@fluxstack/live-fastify` | **0.12.2** | Transport adapter Fastify |
+| `redis` | `@fluxstack/live-redis` | **0.12.2** | `RedisClusterAdapter` + `RedisRoomAdapter` |
+| `cli` | `@fluxstack/live-cli` | **0.12.2** | **NOVO** — inspector WS interativo + decoder msgpack |
 | `plugin-kit` | `@fluxstack/plugin-kit` | **0.5.0** | **NOVO** — runtime de plugins (usado pelo FluxStack core) |
-| `spatial-room` | `@fluxstack/spatial-room` | **0.11.0** | **NOVO** — interest management (grid 2D/3D) p/ jogos |
+| `spatial-room` | `@fluxstack/spatial-room` | **0.12.2** | **NOVO** — interest management (grid 2D/3D) p/ jogos |
 
 > Os pacotes `live*` e o `spatial-room` são publicados juntos, na mesma versão; o `plugin-kit` tem versão própria.
 
@@ -37,24 +37,17 @@ faz merge e re-renderiza via React/Vue/vanilla). Ver `04` para o desmentido do
 - **LiveRoom** — sala tipada (`<TState, TMeta, TEvents>`) com estado compartilhado
   + eventos; broadcast por msgpack binário.
 
-## Regra crítica de build (Windows)
+## Regra de build
 
-O backend (Bun) resolve `@fluxstack/live-*` de `dist/` (compilado). **Após editar
-`packages/*/src/`, rebuildar antes de testar no app FluxStack.** O frontend Vite
-usa aliases para o source `.ts` direto (não precisa build).
+Dentro do monorepo os pacotes usam uns aos outros pelo `dist/`: depois de editar `packages/*/src/`, refaça o build do que
+mudou antes de testar outro pacote que dependa dele. O app FluxStack ao lado lê o código `.ts` direto, no servidor e no
+navegador, e não precisa de build; a exceção é `@fluxstack/live/build`, que o `vite.config.ts` dele lê de `node_modules`.
 
 ```bash
 cd fluxstack-live
-bun run build:core       # após mudar core/src
-bun run build:client     # após mudar client/src
-bun run build:react      # após mudar react/src
-# Windows: build:adapters usa POSIX & e falha — rode individual:
-cd packages/elysia && bunx tsup
+bun run build            # todos os pacotes, na ordem
+bun run build:core       # um só; também :client, :react, :adapters, :redis, :vue, :cli, :spatial e :plugin-kit
 ```
-
-**Gaps de build conhecidos** (ver `05`): `redis`, `vue`, `spatial-room` **não têm
-script dedicado** no `package.json` raiz e **não entram** no `bun run build`.
-Quem mexer neles tem de rodar `bunx tsup` manual no pacote. → *changes needed* em `05`.
 
 ## Como navegar as specs
 

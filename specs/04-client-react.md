@@ -1,6 +1,6 @@
 # 04 — Client & React
 
-**Pacotes:** `packages/client` (`@fluxstack/live-client`) + `packages/react` (`@fluxstack/live-react`), ambos 0.10.0.
+**Pacotes:** `packages/client` (`@fluxstack/live-client`) + `packages/react` (`@fluxstack/live-react`), ambos 0.12.2.
 **Cobre:** `LiveConnection`, reconexão resiliente, `Live.use()`, `Live.Boundary`/`Live.Status`, connection pool, upload adaptativo.
 
 Separação limpa: `client` é transport-agnostic (connection/rooms/codec); `react`
@@ -75,8 +75,7 @@ counter.$auth.session
 ### 1.6 `Live.Boundary` / `Live.Status` (NOVOS) — `components/LiveBoundary.tsx`
 
 Helpers de UI: `<Live.Boundary>` com slots loading/error/offline; `<Live.Status>`
-pílula de status de conexão. Lógica pura em `resolveBoundarySlot()`. **Não estão
-documentados** fora desta spec (introduzidos em `feat(react): Live.Boundary e Live.Status`).
+pílula de status de conexão. Lógica pura em `resolveBoundarySlot()`. Uso: `packages/react/README.md`.
 
 ### 1.7 Connection pool (fix StrictMode) — `connectionPool.ts:28-107`
 

@@ -29,16 +29,14 @@ código atual + testes). **Não retrabalhe os itais marcados "CORRIGIDO".**
 |---|---|---|---|
 | #8 | `undefined` em `setState` | **PARCIAL** — não vaza mais para o wire (skip), mas **falta** o erro defensivo (`undefined` é no-op silencioso) | `01` FP-3 |
 | #13 | Backpressure FIFO-drop silencioso | **✅ CORRIGIDO (2026-06-10)** — telemetria + resync handler default no `LiveServer` reenvia snapshot assinado; cliente recupera. Testado. | `02` FP-1 |
-| — | Race na eviction de nonce (delete↔mark) + clock-skew | **AINDA PRESENTE** — janela estreita explorável com SignedState capturado | `03` FP-1 |
+| — | Race na eviction de nonce (delete↔mark) + clock-skew | **✅ NÃO PROCEDE** — a rotina é síncrona; o mark ainda assim sobe antes de apagar | `03` FP-1 |
 
 ## ❌ Ainda presentes (design ou não corrigidos)
 
 | Tema | Status | Onde |
 |---|---|---|
 | Broadcast **O(n²)** em sala compartilhada | **trade-off de design** (não bug) — 31× mais lento que salas isoladas | `01` FP-2 / `02` FP-2 |
-| Proxy **shallow** (mutação nested não emite delta) | **limitação conhecida**, sem warn | `01` FP-1 |
-| `LiveAuthContext` permite provider **não-freezado** | tipo permissivo; reabre #2 se mal usado | `03` FP-2 |
-| Whitelist NPM **não enforçada** no `.use()` manual | segurança em camadas inativa na prática | `06` FP-1 |
+| Proxy **shallow** (mutação nested não emite delta) | padrão; `static $options = { recursiveProxy: true }` resolve | `01` FP-1 |
 | ~~`RedisRoomAdapter.publishStateChange` não-atômico~~ | **✅ CORRIGIDO (2026-06-10)** — Lua script atômico; testado com 100 escritas concorrentes | `05` FP-1 |
 | ~~AES-256-CBC **sem autenticação** (state crypto opcional)~~ ✅ migrado para AES-256-GCM | tampering não detectado | `03` FP-3 |
 

@@ -54,7 +54,6 @@ Testes novos: `security/multi-user-authorization`, `security/msgpack-decoder-lim
 
 - Monorepo **maduro** — patches de segurança e performance do bug-hunt de abril
   **majoritariamente aplicados e testados**. Ver `99-status-bugs-historicos.md`.
-- Pacotes novos ainda **sem documentação** fora destas specs: `cli`, `spatial-room`, `plugin-kit`.
 - O gargalo arquitetural dominante continua sendo o **broadcast O(n²)** em sala
   compartilhada (trade-off de design, não bug) — ver `02` e `05` (spatial-room mitiga).
 
@@ -72,6 +71,5 @@ Testes novos: `security/multi-user-authorization`, `security/msgpack-decoder-lim
 | Whitelist NPM enforçada no `.use()` | `06` FP-1 | ✅ |
 
 **Suítes verdes:** core 1209 · redis 45 · cli 6 · client 107 · plugin-kit 7.
-**Ainda abertos** (não-críticos): proxy shallow nested (`01` FP-1), `onEvent` doc (`02` FP-3),
-Vue auto-reconnect (`05` FP-4) e o **O(n²)** arquitetural. (AES-GCM: resolvido — `03` FP-3.)
+**Ainda abertos** (não-críticos): `onEvent` doc (`02` FP-3) e o **O(n²)** arquitetural. (AES-GCM: resolvido — `03` FP-3.)
 Bugs do bug-hunt de abril: ver `99`.

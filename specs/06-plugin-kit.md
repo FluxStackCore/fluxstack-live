@@ -69,16 +69,9 @@ interface Plugin<TConfig> {
 
 ## 2. Pontos de falha (confirmados)
 
-### 🟠 FP-1 — Whitelist NPM não é checada no registro manual (`.use()`)
-`isPluginAllowed()` (`registry.ts:340-373`) só é chamada na **descoberta automática**
-(`:514, :542`), **não** no `registerSync()` (`:267`). Como tudo agora é registro
-manual via `.use()`, a whitelist `PLUGINS_ALLOWED` **nunca é enforçada** em runtime
-— um plugin NPM pode ser `.use()`-d sem estar na whitelist. **Evidência:**
-`registry.ts:267-284, 340-373, 727-759`.
-**Severidade:** 🟠 (a "segurança em camadas" anunciada no CLAUDE.md é, na prática,
-inativa para o caminho real de registro). **Fix:** `registerSync()` deve classificar
-a origem do plugin (built-in/project/npm) e enforçar whitelist para npm — ou remover
-a promessa de whitelist da doc.
+### ⚪ FP-1 — Whitelist NPM no registro manual (`.use()`)  ✅ CORRIGIDO
+`registerSync()` e `register()` chamam `enforceWhitelist()` e recusam com `PLUGIN_NOT_WHITELISTED` um plugin do npm fora de
+`PLUGINS_ALLOWED`. A origem é deduzida do `name` do plugin (`@escopo/...` ou `fluxstack-plugin-*`), não do pacote.
 
 ### 🟡 FP-2 — `PluginClientHooksAPI` shape assumido sem validação
 Plugins (ex.: csrf) assumem que `context.clientHooks.register(hook, code)` existe; se
@@ -94,7 +87,6 @@ adicionados sem restart. **Fix:** suportar registro em runtime (dev experience).
 
 | Prio | Item |
 |---|---|
-| 🟠 | **Enforçar whitelist NPM no `registerSync`/`.use()`** (FP-1) — ou alinhar a doc à realidade (sem auto-discovery, sem enforcement). |
 | 🟡 | Validar `PluginClientHooksAPI` no setup do contexto (FP-2). |
 | 🟡 | Validar que **todas** as `dependencies` declaradas existem no registry após init. |
 | 🟡 | Cleanup do `requestTimings` Map (timer > 60s ou WeakMap) — evita memory leak em apps de alta frequência. |
