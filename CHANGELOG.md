@@ -10,6 +10,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Needs attention when updating
 
+- **core**: a component without `static updatableFields` no longer accepts writes from the browser. Before, every field of `defaultState` was writable: `PROPERTY_UPDATE`, the inherited `setValue` (`$field`, `$set`) and the initial state sent on mount (`Live.use(X, { initialState })`). In each component, write `static updatableFields = ['name', 'email'] as const` with the fields the screen writes, `static mountFields = ['username'] as const` for the ones it only sends when mounting, or `static updatableFields = '*'` to keep every field of `defaultState` writable as before. To find them all at once, start the server outside production: one warning lists every component that has state and neither list (`[live] No 'static updatableFields' in: A, B`); `static updatableFields = []` takes a component that only changes through actions out of it. A refused write answers `PROPERTY_REJECTED` with the line to write, and a value dropped on mount is warned once per field (FluxStackCore/FluxStack#169).
 - **client / react / vue**: the `delta` given to `onStateChange(state, delta)` in the browser may carry `{ $list: { del, set, order, len } }` where it carried an array. The `state` argument is unchanged. `$list` is now a reserved name for a state field.
 - A client that merges `STATE_DELTA` by itself keeps receiving whole lists, as long as it does not send `listOps: true` when it mounts.
 
@@ -24,6 +25,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Changed
 
+- **core**: the `PROPERTY_REJECTED` message and the warning for a value dropped on mount name the component, the field and the line to write in the class, with the fields the list already has: `static updatableFields = ['name', 'email'] as const`. `registry.undeclaredClientWrites()` returns the components listed by the start-up warning.
 - **client / react / vue / cli**: one function applies a state change from the server: `applyDelta(target, delta)` and `applyDeltaInPlace(target, delta)`, exported by `@fluxstack/live-client`. The five copies that existed are gone; nothing changes in behavior. `@fluxstack/live-cli` now depends on `@fluxstack/live-client`.
 
 ### Docs

@@ -10,6 +10,7 @@ interface Message {
 export class ChatRoom extends LiveComponent<typeof ChatRoom.defaultState> {
   static componentName = 'ChatRoom'
   static publicActions = ['sendMessage', 'setUsername', 'joinRoom', 'leaveRoom'] as const
+  static updatableFields = [] as const
   static defaultState = {
     messages: [] as Message[],
     users: [] as string[],

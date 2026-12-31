@@ -4,6 +4,7 @@ export class SharedCounter extends LiveComponent<typeof SharedCounter.defaultSta
   static componentName = 'SharedCounter'
   static singleton = true
   static publicActions = ['increment', 'decrement', 'reset'] as const
+  static updatableFields = [] as const
   static defaultState = {
     count: 0,
     lastServer: '' as string,

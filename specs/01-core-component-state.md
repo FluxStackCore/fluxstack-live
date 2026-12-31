@@ -29,7 +29,7 @@ abstract class LiveComponent<TState, TPrivate> {
   static actionAuth?: LiveActionAuthMap            // auth por action
   static actionSchemas?: Record<string, ZodLike>   // valida payload (safeParse)
   static actionRateLimit?: { maxCalls, windowMs, perAction? }
-  static updatableFields?: readonly string[]       // o que o cliente grava (mount, PROPERTY_UPDATE, setValue)
+  static updatableFields?: readonly string[] | '*' // o que o cliente grava (mount, PROPERTY_UPDATE, setValue); sem a lista, nada; '*' = todo o defaultState
   static mountFields?: readonly string[]           // o que ele define só no mount, além de updatableFields
   static upload?: boolean | { maxSize?, types? }   // sem isto, uploads são recusados (ver 03 §1.5)
   static singleton?: boolean                       // 1 instância p/ todos
@@ -173,6 +173,7 @@ transportes em porta de rede, React e Vue).
 export class Cart extends LiveComponent<typeof Cart.defaultState> {
   static componentName = 'Cart'
   static stateVersion = 2 // aumente quando um campo mudar de tipo ou de sentido
+  static updatableFields = [] as const
   static defaultState = { items: [] as string[] }
 }
 ```

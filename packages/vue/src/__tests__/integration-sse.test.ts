@@ -18,6 +18,7 @@ interface BoardState {
 class VueBoard extends LiveComponent<BoardState> {
   static componentName = 'VueBoard'
   static defaultState: BoardState = { count: 0, owner: 'server', tags: {} }
+  static mountFields = ['owner'] as const
   static publicActions = ['increment', 'tag', 'untag', 'clearOwner', 'fail'] as const
 
   increment(payload: { by?: number } = {}) {

@@ -10,6 +10,10 @@ class Open extends LiveComponent<State> {
   static componentName = 'Open'
   static defaultState = defaults
 }
+class All extends Open {
+  static override componentName = 'All'
+  static updatableFields = '*' as const
+}
 class Limited extends Open {
   static override componentName = 'Limited'
   static updatableFields = ['title'] as const
@@ -38,7 +42,8 @@ afterEach(() => {
 })
 
 async function mountWith(component: string, props: object) {
-  const { server, connect } = await startServer({ components: [Open, Limited, Closed, Named, OnlyMount] })
+  const { server, connect } = await startServer({ components: [Open, All, Limited, Closed, Named, OnlyMount] })
+  warn.mockClear()
   const client = await connect()
   const mount = async (p: object) =>
     ({ ...(server.registry.getComponent(await client.mount(component, p))!.state as State) }) as State
@@ -68,9 +73,45 @@ describe('props do mount', () => {
     expect((await mountWith('OnlyMount', forged)).state).toEqual({ ...defaults, title: 'oi' })
   })
 
-  it('sem listas, valem as chaves de defaultState; desconhecidas e `$` são descartadas', async () => {
-    const { state } = await mountWith('Open', { ...forged, session: { roles: ['admin'] }, $auth: 1, toString: 1 })
+  it('sem listas, o navegador não define campo nenhum, e o aviso traz a linha a escrever', async () => {
+    expect((await mountWith('Open', forged)).state).toEqual(defaults)
+    const text = warn.mock.calls.map((c) => String(c[0])).find((t) => t.includes("'title'"))
+    expect(text).toContain("Mount of 'Open'")
+    expect(text).toContain("static mountFields = ['title'] as const")
+    expect(text).toContain("static updatableFields = ['title'] as const")
+  })
+
+  it("com '*', valem as chaves de defaultState; desconhecidas e `$` são descartadas", async () => {
+    const { state, client } = await mountWith('All', {
+      ...forged,
+      session: { roles: ['admin'] },
+      $auth: 1,
+      toString: 1,
+    })
     expect(state).toEqual(forged)
+
+    const id = await client.mount('All')
+    const write = async (property: string, requestId: string) => {
+      await client.send({ type: 'PROPERTY_UPDATE', componentId: id, property, payload: { value: 1 }, requestId })
+      return client.received.find((m) => m.requestId === requestId)
+    }
+    expect(await write('credits', 'a')).not.toMatchObject({ code: 'PROPERTY_REJECTED' })
+    expect(await write('session', 'b')).toMatchObject({ code: 'PROPERTY_REJECTED' })
+  })
+
+  it('ao ligar, um aviso só lista os componentes sem updatableFields nem mountFields', async () => {
+    const start = () => startServer({ components: [Open, All, Limited, Closed, Named, OnlyMount] })
+    await start()
+    const texts = warn.mock.calls.map((c) => String(c[0])).filter((t) => t.includes("No 'static updatableFields' in"))
+    expect(texts).toHaveLength(1)
+    expect(texts[0]).toContain('in: Open. ')
+    expect(texts[0]).toContain("static updatableFields = ['name'] as const")
+    expect(texts[0]).toContain("static updatableFields = '*'")
+
+    warn.mockClear()
+    vi.stubEnv('NODE_ENV', 'production')
+    await start()
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it('avisa uma vez, só quando descarta um valor diferente do padrão', async () => {
@@ -83,6 +124,9 @@ describe('props do mount', () => {
     const texts = warn.mock.calls.map((c) => String(c[0]))
     expect(texts.filter((t) => t.includes("'isAdmin'"))).toHaveLength(1)
     expect(texts.filter((t) => t.includes('mountFields'))).toHaveLength(3)
+    expect(texts.find((t) => t.includes("'isAdmin'"))).toContain(
+      "static updatableFields = ['title', 'isAdmin'] as const",
+    )
   })
 
   it('não avisa em produção', async () => {

@@ -87,7 +87,7 @@ import { generateLiveComponentsFile } from '../build/index'
 import { generateId as defaultGenerateId } from '../utils/generateId'
 import { errorMessage } from '../utils/errors'
 import { LiveError, errorCode, type AnyLiveErrorCode } from '../protocol/errors'
-import { logError, setLogOutput, type LiveLogOutput } from '../debug/log'
+import { logError, logWarn, setLogOutput, type LiveLogOutput } from '../debug/log'
 
 /** Silêncio que encerra uma conexão com batimento. Abas em segundo plano só batem 1 vez por minuto. */
 const MIN_SILENCE_MS = 120_000
@@ -355,6 +355,16 @@ export class LiveServer {
 
       // Runtime discovery — dynamically import and register all components
       await this.registry.autoDiscoverComponents(this.options.componentsPath)
+    }
+
+    const undeclared = process.env.NODE_ENV === 'production' ? [] : this.registry.undeclaredClientWrites()
+    if (undeclared.length > 0) {
+      logWarn(
+        `[live] No 'static updatableFields' in: ${undeclared.join(', ')}. The browser cannot write any field of their state ` +
+          `(before 0.13.0 it could write all of them). In each class, list the fields the screen writes ` +
+          `(static updatableFields = ['name'] as const), or write 'static updatableFields = []' if it writes none. ` +
+          `static updatableFields = '*' keeps the old behavior.`,
+      )
     }
 
     this.silenceTimer = setInterval(() => this.closeSilent(), SILENCE_CHECK_MS)

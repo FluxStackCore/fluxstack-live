@@ -6,6 +6,7 @@ import type { LiveComponentAuth } from '@fluxstack/live'
 export class ProDashboard extends LiveComponent<typeof ProDashboard.defaultState> {
   static componentName = 'ProDashboard'
   static publicActions = ['getStats'] as const
+  static updatableFields = [] as const
   static defaultState = { stats: { views: 0, revenue: 0 } }
 
   // Custom authorize: only pro or enterprise plans

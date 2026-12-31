@@ -102,7 +102,7 @@ Arquivos: `component/SignedStateRenewer.ts` (throttle), `ComponentRegistry.ts`
   sobrescreve estado vivo de ninguém. O "pior caso" é o cliente voltar a um estado
   seu anterior, equivalente a um mount com aqueles valores. Por isso: **dado
   autoritativo (saldo, permissões, contadores anti-abuso) não pode viver só em
-  `this.state`** (que o cliente já escreve via PROPERTY_UPDATE); use `$private`
+  `this.state`** (o cliente escreve os campos de `updatableFields` via PROPERTY_UPDATE); use `$private`
   (nunca assinado nem restaurado), banco, ou valide em `onRehydrate`.
 - **Por que não há anti-rollback por versão:** rejeitar `version < última emitida`
   quebraria o caso legítimo "a conexão caiu entre o envio da renovação e a

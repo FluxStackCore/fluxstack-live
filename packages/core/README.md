@@ -63,13 +63,13 @@ app.listen(3000)
 
 ## Three kinds of state
 
-| Where           | The browser                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------- |
-| `this.state`    | Reads it. Writes the fields in `updatableFields`, or **any field** if you do not declare the list |
-| `this.$private` | Never sees it                                                                                     |
-| `this.$auth`    | Sees who is logged in. Set by the server's auth provider, cannot be changed                       |
+| Where           | The browser                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| `this.state`    | Reads it. Writes only the fields in `updatableFields`; none if you do not declare the list |
+| `this.$private` | Never sees it                                                                              |
+| `this.$auth`    | Sees who is logged in. Set by the server's auth provider, cannot be changed                |
 
-The list is also valid for the initial state sent by the page (`Live.use(Chat, { initialState })`): the other fields start from `defaultState`. To accept a field only when mounting, use `static mountFields = ['username']`.
+The list is also valid for the initial state sent by the page (`Live.use(Chat, { initialState })`): the other fields start from `defaultState`. To accept a field only when mounting, use `static mountFields = ['username']`. `static updatableFields = '*'` opens every field of `defaultState`, as it was before 0.13.0. A refused write answers `PROPERTY_REJECTED` with the line to write in the class, and outside production the server lists, when it starts, the components that have state and neither list.
 
 ## Who may do what
 
@@ -105,6 +105,7 @@ Files are refused until a component declares that it takes them. Only whoever mo
 ```ts
 export class Avatar extends LiveComponent<typeof Avatar.defaultState> {
   static componentName = 'Avatar'
+  static updatableFields = [] as const
   static defaultState = { url: '' }
   static upload = { maxSize: 5 * 1024 * 1024, types: ['image/*'] } // or `true`
 }

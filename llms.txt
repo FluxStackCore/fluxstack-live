@@ -34,6 +34,7 @@ import { LiveComponent } from '@fluxstack/live'
 
 export class Counter extends LiveComponent<{ count: number }> {
   static componentName = 'Counter'
+  static updatableFields = [] as const
   static defaultState = { count: 0 }
   static publicActions = ['increment', 'decrement'] as const
 

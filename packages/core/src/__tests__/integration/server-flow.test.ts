@@ -13,6 +13,7 @@ import { createMockWS, createAuthenticatedWS, spyOnConsole } from '../helpers'
 class TodoComponent extends LiveComponent<{ items: string[]; count: number }> {
   static componentName = 'Todo'
   static defaultState = { items: [], count: 0 }
+  static mountFields = ['items'] as const
   static publicActions = ['addItem', 'removeItem', 'clear'] as const
   static actionSchemas = {
     addItem: {

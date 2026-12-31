@@ -9,6 +9,7 @@ import { LiveComponent } from '@fluxstack/live'
 
 class Counter extends LiveComponent<typeof Counter.defaultState> {
   static componentName = 'Counter'
+  static updatableFields = [] as const
   static defaultState = { count: 0 }
   static publicActions = ['increment'] as const
 
@@ -198,7 +199,7 @@ Register both: `new LiveServer({ transport, components: [LiveChat], rooms: [Chat
 ## Security
 
 - A browser can call only the methods in `publicActions`.
-- It can write only the fields in `updatableFields`. If you leave that out, every field of `defaultState` is writable, so set it. `static mountFields` adds fields it can set only when mounting.
+- It can write only the fields in `updatableFields`; without the list, none. `static mountFields` adds fields it can set only when mounting.
 - Login, roles, permissions and custom checks go in `static auth` and `static actionAuth`.
 - `static actionSchemas` validates payloads, `static actionRateLimit` limits calls, and `allowedOrigins` restricts who connects.
 - Uploads are refused until a component declares `static upload`.

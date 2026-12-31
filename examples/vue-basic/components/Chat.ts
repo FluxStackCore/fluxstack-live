@@ -25,6 +25,7 @@ function hashColor(name: string): string {
 export class Chat extends LiveComponent<typeof Chat.defaultState> {
   static componentName = 'Chat'
   static publicActions = ['join', 'sendMessage', 'typing'] as const
+  static updatableFields = [] as const
   static defaultState = {
     messages: [] as ChatMessage[],
     username: '',

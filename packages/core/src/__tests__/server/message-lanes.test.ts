@@ -11,6 +11,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 class Counter extends LiveComponent<{ n: number }> {
   static componentName = 'Counter'
   static defaultState = { n: 0 }
+  static updatableFields = ['n'] as const
   static publicActions = ['add', 'addSlowly', 'stuck', 'who'] as const
   add() {
     return ++this.state.n

@@ -17,6 +17,7 @@ interface NotesPrivate {
 export class ProtectedNotes extends LiveComponent<NotesState, NotesPrivate> {
   static componentName = 'ProtectedNotes'
   static publicActions = ['addNote', 'deleteNote', 'getProfile', 'adminClear'] as const
+  static updatableFields = [] as const
   static defaultState: NotesState = { notes: [], totalNotes: 0 }
 
   // Requires auth to mount

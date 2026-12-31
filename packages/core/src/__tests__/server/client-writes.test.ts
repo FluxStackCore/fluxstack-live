@@ -17,6 +17,15 @@ class Profile extends LiveComponent<State> {
   }
 }
 
+class Draft extends LiveComponent<State> {
+  static componentName = 'Draft'
+  static defaultState = { name: '', role: 'user' }
+  static publicActions = ['setValue', 'read'] as const
+  read() {
+    return { ...this.state }
+  }
+}
+
 class Scoreboard extends LiveComponent<{ score: number }> {
   static componentName = 'Scoreboard'
   static singleton = true
@@ -42,6 +51,31 @@ describe('setValue chamado pelo cliente', () => {
     })
     expect(await client.call(id, 'setValue', { key: 'name', value: 'Ana' })).toMatchObject({ success: true })
     expect((await client.call(id, 'read')).result).toEqual({ name: 'Ana', role: 'user' })
+  })
+
+  it('sem updatableFields o navegador não grava campo nenhum, e a recusa traz a linha a escrever', async () => {
+    app = await startServer({ components: [Draft, Profile] })
+    const client = await app.connect()
+    const id = await client.mount('Draft')
+
+    const byAction = await client.call(id, 'setValue', { key: 'name', value: 'Ana' })
+    expect(byAction).toMatchObject({ success: false, code: 'PROPERTY_REJECTED' })
+    expect(byAction.error).toContain("the browser cannot write 'name' of 'Draft'")
+    expect(byAction.error).toContain("static updatableFields = ['name'] as const")
+
+    await client.send({
+      type: 'PROPERTY_UPDATE',
+      componentId: id,
+      property: 'name',
+      payload: { value: 'Ana' },
+      requestId: 'p',
+    })
+    expect(client.received.find((m) => m.requestId === 'p')).toMatchObject({ code: 'PROPERTY_REJECTED' })
+    expect((await client.call(id, 'read')).result).toEqual({ name: '', role: 'user' })
+
+    const other = await client.mount('Profile')
+    const refused = await client.call(other, 'setValue', { key: 'role', value: 'admin' })
+    expect(refused.error).toContain("static updatableFields = ['name', 'role'] as const")
   })
 
   it('uma action do servidor continua gravando qualquer campo', async () => {

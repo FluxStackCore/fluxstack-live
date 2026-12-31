@@ -172,6 +172,23 @@ function withClearedFields(state: object, defaultState: object | undefined): Rec
   return signed
 }
 
+/** Os campos que o navegador pode gravar. Sem `updatableFields`, nenhum. */
+function clientWritableFields(componentClass: LiveComponentClass): readonly string[] {
+  const declared = componentClass.updatableFields
+  if (declared === '*') return Object.keys(componentClass.defaultState ?? {})
+  return declared ?? []
+}
+
+/** A linha a escrever na classe para liberar `field`, com o que a lista já tem. */
+function fieldsLine(
+  list: 'updatableFields' | 'mountFields',
+  current: readonly string[] | '*' | undefined,
+  field: string,
+) {
+  const fields = [...(Array.isArray(current) ? current : []), field].map((name) => `'${name}'`)
+  return `static ${list} = [${fields.join(', ')}] as const`
+}
+
 export class ComponentRegistry {
   private components = new Map<string, AnyLiveComponent>()
   private definitions = new Map<string, ComponentDefinition<Record<string, unknown>>>()
@@ -346,6 +363,24 @@ export class ComponentRegistry {
   registerComponentClass(name: string, componentClass: LiveComponentClass) {
     this.assertRulesMatchActions(name, componentClass)
     this.autoDiscoveredComponents.set(name, componentClass)
+  }
+
+  /**
+   * Componentes com estado e sem `updatableFields` nem `mountFields`: até a 0.12 o navegador
+   * gravava qualquer campo deles. Quem atualiza vê a lista inteira ao ligar, e não um campo
+   * recusado por vez.
+   */
+  undeclaredClientWrites(): string[] {
+    const classes = new Map<string, LiveComponentClass>(this.autoDiscoveredComponents)
+    for (const [name, definition] of this.definitions) classes.set(name, definition.component)
+    return [...classes]
+      .filter(
+        ([, componentClass]) =>
+          componentClass.updatableFields === undefined &&
+          componentClass.mountFields === undefined &&
+          Object.keys(componentClass.defaultState ?? {}).some((field) => !field.startsWith('$')),
+      )
+      .map(([name]) => name)
   }
 
   /** Uma regra com o nome errado não protege nada: melhor não ligar. As herdadas podem sobrar numa subclasse com menos actions. */
@@ -1122,8 +1157,8 @@ export class ComponentRegistry {
    *   2. `$`-prefixed keys are server-only by convention — the client cannot
    *      write them via PROPERTY_UPDATE. The server can still mutate them
    *      via `this.setState({ $x: ... })` since that bypasses this path.
-   *   3. The key must be in EITHER `static updatableFields` (explicit
-   *      allowlist, takes precedence) OR `static defaultState` (default).
+   *   3. The key must be in `static updatableFields`. Without the list nothing
+   *      is writable; `'*'` means every key of `static defaultState`.
    */
   updateProperty(componentId: string, property: string, value: unknown) {
     const component = this.components.get(componentId)
@@ -1144,18 +1179,18 @@ export class ComponentRegistry {
     props: Record<string, unknown>,
   ): Record<string, unknown> {
     const defaults: Record<string, unknown> = { ...componentClass.defaultState, ...definitionState }
-    const { updatableFields, mountFields } = componentClass
-    const allowed = mountFields ? [...mountFields, ...(updatableFields ?? [])] : updatableFields
+    const allowed = [...(componentClass.mountFields ?? []), ...clientWritableFields(componentClass)]
     const accepted: Record<string, unknown> = {}
     for (const [field, value] of Object.entries(props)) {
       const known = Object.hasOwn(defaults, field) && !field.startsWith('$')
-      if (known && (!allowed || allowed.includes(field))) accepted[field] = value
-      else this.warnDroppedProp(componentName, field, value, defaults, known)
+      if (known && allowed.includes(field)) accepted[field] = value
+      else this.warnDroppedProp(componentClass, componentName, field, value, defaults, known)
     }
     return accepted
   }
 
   private warnDroppedProp(
+    componentClass: LiveComponentClass,
     componentName: string,
     field: string,
     value: unknown,
@@ -1171,7 +1206,8 @@ export class ComponentRegistry {
     logWarn(
       `[live] Mount of '${componentName}' ignored the initial value of '${name}' sent by the browser. ` +
         (known
-          ? `To accept it, add the field to 'static mountFields' (only on mount) or 'static updatableFields'.`
+          ? `To accept it only on mount, write in the class: ${fieldsLine('mountFields', componentClass.mountFields, name)}. ` +
+            `To let the browser write it at any time: ${fieldsLine('updatableFields', componentClass.updatableFields, name)}.`
           : `Only fields of 'static defaultState' (and without the '$' prefix) can be sent.`),
     )
   }
@@ -1193,17 +1229,16 @@ export class ComponentRegistry {
     }
 
     // (3) Allowlist check.
-    const explicit = componentClass.updatableFields
-    const defaults = componentClass.defaultState ? Object.keys(componentClass.defaultState) : []
-    const allowed = explicit ?? defaults
-
-    if (!allowed.includes(property)) {
+    if (!clientWritableFields(componentClass).includes(property)) {
+      const name = property.slice(0, 100)
       throw new LiveError(
         'PROPERTY_REJECTED',
-        `PROPERTY_UPDATE rejected: '${property}' is not an updatable field of ` +
+        `PROPERTY_UPDATE rejected: the browser cannot write '${name}' of ` +
           `'${componentClass.componentName || componentClass.name}'. ` +
-          `Allowed: [${allowed.join(', ')}]. ` +
-          `Declare it in 'static defaultState' or 'static updatableFields' to allow client writes.`,
+          (componentClass.updatableFields === '*'
+            ? `'*' covers the fields of 'static defaultState' only.`
+            : `To allow it, write in the class: ${fieldsLine('updatableFields', componentClass.updatableFields, name)}. ` +
+              `Otherwise change the value in an action.`),
       )
     }
   }

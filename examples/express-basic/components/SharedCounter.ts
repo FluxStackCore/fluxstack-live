@@ -5,6 +5,7 @@ const ROOM_ID = 'shared-counter'
 export class SharedCounter extends LiveComponent<typeof SharedCounter.defaultState> {
   static componentName = 'SharedCounter'
   static publicActions = ['increment', 'decrement', 'reset'] as const
+  static updatableFields = [] as const
   static defaultState = {
     count: 0,
     lastUser: null as string | null,

@@ -11,6 +11,7 @@ const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
 class InspCounter extends LiveComponent<{ count: number; meta: Record<string, number> }> {
   static componentName = 'InspCounter'
   static defaultState = { count: 0, meta: {} as Record<string, number> }
+  static mountFields = ['count'] as const
   static publicActions = ['increment', 'mark', 'blast'] as const
 
   increment(payload: { by?: number } = {}) {

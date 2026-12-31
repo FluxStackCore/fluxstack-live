@@ -1851,6 +1851,7 @@ import { LiveComponent } from '@fluxstack/live'
 
 export class Counter extends LiveComponent<{ count: number }> {
   static componentName = 'Counter'
+  static updatableFields = [] as const
   static defaultState = { count: 0 }
   static publicActions = ['increment', 'decrement', 'reset'] as const
 
@@ -1880,6 +1881,7 @@ interface ChatState {
 
 export class ChatRoom extends LiveComponent<ChatState> {
   static componentName = 'ChatRoom'
+  static updatableFields = [] as const
   static defaultState = { messages: [], userCount: 0 }
   static publicActions = ['sendMessage'] as const
 
@@ -1918,6 +1920,7 @@ import { LiveComponent } from '@fluxstack/live'
 
 export class AdminPanel extends LiveComponent<{ stats: Record<string, number> }> {
   static componentName = 'AdminPanel'
+  static updatableFields = [] as const
   static defaultState = { stats: {} }
   static publicActions = ['refreshStats', 'deleteUser'] as const
 
@@ -1949,6 +1952,7 @@ import { z } from 'zod'
 
 export class UserProfile extends LiveComponent<{ name: string; email: string }> {
   static componentName = 'UserProfile'
+  static updatableFields = [] as const
   static defaultState = { name: '', email: '' }
   static publicActions = ['updateProfile'] as const
 
@@ -1979,6 +1983,7 @@ interface GameState {
 
 export class GameEntity extends LiveComponent<GameState> {
   static componentName = 'GameEntity'
+  static updatableFields = [] as const
   static defaultState = { x: 0, y: 0, health: 100 }
   static publicActions = ['move'] as const
 

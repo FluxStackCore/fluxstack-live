@@ -5,7 +5,7 @@
 // controlled value).
 //
 // Fix in ComponentRegistry.updateProperty:
-//   1. Whitelist keys via `static defaultState` OR `static updatableFields`.
+//   1. Only the keys of `static updatableFields` are writable; without the list, none.
 //   2. Always reject prototype-pollution keys.
 //   3. Always reject `$`-prefixed keys (server-only convention).
 
@@ -36,6 +36,7 @@ vi.mock('../../debug/LiveLogger', () => ({
 class Counter extends LiveComponent<{ count: number; label: string }> {
   static componentName = 'Counter'
   static defaultState = { count: 0, label: 'hits' }
+  static updatableFields = ['count', 'label'] as const
   static publicActions = ['bump'] as const
   bump() {
     this.setState({ count: (this.state as any).count + 1 })
@@ -81,7 +82,7 @@ afterEach(() => {
 })
 
 describe('PROPERTY_UPDATE — injection defense', () => {
-  it('allows updating a key declared in defaultState', async () => {
+  it('allows updating a key declared in updatableFields', async () => {
     const registry = createTestRegistry()
     registry.registerComponentClass('Counter', Counter as any)
     const ws = createMockWS()
@@ -100,7 +101,7 @@ describe('PROPERTY_UPDATE — injection defense', () => {
 
     // 🎯 Attack: try to inject `session` (would otherwise pollute state.session.id).
     expect(() => registry.updateProperty(componentId, 'session', { id: 'admin-1', roles: ['admin'] })).toThrow(
-      /not an updatable field/,
+      /cannot write 'session'/,
     )
     const comp = (registry as any).components.get(componentId)
     expect((comp.state as any).session).toBeUndefined()
@@ -137,15 +138,15 @@ describe('PROPERTY_UPDATE — injection defense', () => {
     const { componentId } = await registry.mountComponent(ws, 'CounterWithAllowlist')
 
     expect(() => registry.updateProperty(componentId, 'count', 5)).not.toThrow()
-    expect(() => registry.updateProperty(componentId, 'secret', 'leaked')).toThrow(/not an updatable field/)
-    expect(() => registry.updateProperty(componentId, 'label', 'changed')).toThrow(/not an updatable field/)
+    expect(() => registry.updateProperty(componentId, 'secret', 'leaked')).toThrow(/cannot write 'secret'/)
+    expect(() => registry.updateProperty(componentId, 'label', 'changed')).toThrow(/cannot write 'label'/)
 
     const comp = (registry as any).components.get(componentId)
     expect((comp.state as any).secret).toBe('safe')
     expect((comp.state as any).label).toBe('hits')
   })
 
-  it('rejection error message lists the allowed fields (helpful for devs)', async () => {
+  it('rejection error message has the line to write in the class (helpful for devs)', async () => {
     const registry = createTestRegistry()
     registry.registerComponentClass('Counter', Counter as any)
     const ws = createMockWS()
@@ -155,9 +156,8 @@ describe('PROPERTY_UPDATE — injection defense', () => {
       registry.updateProperty(componentId, 'nope', 1)
       throw new Error('should have thrown')
     } catch (err: any) {
-      expect(err.message).toContain('count')
-      expect(err.message).toContain('label')
-      expect(err.message).toContain('updatableFields')
+      expect(err.message).toContain("'nope' of 'Counter'")
+      expect(err.message).toContain("static updatableFields = ['count', 'label', 'nope'] as const")
     }
   })
 

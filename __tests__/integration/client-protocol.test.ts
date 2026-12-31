@@ -50,6 +50,7 @@ class RoomUser extends LiveComponent<{ name: string }> {
 class Tally extends LiveComponent<{ count: number }> {
   static componentName = 'Tally'
   static defaultState = { count: 0 }
+  static mountFields = ['count'] as const
   static publicActions = ['increment'] as const
   static upload = true
   increment() {

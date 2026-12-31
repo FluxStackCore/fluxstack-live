@@ -39,7 +39,7 @@ export type AnyLiveComponent = LiveComponent<object, object, object>
 export interface LiveComponentStatics {
   componentName?: string
   defaultState?: object
-  updatableFields?: readonly string[]
+  updatableFields?: readonly string[] | '*'
   mountFields?: readonly string[]
   upload?: boolean | LiveComponentUpload
   publicActions?: readonly string[]
@@ -114,9 +114,13 @@ export abstract class LiveComponent<
 
   /**
    * Campos que o cliente pode escrever, no estado inicial (`Live.use(X, { initialState })`)
-   * e depois de montado. Quando ausente, vale a lista de chaves de `defaultState`.
+   * e depois de montado. Sem a lista, ele não escreve campo nenhum. `'*'` libera todos
+   * os campos de `defaultState`.
+   *
+   * @example
+   * static updatableFields = ['name', 'email'] as const
    */
-  static updatableFields?: readonly string[]
+  static updatableFields?: readonly string[] | '*'
 
   /**
    * Campos que o cliente pode definir só ao montar, além de `updatableFields`.

@@ -11,6 +11,7 @@ import { createMockWS, spyOnConsole } from '../helpers'
 class Notes extends LiveComponent<{ text: string }> {
   static componentName = 'Notes'
   static defaultState = { text: '' }
+  static mountFields = ['text'] as const
   static publicActions = [] as const
 }
 
