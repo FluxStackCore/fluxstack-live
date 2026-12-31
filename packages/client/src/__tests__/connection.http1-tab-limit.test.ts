@@ -229,4 +229,68 @@ describe('limite de abas em HTTP/1.1', () => {
     expect(opened).toEqual([])
     expect(locks.held.size).toBe(0)
   })
+
+  it("'auto' que desceu para SSE e voltou ao WebSocket solta a vaga", async () => {
+    page('http/1.1')
+    const tab = await openTab({ transport: 'auto' })
+    expect(tab.state.transport).toBe('websocket')
+    up.delete('websocket')
+    dropLast()
+    await wait(200_000)
+    expect(tab.state.transport).toBe('sse')
+    expect(locks.held.size).toBe(1)
+
+    up.add('websocket')
+    dropLast()
+    await wait(60_000)
+    expect(tab.state.transport).toBe('websocket')
+    expect(locks.held.size).toBe(0)
+  })
+
+  it('disconnect() e connect() seguidos na 4ª aba: continua em SSE', async () => {
+    page('http/1.1')
+    for (let i = 0; i < 4; i++) await openTab()
+    tabs[3]!.disconnect()
+    tabs[3]!.connect()
+    await wait(50)
+    expect(tabs[3]!.state.transport).toBe('sse')
+  })
+
+  it('desconectar enquanto pede a vaga não a deixa presa', async () => {
+    page('http/1.1')
+    const tab = new LiveConnection({ url: 'wss://site.test/api/live/ws', transport: ['sse', 'http'] })
+    tabs.push(tab)
+    tab.disconnect()
+    await wait(50)
+    expect(locks.held.size).toBe(0)
+    tab.connect()
+    await wait(50)
+    expect(tab.state.transport).toBe('sse')
+    tab.reconnect()
+    await wait(500)
+    expect(tab.state.transport).toBe('sse')
+    expect(locks.held.size).toBe(1)
+    tab.destroy()
+    await wait(50)
+    expect(locks.held.size).toBe(0)
+  })
+
+  it('Web Locks que recusa o pedido: conecta como antes', async () => {
+    page('http/1.1')
+    vi.stubGlobal('navigator', { locks: { request: () => Promise.reject(new Error('SecurityError')) } })
+    const tab = await openTab()
+    await wait(50)
+    expect(tab.state.transport).toBe('sse')
+  })
+
+  it('dez quedas seguidas não acumulam vagas', async () => {
+    page('http/1.1')
+    const tab = await openTab()
+    for (let i = 0; i < 10; i++) {
+      dropLast()
+      await wait(20_000)
+    }
+    expect(tab.state.transport).toBe('sse')
+    expect(locks.held.size).toBe(1)
+  })
 })

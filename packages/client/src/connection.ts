@@ -516,6 +516,8 @@ export class LiveConnection {
         onOpen: () => {
           if (this.transport !== transport) return
           opened = true
+          // Voltou a um transporte que não prende conexão ('auto' que tinha descido): a vaga é de outra aba.
+          if (mode !== 'sse' && mode !== 'http') this.freeStreamSlot()
           this.proven.add(mode)
           this.autoWsFailures = 0
           this.log('Connected', { transport: transport.kind })
