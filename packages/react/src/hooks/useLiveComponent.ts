@@ -47,7 +47,7 @@ import type {
   WebSocketResponse,
 } from '@fluxstack/live'
 import { generateId } from '@fluxstack/live-client'
-import { computeStatus, notReadyError as makeNotReadyError } from './readiness'
+import { computeStatus, isReady, notReadyError as makeNotReadyError } from './readiness'
 import { PendingFields } from './pendingFields'
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -96,7 +96,8 @@ export interface LiveComponentProxy<
   readonly $connected: boolean
   /**
    * `true` when the component has finished its server-side mount handshake
-   * and is safe to call actions on (equivalent to `$status === 'synced'`).
+   * and is safe to call actions on: `$status === 'synced'`, or `'error'` after a refused
+   * action or field, which leaves the component mounted.
    *
    * Prefer `$ready` over `$connected` as an action gate: `$connected` only
    * reflects the underlying WebSocket and may be `true` during the brief
@@ -1047,14 +1048,8 @@ export function useLiveComponent<
   }, [unmount])
 
   // ===== Status =====
-  const getStatus = () =>
-    computeStatus({
-      connected,
-      rehydrating,
-      loading,
-      error,
-      componentId,
-    })
+  const readiness = { connected, rehydrating, loading, error, componentId }
+  const getStatus = () => computeStatus(readiness)
 
   // ===== Proxy =====
   const proxy = useMemo(() => {
@@ -1071,7 +1066,7 @@ export function useLiveComponent<
           case '$connected':
             return connected
           case '$ready':
-            return getStatus() === 'synced'
+            return isReady(readiness)
           case '$loading':
             return loading
           case '$error':

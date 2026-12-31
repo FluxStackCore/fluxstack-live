@@ -129,7 +129,7 @@ export function Presence() {
 | `loading`      | The mount request is on its way                           |
 | `mounting`     | Connected, waiting for the server to create the component |
 | `synced`       | Ready: `$ready` is `true`                                 |
-| `error`        | The mount failed                                          |
+| `error`        | The mount failed, or the server refused an action or a field. In the second case the component is still there and `$ready` stays `true` |
 
 ## Forms
 

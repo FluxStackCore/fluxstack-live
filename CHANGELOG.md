@@ -26,6 +26,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Changed
 
+- **react**: `$ready` stays `true` after the server refuses an action or a field. It was `$status === 'synced'`, and `$status` stays in `'error'` until the next accepted write, so a form that disabled its buttons with `$ready` was stuck after the first refusal. It is now `true` whenever the component is mounted. `$status` did not change.
 - **core**: `static updatableFields` is enough for the browser to write a field. The inherited `setValue`, used by `$field` and `$set`, no longer has to be in `publicActions`; it is still refused for every other field, with the line to write. `onAction`, `actionRateLimit` and `actionSchemas` apply to it as before. Components that list `setValue` keep working, and a `setValue` of your own is a regular action: it needs `publicActions`.
 - **client**: `component.set()` of `testLive` sends what `$field` sends. It used another message, so a test passed on a component whose fields the page could not write.
 - **core**: the `PROPERTY_REJECTED` message and the warning for a value dropped on mount name the component, the field and the line to write in the class, with the fields the list already has: `static updatableFields = ['name', 'email'] as const`. `registry.undeclaredClientWrites()` returns the components listed by the start-up warning.

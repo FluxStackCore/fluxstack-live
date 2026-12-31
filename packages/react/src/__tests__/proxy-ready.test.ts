@@ -5,7 +5,7 @@
 //
 //   1. $ready appears in the RESERVED_PROPS set (otherwise it would be
 //      interpreted as a server action and any access would fire a CALL_ACTION).
-//   2. The hook source maps $ready to `getStatus() === 'synced'` — and not
+//   2. The hook source maps $ready to `isReady()` — and not
 //      something like `connected`, which would re-introduce the #35 bug.
 //   3. $ready appears in the ownKeys list returned by the proxy.
 //
@@ -25,15 +25,13 @@ describe('$ready proxy contract (#35)', () => {
     expect(_RESERVED_PROPS.has('$ready')).toBe(true)
   })
 
-  it('is mapped to status === "synced" inside the proxy get handler', () => {
-    // Look for `case '$ready': return ... 'synced'` — the exact mapping that
-    // makes $ready the correct action gate. If someone rewires this to
+  it('is mapped to isReady() inside the proxy get handler', () => {
+    // isReady() is what makes $ready the correct action gate. If someone rewires this to
     // `connected`, the #35 bug returns and this test fails.
     const m = HOOK_SRC.match(/case\s+['"]\$ready['"]\s*:\s*return\s+([^\n]+)/)
     expect(m, 'proxy switch must have a case for $ready').not.toBeNull()
     const expr = m![1]!
-    expect(expr).toContain("'synced'")
-    expect(expr).toContain('getStatus()')
+    expect(expr).toContain('isReady(')
   })
 
   it('appears in the ownKeys list so it is enumerable', () => {
@@ -60,9 +58,7 @@ describe('$ready proxy contract (#35)', () => {
 })
 
 describe('$ready ↔ readiness helper consistency (#35)', () => {
-  // The hook computes $ready via `getStatus() === 'synced'`. The standalone
-  // helper `isReady()` must agree, so any test of one is meaningful for the
-  // other. This is a sanity check that the helper exports exist.
+  // Sanity check that the helper exports exist.
   it('exports computeStatus and isReady', async () => {
     const mod = await import('../hooks/readiness')
     expect(typeof mod.computeStatus).toBe('function')
@@ -76,13 +72,20 @@ describe('$ready ↔ readiness helper consistency (#35)', () => {
     expect(isReady(inputs)).toBe(true)
   })
 
-  it('isReady is false in every non-synced status', async () => {
+  it('isReady stays true after a refused action: the component is still mounted', async () => {
+    const { computeStatus, isReady } = await import('../hooks/readiness')
+    const refused = { connected: true, rehydrating: false, loading: false, error: 'x', componentId: 'c-1' }
+    expect(computeStatus(refused)).toBe('error')
+    expect(isReady(refused)).toBe(true)
+    expect(isReady({ ...refused, componentId: null })).toBe(false) // the mount itself failed
+  })
+
+  it('isReady is false in every other non-synced status', async () => {
     const { isReady } = await import('../hooks/readiness')
     const cases = [
       { connected: false, rehydrating: false, loading: false, error: null, componentId: 'c-1' },
       { connected: true, rehydrating: true, loading: false, error: null, componentId: 'c-1' },
       { connected: true, rehydrating: false, loading: true, error: null, componentId: 'c-1' },
-      { connected: true, rehydrating: false, loading: false, error: 'x', componentId: 'c-1' },
       { connected: true, rehydrating: false, loading: false, error: null, componentId: null },
     ]
     for (const c of cases) expect(isReady(c)).toBe(false)

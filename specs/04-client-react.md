@@ -77,7 +77,7 @@ counter.$status          // 'synced'|'mounting'|'connecting'|'reconnecting'|'loa
 counter.$auth.session
 ```
 
-> **`$connected` ≠ pronto.** Faça gate de actions em **`$ready`** (= `$status === 'synced'`).
+> **`$connected` ≠ pronto.** Faça gate de actions em **`$ready`**: o componente está montado no servidor.
 > Chamar action entre WS-aberto e mount-concluído lança erro. `:777-865`.
 
 > **Actions recebem UM único payload (issue #49).** `counter.spawn(a, b)` encaminha só
@@ -122,8 +122,8 @@ entrega o estado inicial como `getServerSnapshot`.
 | `$field`, `$set`, `comp.x = v` | o valor aparece já e é enviado assim que montar |
 | `$sync()` | rejeita (`NOT_CONNECTED`/`NOT_MOUNTED`) se houver campo pendente; o valor sai quando montar |
 
-Para habilitar botões use `$componentId !== null`: `$ready` também fica `false` depois de um
-erro de action (`$status === 'error'`), com o componente ainda montado.
+Para habilitar botões use `$ready`. Um erro de action deixa `$status === 'error'`, mas o componente continua
+montado e `$ready` continua `true`: dá para tentar de novo.
 
 ### 1.8.1 Campos pendentes — `react/src/hooks/pendingFields.ts`
 
@@ -134,7 +134,7 @@ Um lugar só guarda o que foi alterado e ainda não foi aceito, e todo envio pas
 - **Ao desmontar ou trocar de sala** sai tudo menos o `manual`, e só depois `COMPONENT_UNMOUNT`.
 - Cada valor leva a **sala** em que foi digitado e nunca vai para o componente de outra.
 - **Aceito** → o campo volta a mostrar o estado (que o servidor pode ter corrigido).
-  **Recusado** → idem, com `$error`; `$sync()` rejeita. `$error` some (e `$ready` volta) quando um envio posterior é
+  **Recusado** → idem, com `$error`; `$sync()` rejeita. `$error` some (e `$status` volta a `synced`) quando um envio posterior é
   aceito ou o componente é retomado depois de uma queda.
 - **`CONNECTION_LOST`, `NOT_CONNECTED`, `TIMEOUT`, `RATE_LIMITED`** → o valor continua na tela e sai ao remontar ou
   antes da próxima action. `RATE_LIMITED` também tenta sozinho em 1, 2, 4, 8 e 16 s. Vale a **última escrita**: substitui o que outra pessoa gravou no intervalo.

@@ -34,9 +34,15 @@ export function computeStatus(s: StatusInputs): LiveStatus {
   return 'synced'
 }
 
-/** Convenience: `$ready` boolean exposed on the proxy. */
+/**
+ * `$ready` boolean exposed on the proxy: mounted on the server, so actions can be called.
+ *
+ * Not the same as `$status === 'synced'`: an action or a field the server refused leaves
+ * `$status` in 'error' with the component still mounted, and whoever disables buttons with
+ * `$ready` must be able to try again.
+ */
 export function isReady(s: StatusInputs): boolean {
-  return computeStatus(s) === 'synced'
+  return s.connected && !s.rehydrating && !s.loading && s.componentId !== null
 }
 
 /**
