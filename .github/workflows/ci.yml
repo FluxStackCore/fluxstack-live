@@ -2,8 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # Os branches de versão também: o que vai para a main já chega conferido.
+    branches: [main, 'versao-*']
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
