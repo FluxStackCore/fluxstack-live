@@ -63,8 +63,17 @@ let locks: ReturnType<typeof fakeLocks>
 const tabs: LiveConnection[] = []
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
-function page(protocol: string, withLocks = true) {
-  vi.stubGlobal('performance', { getEntriesByType: () => [{ nextHopProtocol: protocol }] })
+/** `resources`: protocolo dos arquivos do site que vieram da rede (a página do cache não diz o seu). */
+function page(protocol: string, withLocks = true, resources: string[] = []) {
+  vi.stubGlobal('performance', {
+    getEntriesByType: (type: string) =>
+      type === 'navigation'
+        ? [{ nextHopProtocol: protocol }]
+        : [
+            { name: 'https://cdn.outro.test/lib.js', nextHopProtocol: 'h2' },
+            ...resources.map((nextHopProtocol, i) => ({ name: `https://site.test/assets/${i}.js`, nextHopProtocol })),
+          ],
+  })
   vi.stubGlobal('location', { host: 'site.test', hostname: 'site.test', protocol: 'https:' })
   vi.stubGlobal('navigator', withLocks ? { locks } : {})
 }
@@ -100,6 +109,23 @@ describe('limite de abas em HTTP/1.1', () => {
     ])
     expect(tabs.every((tab) => tab.state.connected)).toBe(true)
     expect(locks.held.size).toBe(4)
+  })
+
+  it.each([
+    ['e nada mais diz o protocolo', []],
+    ['e os arquivos do site também', ['', '']],
+    ['e um arquivo do site veio por HTTP/1.1', ['', 'http/1.1']],
+  ])('página vinda do cache do navegador não diz o protocolo, %s: o limite vale', async (_what, resources) => {
+    page('', true, resources)
+    for (let i = 0; i < 6; i++) await openTab()
+    expect(tabs.map((tab) => tab.state.transport)).toEqual(['sse', 'sse', 'sse', 'sse', 'websocket', 'websocket'])
+  })
+
+  it('página vinda do cache, e um arquivo do site veio por HTTP/2: nenhuma vaga é pedida', async () => {
+    page('', true, ['', 'h2'])
+    for (let i = 0; i < 6; i++) await openTab()
+    expect(tabs.map((tab) => tab.state.transport)).toEqual(Array<string>(6).fill('sse'))
+    expect(locks.asked).toEqual([])
   })
 
   it('fechar uma das 4 primeiras libera a vaga para a próxima aba', async () => {

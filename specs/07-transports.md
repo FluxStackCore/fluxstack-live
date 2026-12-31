@@ -187,9 +187,12 @@ new LiveConnection({ transport })
 Em HTTP/1.1 o navegador abre no máximo 6 conexões por site, somando todas as abas, e cada aba em SSE
 ou long-polling prende uma: com 6 abas abertas a 7ª nunca carregava. WebSocket não entra nessa conta.
 
-O `LiveConnection` resolve sozinho. Antes de abrir SSE ou long-polling, se a página veio por HTTP/1.1
-(`performance.getEntriesByType('navigation')[0].nextHopProtocol`), a aba tenta pegar uma de 4 vagas
-pela Web Locks API (`fluxstack-live-stream-1..4`, `ifAvailable`). O navegador solta a vaga quando a
+O `LiveConnection` resolve sozinho. Antes de abrir SSE ou long-polling, a menos que a página tenha
+vindo por HTTP/2 ou 3, a aba tenta pegar uma de 4 vagas pela Web Locks API
+(`fluxstack-live-stream-1..4`, `ifAvailable`). O protocolo vem de
+`performance.getEntriesByType('navigation')[0].nextHopProtocol`; página servida do cache do navegador
+(304, botão voltar) não o informa, e aí vale o de um arquivo do mesmo endereço que veio da rede. Sem
+saber, conta como HTTP/1.1: errar para esse lado só troca SSE por WebSocket numa aba. O navegador solta a vaga quando a
 aba fecha; as abas não conversam entre si.
 
 - Com vaga: nada muda. A queda da conexão não solta a vaga; `disconnect()` e `destroy()` soltam.

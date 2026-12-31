@@ -131,10 +131,11 @@ export interface LiveConnectionOptions {
   /** Enable debug logging. Default: false */
   debug?: boolean | undefined
   /**
-   * On a page served over HTTP/1.1 the browser opens at most 6 connections to a site, all tabs
-   * together, and each tab on SSE or long-polling holds one: the 7th tab would never load. With this
-   * on, at most 4 tabs of the site keep a streaming connection and the others use WebSocket, which
-   * does not count against that limit. Nothing changes over HTTP/2 or with a custom transport.
+   * Over HTTP/1.1 the browser opens at most 6 connections to a site, all tabs together, and each
+   * tab on SSE or long-polling holds one: the 7th tab would never load. With this on, at most 4 tabs
+   * of the site keep a streaming connection and the others use WebSocket, which does not count
+   * against that limit. Nothing changes when the page came over HTTP/2 or 3, or with a custom
+   * transport.
    * Default: true
    */
   http1TabLimit?: boolean | undefined
@@ -161,6 +162,22 @@ async function takeStreamSlot(): Promise<(() => void) | null> {
     if (release) return release
   }
   return null
+}
+
+/**
+ * Por qual protocolo a página veio: `http/1.1`, `h2`, `h3`, ou `''` quando o navegador não diz. Uma
+ * página servida do cache do navegador (304, voltar) não diz; aí vale o de um arquivo do mesmo
+ * endereço que tenha vindo da rede. Sem saber, conta como HTTP/1.1: errar para esse lado só troca
+ * SSE por WebSocket numa aba; errar para o outro deixa a 7ª aba sem carregar.
+ */
+function pageProtocol(): string {
+  const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
+  if (navigation?.nextHopProtocol) return navigation.nextHopProtocol
+  const origin = `${location.protocol}//${location.host}/`
+  const fromNetwork = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).find(
+    (entry) => entry.nextHopProtocol && entry.name.startsWith(origin),
+  )
+  return fromNetwork?.nextHopProtocol ?? ''
 }
 
 /** Auth state exposed to the client */
@@ -462,7 +479,7 @@ export class LiveConnection {
 
   /**
    * Só quando a conexão que vai abrir prende uma das 6 do site: SSE ou long-polling, numa página
-   * em HTTP/1.1, para o mesmo endereço da página. Web Locks pede contexto seguro: num site em
+   * que não veio por HTTP/2 ou 3, para o mesmo endereço da página. Web Locks pede contexto seguro: num site em
    * `http://` que não é `localhost` ela não existe, e nada muda.
    */
   private needsStreamSlot(): boolean {
@@ -471,8 +488,8 @@ export class LiveConnection {
     if (typeof navigator === 'undefined' || typeof navigator.locks?.request !== 'function') return false
     if (typeof performance === 'undefined' || typeof location === 'undefined') return false
     try {
-      const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
-      if (navigation?.nextHopProtocol !== 'http/1.1') return false
+      // h2 e h3 não têm o limite de 6 conexões.
+      if (/^h[23]/.test(pageProtocol())) return false
       const endpoint = this.activeMode === 'sse' ? this.endpoints.sseUrl : this.endpoints.httpUrl
       return new URL(endpoint, location.href).host === location.host
     } catch {
