@@ -44,6 +44,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ### Fixed
 
+- **client / react**: a `sendBinaryDelta()` that reached the browser before the component was registered there was lost, and the field stayed old until its next change. It now waits with the other messages, in order. In the plain client, `setBinaryDecoder()` can be called before mounting, and should be.
 - **client / react**: right after a component mounted or came back from a lost connection, the state of a room could go back in time and stay there. A change that arrived before React registered the component was applied first, and the older state sent on joining was put over it: someone stayed "typing" on one screen only. Messages kept for a component are now delivered in the order the server sent them, also when the same singleton is used twice on the page (#51).
 - **react**: a field typed again while its previous value was still being refused left that refusal in `$error` for good, even with the new value accepted.
 - **react / vue**: a component unmounted because the user lost a role comes back by itself when the role is given back (`refreshAuth`). It stayed in `AUTH_DENIED` until the page was reloaded, because the retry looked only at who is logged in. The retry is a normal mount: the server checks `static auth` again.

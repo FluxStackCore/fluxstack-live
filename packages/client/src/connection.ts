@@ -325,8 +325,8 @@ export class LiveConnection {
   private unrouted = new Map<string, { at: number; messages: (WebSocketResponse | Uint8Array)[] }>()
   /** Usos já montados que ainda vão registrar o callback, na ordem das respostas do servidor. */
   private awaitingCallback = new Map<string, { at: number; messages: (WebSocketResponse | Uint8Array)[] }[]>()
-  /** Quadro de sala guardado -> quem já o recebeu, para não receber de novo na entrega. */
-  private roomFrameTakenBy = new WeakMap<Uint8Array, Set<(frame: Uint8Array) => void | boolean>>()
+  /** Quadro binário guardado -> quem já o recebeu, para não receber de novo na entrega. */
+  private frameTakenBy = new WeakMap<Uint8Array, Set<(frame: Uint8Array) => void | boolean>>()
   private stateListeners = new Set<StateChangeCallback>()
   private _state: LiveConnectionState = {
     connected: false,
@@ -1119,31 +1119,31 @@ export class LiveConnection {
   private handleBinaryMessage(buffer: Uint8Array): void {
     if (buffer.length < 3) return
 
+    // 0x01 (sendBinaryDelta), 0x02 (evento de sala) e 0x03 (estado de sala): [tipo][tamanho do id:u8][id][...]
     const frameType = buffer[0]
-
-    if (frameType === 0x01) {
-      // BINARY_STATE_DELTA: [0x01][idLen:u8][compId:utf8][payload]
-      const idLen = buffer[1]
-      if (idLen === undefined || buffer.length < 2 + idLen) return
-      const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + idLen))
-      const payload = buffer.subarray(2 + idLen)
-
-      for (const { callback } of this.binaryCallbacks.get(componentId) ?? []) deliver(callback, payload)
-    } else if (frameType === 0x02 || frameType === 0x03) {
-      // BINARY_ROOM_EVENT (0x02) or BINARY_ROOM_STATE (0x03): mesmo cabeçalho de id.
-      // Route to all registered room binary handlers (RoomManager instances)
-      const claimed = this.deliverRoomFrame(buffer)
-      // Guardado na mesma fila do JSON: a ordem entre os dois é a do servidor.
-      const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + (buffer[1] ?? 0)))
-      const awaiting = this.keepForAwaiting(componentId, buffer)
-      if (!claimed && !awaiting && !this.componentCallbacks.has(componentId)) this.bufferUnrouted(componentId, buffer)
-    }
+    const idLen = buffer[1]
+    if (frameType === undefined || frameType < 0x01 || frameType > 0x03) return
+    if (idLen === undefined || buffer.length < 2 + idLen) return
+    const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + idLen))
+    const claimed = this.deliverFrame(buffer, componentId)
+    // Guardado na mesma fila do JSON: a ordem entre os dois é a do servidor.
+    const awaiting = this.keepForAwaiting(componentId, buffer)
+    if (!claimed && !awaiting && !this.componentCallbacks.has(componentId)) this.bufferUnrouted(componentId, buffer)
   }
 
   /** `true` se o quadro é do componente de alguém que escuta. Quem já o recebeu não o recebe de novo. */
-  private deliverRoomFrame(frame: Uint8Array): boolean {
-    const taken = this.roomFrameTakenBy.get(frame) ?? new Set()
-    this.roomFrameTakenBy.set(frame, taken)
+  private deliverFrame(frame: Uint8Array, componentId: string): boolean {
+    const taken = this.frameTakenBy.get(frame) ?? new Set()
+    this.frameTakenBy.set(frame, taken)
+    if (frame[0] === 0x01) {
+      const payload = frame.subarray(2 + (frame[1] ?? 0))
+      for (const { callback } of this.binaryCallbacks.get(componentId) ?? []) {
+        if (taken.has(callback)) continue
+        taken.add(callback)
+        deliver(callback, payload)
+      }
+      return taken.size > 0
+    }
     let claimed = false
     for (const callback of this.roomBinaryHandlers) {
       if (taken.has(callback)) continue
@@ -1183,14 +1183,14 @@ export class LiveConnection {
         for (const msg of buffered.messages) {
           // O callback pode ter sido removido por uma mensagem anterior.
           if (!registration.active()) break
-          if (msg instanceof Uint8Array) this.deliverRoomFrame(msg)
+          if (msg instanceof Uint8Array) this.deliverFrame(msg, componentId)
           else deliver(callback, msg)
         }
       }
     }
     for (const msg of this.usesAwaitingCallback(componentId).shift()?.messages ?? []) {
       if (!registration.active()) break
-      if (msg instanceof Uint8Array) this.deliverRoomFrame(msg)
+      if (msg instanceof Uint8Array) this.deliverFrame(msg, componentId)
       else deliver(callback, msg)
     }
     return () => {

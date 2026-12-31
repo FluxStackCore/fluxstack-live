@@ -99,6 +99,30 @@ afterEach(async () => {
   await server.shutdown()
 })
 
+describe('React: sendBinaryDelta', () => {
+  it('o que chega entre o render e o registro não se perde', async () => {
+    let early: ((componentId: string) => void) | null = (componentId) => {
+      early = null
+      const id = new TextEncoder().encode(componentId)
+      links[0]!.deliver(new Uint8Array([0x01, id.length, ...id, 7]))
+    }
+    function Binary() {
+      const counter = useLiveComponent<CounterState>(
+        'Counter',
+        { count: 0, tags: {} },
+        { binaryDecoder: (payload) => ({ count: payload[0] }) },
+      )
+      live.Counter = counter as unknown as Live
+      if (counter.$componentId) early?.(counter.$componentId)
+      return null
+    }
+    await render(<Binary />)
+    await until(() => mounted('Counter'))
+    await settle()
+    expect(live.Counter!.count).toBe(7)
+  })
+})
+
 describe('React: upload', () => {
   it('useLiveChunkedUpload envia pelo componente montado, também depois de uma queda', async () => {
     let upload!: ReturnType<typeof useLiveChunkedUpload>

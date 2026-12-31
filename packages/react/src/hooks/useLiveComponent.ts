@@ -789,6 +789,26 @@ export function useLiveComponent<
     const sync = stateSync(() => {
       sendMessage(clientMessages.sync(componentId)).catch(() => {})
     })
+    // Register binary handler if a binaryDecoder is provided. Before registerComponent,
+    // which delivers what arrived earlier (read via ref so
+    // swapping the decoder does not force re-registration).
+    let unregisterBinary: (() => void) | undefined
+    if (binaryDecoderRef.current) {
+      unregisterBinary = registerBinaryHandler(componentId, (payload: Uint8Array) => {
+        try {
+          const decoder = binaryDecoderRef.current
+          if (!decoder) return
+          const delta = decoder(payload)
+          const oldState = store.getState().state
+          const mergedState = applyDelta(oldState, delta)
+          updateState(mergedState)
+          handlersRef.current.onStateChange?.(mergedState, oldState)
+        } catch (e) {
+          console.error('Binary decode error:', e)
+        }
+      })
+    }
+
     registeredIdRef.current = componentId
     const unregister = registerComponent(componentId, (message: WebSocketResponse) => {
       // Message routed via connection's map may arrive in the gap between
@@ -872,25 +892,6 @@ export function useLiveComponent<
           break
       }
     })
-
-    // Register binary handler if a binaryDecoder is provided (read via ref so
-    // swapping the decoder does not force re-registration).
-    let unregisterBinary: (() => void) | undefined
-    if (binaryDecoderRef.current) {
-      unregisterBinary = registerBinaryHandler(componentId, (payload: Uint8Array) => {
-        try {
-          const decoder = binaryDecoderRef.current
-          if (!decoder) return
-          const delta = decoder(payload)
-          const oldState = store.getState().state
-          const mergedState = applyDelta(oldState, delta)
-          updateState(mergedState)
-          handlersRef.current.onStateChange?.(mergedState, oldState)
-        } catch (e) {
-          console.error('Binary decode error:', e)
-        }
-      })
-    }
 
     return () => {
       sync.arrived()

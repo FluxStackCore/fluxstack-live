@@ -1,6 +1,7 @@
 // Frames binários de sala que chegam entre a resposta do mount e o
 // registerComponent não podem se perder: são guardados e entregues na ordem.
 import { describe, it, expect, afterEach } from 'vitest'
+import { LiveComponentHandle } from '../component'
 import { LiveConnection } from '../connection'
 import { clientMessages } from '../protocol'
 import type { ClientTransport, ClientTransportHandlers } from '../transports'
@@ -114,6 +115,40 @@ describe('frames binários antes do registro', () => {
     second.register()
     expect(first.seen).toEqual(['ROOM_JOINED', 'bin1'])
     expect(second.seen).toEqual(['ROOM_JOINED', 'bin1'])
+  })
+
+  it.each(['antes', 'depois'])(
+    'sendBinaryDelta que chega %s da resposta do mount espera o registro, na ordem',
+    async (when) => {
+      connect()
+      const seen: string[] = []
+      if (when === 'depois') await mount('c1')
+      handlers.onMessage(frame(0x01, 'c1', 1))
+      handlers.onMessage(JSON.stringify({ type: 'STATE_DELTA', componentId: 'c1' }))
+      handlers.onMessage(frame(0x01, 'c1', 2))
+      if (when === 'antes') await mount('c1')
+      conn.registerBinaryHandler('c1', (payload) => seen.push(`bin${payload[0]}`))
+      conn.registerComponent('c1', (m) => {
+        seen.push(m.type)
+      })
+      expect(seen).toEqual(['bin1', 'STATE_DELTA', 'bin2'])
+      handlers.onMessage(frame(0x01, 'c1', 3))
+      expect(seen.slice(3)).toEqual(['bin3'])
+    },
+  )
+
+  it('LiveComponentHandle: decoder definido antes do mount recebe o que vem junto com a resposta', async () => {
+    connect()
+    const handle = new LiveComponentHandle<{ n: number }>(conn, 'C', { initialState: { n: 0 }, autoMount: false })
+    handle.setBinaryDecoder((payload) => ({ n: payload[0] ?? -1 }))
+    const mounting = handle.mount()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const requestId = JSON.parse(sent.at(-1) ?? '{}').requestId
+    const result = { componentId: 'c1', initialState: { n: 1 } }
+    handlers.onMessage(JSON.stringify({ type: 'COMPONENT_MOUNTED', success: true, requestId, result }))
+    handlers.onMessage(frame(0x01, 'c1', 7))
+    await mounting
+    expect(handle.state.n).toBe(7)
   })
 
   it('quem escuta sem registrar componente recebe na hora', () => {

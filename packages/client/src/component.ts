@@ -417,13 +417,10 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
    * Register a binary decoder for this component.
    * When the server sends a BINARY_STATE_DELTA frame targeting this component,
    * the decoder converts the raw payload into a delta object which is merged into state.
+   * Set it before mounting: what the server sends right after the mount needs it.
    * Returns an unsubscribe function.
    */
   setBinaryDecoder(decoder: (buffer: Uint8Array) => Partial<TState>): () => void {
-    if (!this._componentId) {
-      throw new Error('Component must be mounted before setting binary decoder')
-    }
-
     this.binaryDecoder = decoder
     this.bindBinaryDecoder()
     return () => {
