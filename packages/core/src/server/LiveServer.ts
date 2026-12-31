@@ -1172,8 +1172,8 @@ export class LiveServer {
         break
       }
       case 'ROOM_LEAVE':
+        // A sala só sai de `ws.data.rooms` com o último componente da conexão: os outros ainda são conferidos no logout.
         await this.roomManager.leaveRoom(componentId, roomId)
-        ws.data?.rooms?.delete(roomId)
         sendImmediate(
           ws,
           JSON.stringify({

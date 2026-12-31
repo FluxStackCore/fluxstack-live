@@ -11,6 +11,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 ### Security
 
 - **core**: the log could be forged. A line break in the name of a component, action or room, which come from the browser, wrote whole lines of its own in the server log. Each record is now one line, with line breaks and control characters visible (`\n`). Asking for a component that does not exist writes one short warning, without the stack.
+- **core**: with two components of the same page in the same room, one of them leaving (`$room(id).leave()`) made the server forget that the browser had asked for that room. After a logout the other one stayed in it, receiving its events, although `authorizeRoom` refused the new user.
 
 ### Added
 
