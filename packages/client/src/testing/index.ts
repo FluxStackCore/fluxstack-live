@@ -23,7 +23,7 @@ import { LiveComponentHandle } from '../component'
 import { LiveConnection, type LiveAuthOptions, type LiveConnectionOptions } from '../connection'
 import { clientMessages } from '../protocol'
 import { RoomManager, type RoomHandle, type RoomServerMessage } from '../rooms'
-import type { ClientTransport, ClientTransportFactory, ClientTransportHandlers } from '../transports'
+import type { ClientTransport, ClientTransportEndpoints, ClientTransportHandlers } from '../transports'
 
 type ComponentClass = NonNullable<LiveServerOptions['components']>[number]
 
@@ -215,7 +215,7 @@ export interface TestLive {
    * For the screen under test: `<LiveComponentsProvider transport={live.transport}>`, or
    * `new LiveConnection({ transport: live.transport })`.
    */
-  readonly transport: ClientTransportFactory
+  readonly transport: (endpoints?: ClientTransportEndpoints) => ClientTransport
   /** Connection loss on every open connection, the ones of `transport` included. They reconnect. */
   drop(): void
   /**
