@@ -100,6 +100,8 @@ export async function handleSessionSend(
   // recusado assim que estoura, sem ser bufferizado inteiro.
   const body = await readBodyCapped(request, maxMessageSize)
   if (!body) return new Response('Payload too large', { status: 413 })
+  // Caiu enquanto o corpo chegava: o que o LiveServer guardasse para ela não sairia mais.
+  if ((socket.readyState as number) !== 1) return new Response('Unknown session', { status: 404 })
 
   onActivity?.(socket)
 
