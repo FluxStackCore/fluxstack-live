@@ -81,6 +81,6 @@ const app = new Elysia().get('/live-client.js', () => Bun.file(bundle))
 
 ## Links
 
-[Repository](https://github.com/FluxStackCore/fluxstack-live) · [Example app](https://github.com/FluxStackCore/fluxstack-live/tree/main/examples/elysia-basic) · [FluxStack, the full-stack framework on Elysia](https://github.com/FluxStackCore/FluxStack)
+[Repository](https://github.com/FluxStackCore/fluxstack-live) · [FluxStack, the full-stack framework on Elysia](https://github.com/FluxStackCore/FluxStack)
 
 MIT

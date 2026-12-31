@@ -74,7 +74,7 @@ e continua do estado atual; `rehydrating: Ref<boolean>` durante o pedido.
 
 ### 1.4 CLI inspector (NOVO) — `packages/cli/src`
 
-Ferramenta standalone (`bunx fluxstack-inspect`) que conecta no WS e **introspecta**
+Ferramenta standalone (`bunx @fluxstack/live-cli`) que conecta no WS e **introspecta**
 LiveComponents/Rooms ao vivo:
 - Comandos interativos: `mount`/`unmount`/`action`, ver state, room `join`/`leave`,
   `auth`, enviar JSON cru — `inspector.ts:1-496`.

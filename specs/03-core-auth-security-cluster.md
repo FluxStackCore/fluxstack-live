@@ -3,9 +3,8 @@
 **Pacote:** `packages/core`
 **Cobre:** RBAC (`LiveAuthManager`), state signing (`StateSignature`), `LiveServer`, cluster, upload, rate limit.
 
-A maioria das features de segurança está **bem implementada e testada**. As lacunas
-remanescentes são: janela de race na eviction de nonce, e a permissividade do tipo
-`LiveAuthContext` (provider pode retornar contexto não-freezado).
+A maioria das features de segurança está **bem implementada e testada**. As lacunas das
+primeiras revisões (seção 2) foram fechadas.
 
 ---
 

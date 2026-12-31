@@ -1,6 +1,6 @@
 # 01 — Core: LiveComponent & State Management
 
-**Pacote:** `packages/core` (`@fluxstack/live` 0.10.0)
+**Pacote:** `packages/core` (`@fluxstack/live` 0.12.2)
 **Cobre:** `LiveComponent`, state proxy/diff, `ComponentRegistry`, managers, `deepDiff`, `generateId`.
 
 O coração do framework. `LiveComponent` é uma classe base abstrata que delega para
@@ -59,6 +59,7 @@ abstract class LiveComponent<TState, TPrivate> {
 | `roomDeepDiff` | `true` | idem para room state |
 | `deepDiffDepth` | `3` | profundidade máx. da recursão do diff |
 | `serverOnlyRoomState` | `false` | rejeita `ROOM_STATE_SET` vindo do client |
+| `recursiveProxy` | `false` | sincroniza também mutações aninhadas (`this.state.a.b = 1`) |
 
 > **Mount e queda:** o mount espera `authorize`, `authorizeRoom` e o cluster. `cleanupConnection` marca a
 > conexão como encerrada, e `assertOpen()` depois de cada um desses awaits abandona o mount (ou a
@@ -194,9 +195,7 @@ validação opcional que lançaria erro claro.
 
 | Prio | Item | Detalhe |
 |---|---|---|
-| 🟠 | Política de mutação nested | Decidir e tornar explícito: proxy recursivo, warn-em-dev, ou contrato "use setState". Hoje é footgun silencioso (FP-1). `ComponentStateManager.ts:58-80` |
 | 🟠 | Timeout global em hooks async | `onMount/onCreate/onJoin/onDestroy/onLeave` não têm `Promise.race` com timeout. Default 30s, rejeita limpo. |
-| 🟡 | Ordem de validação em actions | `onAction` roda **antes** do Zod `safeParse`. Reordenar: schema → hook → execute, para o hook receber payload já validado. `ActionSecurityManager.ts:39-144` |
 | 🟡 | Per-field compare mode | Arrays recriados com conteúdo idêntico geram delta inútil (caso de jogos 10Hz). Oferecer `setStateDelta()` explícito ou compare shallow opt-in. `PERFORMANCE-ISSUES.md` issue #3 |
 | ⚪ | Deep-freeze de session custom | Freeze de `$auth.session` é shallow; campos nested custom podem ser mutados. Documentar "use primitivos" ou `deepFreeze()`. |
 

@@ -228,7 +228,7 @@ const server = new LiveServer({
 })
 ```
 
-> **Known limits in 0.11:**
+> **Known limits:**
 >
 > - **Rooms do not cross instances.** Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server.
 > - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
