@@ -1,6 +1,7 @@
 // Bordas de segurança e robustez dos transportes SSE e HTTP long-polling
 // (SseConnectionHub / HttpPollingHub), em memória: Request/Response padrão,
 // sem porta de rede. Os hubs recebem um WebSocketConfig que só registra eventos.
+import { AsyncLocalStorage } from 'async_hooks'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { SseConnectionHub } from '../../transport/sse'
 import { toBase64 } from '../../transport/http-common'
@@ -298,6 +299,18 @@ describe('HttpPollingHub — bordas', () => {
       (await hub.handleSend(post('/api/live/http/send', token, '{}', { origin: 'https://app.test' }))).status,
     ).toBe(204)
     expect((await hub.handlePoll(pollReq(token, { origin: 'https://app.test' }))).status).toBe(200)
+  })
+
+  it('a limpeza das sessões paradas não roda no pedido de quem ligou o timer', async () => {
+    const request = new AsyncLocalStorage<string>()
+    const closedIn: unknown[] = []
+    const rec = recorder()
+    const config = { ...rec.config, onClose: () => void closedIn.push(request.getStore()) }
+    hub = new HttpPollingHub(config, { sessionTimeoutMs: 20, pollTimeoutMs: 20 })
+    await request.run('ana', () => openHttp(hub as HttpPollingHub))
+    await request.run('beto', () => openHttp(hub as HttpPollingHub))
+    await until(() => closedIn.length === 2, 5000)
+    expect(closedIn).toEqual([undefined, undefined])
   })
 
   it('backpressure: fila acima do teto sem poll → fecha com 1008 e descarta a fila', async () => {

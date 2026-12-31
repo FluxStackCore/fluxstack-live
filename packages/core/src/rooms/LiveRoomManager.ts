@@ -23,6 +23,7 @@ import {
   type RoomCodec,
 } from './RoomCodec'
 import { errorMessage } from '../utils/errors'
+import { outsideRequests } from '../utils/outsideRequests'
 import { logWarn } from '../debug/log'
 
 /**
@@ -659,7 +660,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       () => {
         room.emptyTimer = undefined
         if (this.rooms.get(room.id) !== room || room.members.size > 0 || room.entering.size > 0) return
-        this.destroyRoom(room)
+        outsideRequests(() => this.destroyRoom(room))
       },
       5 * 60 * 1000,
     )

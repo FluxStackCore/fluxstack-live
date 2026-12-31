@@ -1,5 +1,6 @@
 // Tests that expose known bugs in LiveRoomManager
 // Each test documents the bug it targets and should FAIL until the bug is fixed.
+import { AsyncLocalStorage } from 'async_hooks'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { LiveRoomManager } from '../../rooms/LiveRoomManager'
 import { LiveRoom, type LiveRoomClass } from '../../rooms/LiveRoom'
@@ -101,6 +102,24 @@ describe('BUG: onDestroy called multiple times (race condition)', () => {
   })
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('onDestroy da sala vazia não roda no pedido de quem saiu por último', async () => {
+    const request = new AsyncLocalStorage<string>()
+    const seen: unknown[] = []
+    class Sala extends LiveRoom<{ count: number }> {
+      static roomName = 'sala'
+      static defaultState = { count: 0 }
+      override onDestroy() {
+        seen.push(request.getStore())
+      }
+    }
+    const { manager } = createManagerWithRoom(Sala)
+    await manager.joinRoom('comp-1', 'sala:1', createMockWS())
+    await manager.leaveRoom('comp-1', 'sala:1')
+    // O timer falso roda no contexto de quem avança o relógio
+    request.run('ana', () => vi.advanceTimersByTime(5 * 60 * 1000))
+    expect(seen).toEqual([undefined])
   })
 
   it('should call onDestroy exactly ONCE when multiple members leave quickly', async () => {

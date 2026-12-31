@@ -20,6 +20,7 @@
 
 import type { GenericWebSocket, LiveWSData, RawHttpRoute, WebSocketConfig } from './types'
 import { LIVE_SESSION_HEADER, handleSessionSend, randomToken, toBase64 } from './http-common'
+import { outsideRequests } from '../utils/outsideRequests'
 
 /** Header com o token de sessão em cada POST. */
 export const SSE_SESSION_HEADER = LIVE_SESSION_HEADER
@@ -259,7 +260,9 @@ export class SseConnectionHub {
   private startHeartbeat(): void {
     if (this.heartbeat || this.heartbeatMs <= 0) return
     this.heartbeat = setInterval(() => {
-      for (const socket of this.sockets.values()) socket.ping()
+      outsideRequests(() => {
+        for (const socket of this.sockets.values()) socket.ping()
+      })
     }, this.heartbeatMs)
     // não segura o processo vivo só pelo heartbeat
     ;(this.heartbeat as { unref?: () => void }).unref?.()

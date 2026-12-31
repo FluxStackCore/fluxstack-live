@@ -15,8 +15,11 @@ with the `0.x` convention where minor bumps may include breaking changes.
 ### Added
 
 - **core**: `LiveServer({ logger: { info, warn, error } })` sends the log of the Live Components to your logger instead of `console`.
-
 - **core**: `LiveServer({ wrapAction })` wraps every action, to measure it, report its errors or give it an `AsyncLocalStorage` context: `wrapAction: ({ component, action }, run) => run()`. An action name that is not in `publicActions` arrives as `(rejected)`.
+
+### Fixed
+
+- **core**: `onDisconnect`, `onClientLeave` and the `onDestroy` of an empty room, when called by a timer, ran inside the `AsyncLocalStorage` context of another request: the first one that opened an HTTP polling connection, or the last one that left the room.
 
 ## [0.12.1]
 

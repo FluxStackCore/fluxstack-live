@@ -18,6 +18,7 @@
 
 import type { LiveWSData, RawHttpRoute, WebSocketConfig } from './types'
 import { LIVE_SESSION_HEADER, handleSessionSend, randomToken, toBase64, type HttpSessionSocket } from './http-common'
+import { outsideRequests } from '../utils/outsideRequests'
 
 export const DEFAULT_HTTP_POLLING_PATH = '/api/live/http'
 
@@ -297,7 +298,7 @@ export class HttpPollingHub {
 
   private startSweeper(): void {
     if (this.sweeper) return
-    this.sweeper = setInterval(() => this.sweep(), Math.min(10000, this.sessionTimeoutMs))
+    this.sweeper = setInterval(() => outsideRequests(() => this.sweep()), Math.min(10000, this.sessionTimeoutMs))
     ;(this.sweeper as { unref?: () => void }).unref?.()
   }
 
