@@ -17,7 +17,14 @@
 // Frame no corpo do poll: { t: "<json>" } (texto) ou { b: "<base64>" } (binário).
 
 import type { LiveWSData, RawHttpRoute, WebSocketConfig } from './types'
-import { LIVE_SESSION_HEADER, handleSessionSend, randomToken, toBase64, type HttpSessionSocket } from './http-common'
+import {
+  LIVE_SESSION_HEADER,
+  handleSessionSend,
+  randomToken,
+  refusedConnection,
+  toBase64,
+  type HttpSessionSocket,
+} from './http-common'
 import { outsideRequests } from '../utils/outsideRequests'
 
 export const DEFAULT_HTTP_POLLING_PATH = '/api/live/http'
@@ -230,12 +237,14 @@ export class HttpPollingHub {
   handleConnect(request: Request, socketAddress = ''): Response {
     const token = randomToken()
     const origin = request.headers.get('origin') ?? undefined
+    let closeCode = 0
     const socket = new PollingSocket(
       token,
       this.getRemoteAddress(request, socketAddress),
       origin,
       this.maxBufferedBytes,
       (s, code, reason) => {
+        closeCode = code
         this.sockets.delete(s.token)
         if (this.sockets.size === 0) this.stopSweeper()
         void this.config.onClose(s, code, reason)
@@ -243,7 +252,7 @@ export class HttpPollingHub {
     )
     this.sockets.set(token, socket)
     void this.config.onOpen(socket)
-    if (socket.readyState !== 1) return new Response('Forbidden', { status: 403 })
+    if (socket.readyState !== 1) return refusedConnection(closeCode)
     this.startSweeper()
     return json({ token })
   }

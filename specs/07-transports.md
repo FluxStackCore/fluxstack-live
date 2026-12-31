@@ -103,7 +103,7 @@ de ter o token.
 - POST com `Origin` diferente do stream → **403**. Token desconhecido → **404**
   (o cliente fecha e reconecta).
 - `allowedOrigins` do `LiveServer` vale no GET: origem rejeitada → **403** sem stream,
-  e o cliente trata como 4003 (não reconecta).
+  e o cliente trata como 4003 (não reconecta). Servidor em `maxConnections` → **503**, e ele tenta de novo.
 - Corpo acima de `maxMessageSize` → **413** (checa `Content-Length` e o tamanho real).
 - **Backpressure:** o stream usa `ByteLengthQueuingStrategy(maxBufferedBytes)`.
   Cliente que não consome passa do limite → conexão fechada com 1008; ele

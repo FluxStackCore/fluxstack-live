@@ -32,6 +32,13 @@ export function toBase64(data: ArrayBuffer | Uint8Array): string {
   return btoa(bin)
 }
 
+/** O LiveServer fechou a conexão ao abrir. 403 = origem recusada, definitivo; o resto (servidor lotado) passa. */
+export function refusedConnection(code: number): Response {
+  return code === 4003
+    ? new Response('Forbidden', { status: 403 })
+    : new Response('Server is at capacity', { status: 503 })
+}
+
 /** Socket de sessão HTTP: precisa ao menos do estado e da origem registrada. */
 export interface HttpSessionSocket extends GenericWebSocket {
   readonly token: string

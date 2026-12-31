@@ -19,7 +19,7 @@
 //   : ping                                         (heartbeat / comentário)
 
 import type { GenericWebSocket, LiveWSData, RawHttpRoute, WebSocketConfig } from './types'
-import { LIVE_SESSION_HEADER, handleSessionSend, randomToken, toBase64 } from './http-common'
+import { LIVE_SESSION_HEADER, handleSessionSend, randomToken, refusedConnection, toBase64 } from './http-common'
 import { outsideRequests } from '../utils/outsideRequests'
 
 /** Header com o token de sessão em cada POST. */
@@ -204,12 +204,14 @@ export class SseConnectionHub {
   handleStream(request: Request, socketAddress = ''): Response {
     const token = randomToken()
     const origin = request.headers.get('origin') ?? undefined
+    let closeCode = 0
     const socket = new SseSocket(
       token,
       this.getRemoteAddress(request, socketAddress),
       origin,
       this.maxBufferedBytes,
       (s, code, reason) => {
+        closeCode = code
         this.sockets.delete(s.token)
         if (this.sockets.size === 0) this.stopHeartbeat()
         void this.config.onClose(s, code, reason)
@@ -220,10 +222,7 @@ export class SseConnectionHub {
     // O LiveServer valida origem, cria connectionId e envia CONNECTION_ESTABLISHED
     // (que fica pendente até o stream começar, depois do evento `session`).
     void this.config.onOpen(socket)
-    if (socket.readyState !== 1) {
-      // rejeitado no onOpen (ex.: origem fora da allowlist)
-      return new Response('Forbidden', { status: 403 })
-    }
+    if (socket.readyState !== 1) return refusedConnection(closeCode)
 
     const stream = new ReadableStream<Uint8Array>(
       {

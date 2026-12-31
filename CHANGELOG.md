@@ -28,6 +28,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core / react**: `$onBroadcast` also received what was said in the rooms of other components of the same page, and once for each component of the page in that room.
 - **client**: the resumed state was lost on screen when `onMount` took more than 5 seconds or changed the state more than 32 times: after reloading the page the component showed its initial state.
 - **client**: over SSE, a change in the state of a room that arrived together with the answer of `join()` was erased by that answer, and the browser stayed behind until the next change of the field.
+- **core**: with the server at `maxConnections`, SSE and HTTP answered 403, which the client takes as a refused origin: it gave up until the page was reloaded. The answer is now 503, and it tries again, as it already did over WebSocket.
 
 ## [0.12.1]
 
