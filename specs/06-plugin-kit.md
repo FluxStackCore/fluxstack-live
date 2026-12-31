@@ -76,6 +76,8 @@ interface Plugin<TConfig> {
 ### 🟡 FP-2 — `PluginClientHooksAPI` shape assumido sem validação
 Plugins (ex.: csrf) assumem que `context.clientHooks.register(hook, code)` existe; se
 o host não prover, **falha silenciosa**. **Fix:** validar a interface no setup do contexto.
+O FluxStack 1.27 ainda provê a função, mas ela não envia nada e registra um erro com o nome do
+plugin (FluxStackCore/FluxStack#173): o tipo está marcado `@deprecated`.
 
 ### 🟡 FP-3 — Hooks são estáticos pós-boot (sem hot-reload)
 Não há `registerPlugin()` + `executeHook('setup')` em runtime — plugins não podem ser
