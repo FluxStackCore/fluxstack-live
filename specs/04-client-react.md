@@ -1,6 +1,6 @@
 # 04 — Client & React
 
-**Pacotes:** `packages/client` (`@fluxstack/live-client`) + `packages/react` (`@fluxstack/live-react`), ambos 0.12.2.
+**Pacotes:** `packages/client` (`@fluxstack/live-client`) + `packages/react` (`@fluxstack/live-react`), ambos 0.13.0.
 **Cobre:** `LiveConnection`, reconexão resiliente, `Live.use()`, `Live.Boundary`/`Live.Status`, connection pool, upload adaptativo.
 
 Separação limpa: `client` é transport-agnostic (connection/rooms/codec); `react`

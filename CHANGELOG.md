@@ -52,6 +52,8 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ## [0.12.2]
 
+Not published: it came out with 0.13.0.
+
 ### Security
 
 - **core**: the log could be forged. A line break in the name of a component, action or room, which come from the browser, wrote whole lines of its own in the server log. Each record is now one line, with line breaks and control characters visible (`\n`). Asking for a component that does not exist writes one short warning, without the stack.
@@ -86,6 +88,8 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **client**: back to the tab, or with the network back, a connection that had died without a close event (a phone in the pocket) kept `connected: true` for up to 2 minutes: over SSE the actions still ran on the server and the screen did not change. The client now checks at once, and also when a request times out: if nothing arrives in 5 seconds, it reconnects.
 
 ## [0.12.1]
+
+Not published: it came out with 0.13.0.
 
 ### Security
 

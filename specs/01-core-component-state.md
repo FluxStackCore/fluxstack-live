@@ -1,6 +1,6 @@
 # 01 — Core: LiveComponent & State Management
 
-**Pacote:** `packages/core` (`@fluxstack/live` 0.12.2)
+**Pacote:** `packages/core` (`@fluxstack/live` 0.13.0)
 **Cobre:** `LiveComponent`, state proxy/diff, `ComponentRegistry`, managers, `deepDiff`, `generateId`.
 
 O coração do framework. `LiveComponent` é uma classe base abstrata que delega para

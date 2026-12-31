@@ -1,6 +1,6 @@
 {
   "name": "@fluxstack/live-cli",
-  "version": "0.12.2",
+  "version": "0.13.0",
   "description": "CLI inspector & dev tools for @fluxstack/live — inspect WebSocket traffic, mount components, call actions, join rooms",
   "type": "module",
   "main": "./dist/index.js",
@@ -26,8 +26,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fluxstack/live": "^0.12.2",
-    "@fluxstack/live-client": "^0.12.2"
+    "@fluxstack/live": "^0.13.0",
+    "@fluxstack/live-client": "^0.13.0"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
