@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client'
 import type { LiveServer } from '../../packages/core/src/server/LiveServer'
 import { LiveComponent } from '../../packages/core/src/component/LiveComponent'
 import { LiveRoom } from '../../packages/core/src/rooms/LiveRoom'
+import { buildRoomFrame, msgpackCodec } from '../../packages/core/src/rooms/RoomCodec'
 import { LiveComponentsProvider, useLiveComponents } from '../../packages/react/src/LiveComponentsProvider'
 import { Live } from '../../packages/react/src/components/Live'
 import { _resetPool } from '../../packages/react/src/connectionPool'
@@ -63,6 +64,8 @@ beforeAll(() => {
 })
 afterAll(() => vi.unstubAllGlobals())
 beforeEach(async () => {
+  screen = ''
+  duringRender = null
   server = await startMemoryServer([Team])
   server.useRoom(TeamRoom)
   server.useAuth(byToken)
@@ -82,10 +85,14 @@ let silentRenders = 0
 let actions: { typing(p: { on: boolean }): Promise<unknown>; leaveTeam(): Promise<unknown> }
 let login: ReturnType<typeof useLiveComponents>['authenticate']
 
+/** Roda no render, logo depois do `Live.use`: antes de o efeito dele registrar o componente. */
+let duringRender: ((componentId: string) => void) | null = null
+
 function TeamScreen() {
   const team = Live.use(Team, { initialState: { name: 'Ana' } })
   login = useLiveComponents().authenticate
   actions = team
+  if (team.$componentId) duringRender?.(team.$componentId)
   screen = team
     .$room<TeamRoom>('team:x')
     .presence.map((p) => `${p.name}${p.me ? ' (eu)' : ''}${p.typing ? ' digitando' : ''}`)
@@ -155,6 +162,19 @@ describe('presença na tela', () => {
     expect(child.line.value).toBe('Ana, Vera')
     vue?.unmount()
     vue = null
+  })
+
+  it('React: a mudança que chega entre o render e o registro não é apagada pela lista mais antiga', async () => {
+    duringRender = (componentId) => {
+      duringRender = null
+      const change = { $presence: { 'u:bia': { id: 'bia', tabs: 1, name: 'Bia' } } }
+      const frame = buildRoomFrame(0x03, componentId, 'team:x', '$state:update', msgpackCodec.encode({ state: change }))
+      links[0]!.deliver(frame)
+    }
+    await react()
+    await until(() => screen.includes('Ana (eu)'))
+    await settle()
+    expect(screen).toBe('Bia, Ana (eu)')
   })
 
   it('React: a troca de login mostra quem eu sou agora', async () => {

@@ -113,6 +113,8 @@ limite de tamanho, no Redis nem no que um `onDestroy` salve.
   roda `onAuthChange()`. Singleton não conta como pessoa.
 - **No fio:** `ROOM_JOINED` traz `$presence` (mapa de pessoas) e `$me` dentro de `state`; as mudanças vão em `ROOM_STATE`
   como `{ $presence: { chave: mudança | null } }`, juntas a cada 50 ms. O cliente os separa do estado.
+- **Ordem no cliente:** o `ROOM_JOINED` é JSON e as mudanças são binárias. O que chega antes do `registerComponent` fica
+  numa fila só, na ordem do servidor; o hook do React recusa quadros até registrar o componente.
 - **Entre servidores** (`roomPubSub`): canal `$presence:<sala>`, que nenhum navegador consegue nomear. Cada servidor fala
   das suas pessoas, em mensagens numeradas; quem perde uma pede tudo de novo. Batimento de 5 s; um servidor mudo por 15 s
   sai com as pessoas dele, e um que desliga avisa.

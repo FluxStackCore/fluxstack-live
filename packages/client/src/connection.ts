@@ -324,7 +324,9 @@ export class LiveConnection {
   /** componentId → mensagens que chegaram antes do registerComponent (ver UNROUTED_TTL_MS). */
   private unrouted = new Map<string, { at: number; messages: (WebSocketResponse | Uint8Array)[] }>()
   /** Usos já montados que ainda vão registrar o callback, na ordem das respostas do servidor. */
-  private awaitingCallback = new Map<string, { at: number; messages: WebSocketResponse[] }[]>()
+  private awaitingCallback = new Map<string, { at: number; messages: (WebSocketResponse | Uint8Array)[] }[]>()
+  /** Quadro de sala guardado -> quem já o recebeu, para não receber de novo na entrega. */
+  private roomFrameTakenBy = new WeakMap<Uint8Array, Set<(frame: Uint8Array) => void | boolean>>()
   private stateListeners = new Set<StateChangeCallback>()
   private _state: LiveConnectionState = {
     connected: false,
@@ -910,15 +912,11 @@ export class LiveConnection {
 
     // Route message to specific component
     if (response.componentId) {
-      const awaiting = this.usesAwaitingCallback(response.componentId)
-      for (const { messages } of awaiting) {
-        if (messages.length >= UNROUTED_MAX_PER_COMPONENT) messages.shift()
-        messages.push(response)
-      }
+      const awaiting = this.keepForAwaiting(response.componentId, response)
       const entries = this.componentCallbacks.get(response.componentId)
       if (entries) {
         for (const { callback } of entries) deliver(callback, response)
-      } else if (awaiting.length === 0) {
+      } else if (!awaiting) {
         this.bufferUnrouted(response.componentId, response)
       }
     }
@@ -999,13 +997,23 @@ export class LiveConnection {
   }
 
   /** Usos à espera de callback; esquece os que desistiram de registrar. */
-  private usesAwaitingCallback(componentId: string): { at: number; messages: WebSocketResponse[] }[] {
+  private usesAwaitingCallback(componentId: string): { at: number; messages: (WebSocketResponse | Uint8Array)[] }[] {
     const all = this.awaitingCallback.get(componentId)
     if (!all) return []
     const valid = all.filter((use) => Date.now() - use.at <= UNROUTED_TTL_MS)
     if (valid.length > 0) this.awaitingCallback.set(componentId, valid)
     else this.awaitingCallback.delete(componentId)
     return valid
+  }
+
+  /** Guarda para cada uso que ainda vai registrar o callback. `false` se não há nenhum. */
+  private keepForAwaiting(componentId: string, message: WebSocketResponse | Uint8Array): boolean {
+    const awaiting = this.usesAwaitingCallback(componentId)
+    for (const { messages } of awaiting) {
+      if (messages.length >= UNROUTED_MAX_PER_COMPONENT) messages.shift()
+      messages.push(message)
+    }
+    return awaiting.length > 0
   }
 
   /** Guarda mensagem de componente ainda sem callback (entregue no registerComponent). */
@@ -1124,17 +1132,26 @@ export class LiveConnection {
     } else if (frameType === 0x02 || frameType === 0x03) {
       // BINARY_ROOM_EVENT (0x02) or BINARY_ROOM_STATE (0x03): mesmo cabeçalho de id.
       // Route to all registered room binary handlers (RoomManager instances)
-      let claimed = false
-      for (const callback of this.roomBinaryHandlers) {
-        if (callback(buffer) === true) claimed = true
-      }
-      // Chegou antes de o componente saber o próprio id: entregue no registerComponent.
-      if (!claimed) {
-        const idLen = buffer[1] ?? 0
-        const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + idLen))
-        if (!this.componentCallbacks.has(componentId)) this.bufferUnrouted(componentId, buffer)
-      }
+      const claimed = this.deliverRoomFrame(buffer)
+      // Guardado na mesma fila do JSON: a ordem entre os dois é a do servidor.
+      const componentId = this._textDecoder.decode(buffer.subarray(2, 2 + (buffer[1] ?? 0)))
+      const awaiting = this.keepForAwaiting(componentId, buffer)
+      if (!claimed && !awaiting && !this.componentCallbacks.has(componentId)) this.bufferUnrouted(componentId, buffer)
     }
+  }
+
+  /** `true` se o quadro é do componente de alguém que escuta. Quem já o recebeu não o recebe de novo. */
+  private deliverRoomFrame(frame: Uint8Array): boolean {
+    const taken = this.roomFrameTakenBy.get(frame) ?? new Set()
+    this.roomFrameTakenBy.set(frame, taken)
+    let claimed = false
+    for (const callback of this.roomBinaryHandlers) {
+      if (taken.has(callback)) continue
+      const result = callback(frame)
+      if (result !== false) taken.add(callback)
+      if (result === true) claimed = true
+    }
+    return claimed
   }
 
   /**
@@ -1166,14 +1183,15 @@ export class LiveConnection {
         for (const msg of buffered.messages) {
           // O callback pode ter sido removido por uma mensagem anterior.
           if (!registration.active()) break
-          if (msg instanceof Uint8Array) this.handleBinaryMessage(msg)
+          if (msg instanceof Uint8Array) this.deliverRoomFrame(msg)
           else deliver(callback, msg)
         }
       }
     }
     for (const msg of this.usesAwaitingCallback(componentId).shift()?.messages ?? []) {
       if (!registration.active()) break
-      deliver(callback, msg)
+      if (msg instanceof Uint8Array) this.deliverRoomFrame(msg)
+      else deliver(callback, msg)
     }
     return () => {
       registration.remove()

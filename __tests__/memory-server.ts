@@ -146,7 +146,7 @@ export class MemoryLink implements ClientTransport {
   }
   /** Entrega uma mensagem ao cliente agora, como se viesse do servidor. */
   deliver(message: unknown) {
-    this.handlers.onMessage(JSON.stringify(message))
+    this.handlers.onMessage(message instanceof Uint8Array ? message.slice().buffer : JSON.stringify(message))
   }
   drop() {
     if (!this.isOpen) return

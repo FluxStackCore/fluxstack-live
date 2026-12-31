@@ -355,6 +355,8 @@ export function useLiveComponent<
   const rehydratingRef = useRef(false)
   const lastComponentIdRef = useRef<string | null>(null)
   const hookAliveRef = useRef(true)
+  /** Id com que o efeito registrou o componente na conexão. */
+  const registeredIdRef = useRef<string | null>(null)
   const broadcastHandlerRef = useRef<((event: LiveBroadcastEvent) => void) | null>(null)
   const roomMessageHandlers = useRef<Set<(msg: RoomServerMessage) => void>>(new Set())
   const roomManagerRef = useRef<RoomManager<TRoomState, TRoomEvents> | null>(null)
@@ -787,6 +789,7 @@ export function useLiveComponent<
     const sync = stateSync(() => {
       sendMessage(clientMessages.sync(componentId)).catch(() => {})
     })
+    registeredIdRef.current = componentId
     const unregister = registerComponent(componentId, (message: WebSocketResponse) => {
       // Message routed via connection's map may arrive in the gap between
       // unmount and unregister(). Dropping it avoids poisoning zustand with
@@ -891,6 +894,7 @@ export function useLiveComponent<
 
     return () => {
       sync.arrived()
+      registeredIdRef.current = null
       unregister()
       unregisterBinary?.()
     }
@@ -1010,7 +1014,13 @@ export function useLiveComponent<
         }
       },
       onBinaryMessage: (handler) => {
-        return registerRoomBinaryHandler(handler)
+        // O id já vale no render, mas o JSON só chega depois do registro: receber os quadros antes
+        // dele inverteria a ordem. Recusados aqui, a conexão os guarda junto com o JSON.
+        return registerRoomBinaryHandler((frame) =>
+          registeredIdRef.current !== null && registeredIdRef.current === lastComponentIdRef.current
+            ? handler(frame)
+            : false,
+        )
       },
       onPresence: () => {
         if (hookAliveRef.current) setLocalVersion((v) => v + 1)
