@@ -181,12 +181,13 @@ function addCallback<T>(map: CallbackMap<T>, id: string, callback: T) {
  * só conhece o componentId depois da resposta, então sem este buffer essas
  * mensagens eram descartadas ("No callback registered").
  */
-const UNROUTED_TTL_MS = 5000
-const UNROUTED_MAX_PER_COMPONENT = 32
+const UNROUTED_MAX_PER_COMPONENT = 1000
 const UNROUTED_MAX_COMPONENTS = 64
 
 /** Quanto esperar pela montagem ou pela retomada do estado: inclui o `onMount()` do servidor. */
 export const MOUNT_TIMEOUT_MS = 10_000
+/** Mais que o prazo da retomada: a primeira mensagem guardada é a que traz o estado inteiro. */
+const UNROUTED_TTL_MS = MOUNT_TIMEOUT_MS + 5000
 
 /** Um erro no código do app não pode descartar as mensagens seguintes nem as dos outros componentes. */
 function deliver<T>(callback: (message: T) => void, message: T): void {
