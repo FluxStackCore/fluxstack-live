@@ -25,6 +25,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **core/build**: deleting the components folder left the generated registry importing its files, and the server did not start. It is now regenerated empty.
 - **core**: over WebSocket, with an asynchronous `authorizeRoom`, `join()` followed by `leave()` left the component in the room. The messages of a component to a room now run in the order they were sent, as over SSE and HTTP. Whoever comes back after a disconnection no longer finds a room with `maxMembers` full because of its own previous connection.
 - **client / react / vue**: after `reconnect()`, or a lost heartbeat, `$auth` went on showing the previous user when the new connection had no login, for example because the session had ended. `disconnect()` now clears it.
+- **core / react**: `$onBroadcast` also received what was said in the rooms of other components of the same page, and once for each component of the page in that room.
 
 ## [0.12.1]
 

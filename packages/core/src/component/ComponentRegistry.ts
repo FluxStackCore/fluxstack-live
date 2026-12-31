@@ -1200,12 +1200,16 @@ export class ComponentRegistry {
     // Serialize once, send pre-serialized to all connections
     const serialized = JSON.stringify(broadcastMessage)
 
+    // Um quadro por conexão: no navegador ele é entregue a todos os componentes da sala.
+    const reached = new Set<GenericWebSocket>()
     for (const componentId of Array.from(roomComponents)) {
       const component = this.components.get(componentId)
       if (component && !component._canUseRoom(message.room)) continue
       if (message.excludeUser && component?.userId === message.excludeUser) continue
       const ws = this.wsConnections.get(componentId)
-      if (ws) queuePreSerialized(ws, serialized)
+      if (!ws || reached.has(ws)) continue
+      reached.add(ws)
+      queuePreSerialized(ws, serialized)
     }
   }
 
