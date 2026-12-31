@@ -27,6 +27,7 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **client / react / vue**: after `reconnect()`, or a lost heartbeat, `$auth` went on showing the previous user when the new connection had no login, for example because the session had ended. `disconnect()` now clears it.
 - **core / react**: `$onBroadcast` also received what was said in the rooms of other components of the same page, and once for each component of the page in that room.
 - **client**: the resumed state was lost on screen when `onMount` took more than 5 seconds or changed the state more than 32 times: after reloading the page the component showed its initial state.
+- **client**: over SSE, a change in the state of a room that arrived together with the answer of `join()` was erased by that answer, and the browser stayed behind until the next change of the field.
 
 ## [0.12.1]
 
