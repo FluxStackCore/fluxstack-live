@@ -183,6 +183,8 @@ export interface WebSocketResponse {
   type:
     | 'MESSAGE_RESPONSE'
     | 'CONNECTION_ESTABLISHED'
+    // O token de retomada desta conexão mudou
+    | 'RESUME_TOKEN'
     | 'ERROR'
     | 'BROADCAST'
     | 'ACTION_RESPONSE'

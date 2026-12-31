@@ -5,7 +5,7 @@
 import { connect } from 'node:net'
 
 export const REDIS_TEST_HOST = '127.0.0.1'
-export const REDIS_TEST_PORT = 16379
+export const REDIS_TEST_PORT = Number(process.env.REDIS_TEST_PORT ?? 16379)
 
 function probe(host: string, port: number, timeoutMs = 500): Promise<boolean> {
   return new Promise((resolve) => {

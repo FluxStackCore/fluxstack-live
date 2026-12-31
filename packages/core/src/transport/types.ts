@@ -47,6 +47,8 @@ export interface LiveWSData {
   rooms?: Set<string> | undefined
   /** Origin header from the WebSocket upgrade request (set by transport adapter) */
   origin?: string | undefined
+  /** Quem é o visitante sem login. Continua o mesmo quando ele volta de uma queda. */
+  visitorId?: string | undefined
   /** O cliente desta conexão entende listas enviadas como operações (`$list`). Dito no mount. */
   listOps?: boolean | undefined
 }

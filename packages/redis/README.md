@@ -6,7 +6,7 @@ One server owns the instance. The others forward actions to it through Redis and
 
 > **Experimental.** Known limits:
 >
-> - **Rooms do not cross instances.** Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server.
+> - **Room events and state do not cross instances.** They are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server. Presence (`static presence` on a room) does cross.
 > - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
 >
 >   A single server is not affected by any of this.
@@ -58,9 +58,9 @@ Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 | Adapter               | `LiveServer` option | Purpose                                                    |
 | --------------------- | ------------------- | ---------------------------------------------------------- |
 | `RedisClusterAdapter` | `cluster`           | Singleton coordination, state mirroring, action forwarding |
-| `RedisRoomAdapter`    | `roomPubSub`        | Publishes room events, membership and state to Redis       |
+| `RedisRoomAdapter`    | `roomPubSub`        | Shares room presence; publishes events, membership, state  |
 
-`RedisRoomAdapter` only publishes: members on other instances are not notified. If another process needs the events, call `adapter.subscribe()` there yourself. The two adapters can be used together, each created with `{ redis }`.
+`RedisRoomAdapter` shares who is in each room between servers. Events, membership and state are only published: members on other instances are not notified. If another process needs the events, call `adapter.subscribe()` there yourself. The two adapters can be used together, each created with `{ redis }`.
 
 ## How a singleton is shared
 

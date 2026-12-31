@@ -193,6 +193,17 @@ export class StateSignatureManager {
     return { valid: false, error: 'Invalid nonce signature' }
   }
 
+  /** Assinatura de um texto curto do próprio servidor. */
+  signText(text: string): string {
+    return createHmac('sha256', this.secret).update(`text:${text}`).digest('hex')
+  }
+
+  verifyText(text: string, signature: string): boolean {
+    return [this.secret, ...this.previousSecrets].some((secret) =>
+      this.timingSafeEqual(signature, createHmac('sha256', secret).update(`text:${text}`).digest('hex')),
+    )
+  }
+
   /** Janela de renovação do signedState em ms (`0` = desligado). Ver `StateSignatureConfig.renewInterval`. */
   get renewInterval(): number {
     const v = this.config.renewInterval

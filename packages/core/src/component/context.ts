@@ -6,6 +6,7 @@
 
 import type { RoomEventBus } from '../rooms/RoomEventBus'
 import type { AnyLiveRoom, LiveRoomClass } from '../rooms/LiveRoom'
+import type { RoomPresence } from '../rooms/RoomPresence'
 import type { GenericWebSocket } from '../transport/types'
 import type { LiveAuthSession } from '../auth/types'
 
@@ -25,6 +26,8 @@ export interface RoomJoinExtra {
   session?: LiveAuthSession | undefined
   /** Payload de `$room(Classe, id).join(payload)` — a sala valida. */
   payload?: unknown
+  /** Singleton: é de todos os conectados, e não conta como uma pessoa na presença. */
+  shared?: boolean | undefined
 }
 
 /** Resultado de `joinRoom`: state atual da sala ou recusa do `onJoin`. */
@@ -52,6 +55,9 @@ export interface LiveRoomManagerInterface {
   getComponentRooms(componentId: string): string[]
   getMemberCount?(roomId: string): number
   getRoomInstance?(roomId: string): AnyLiveRoom | undefined
+  getPresence?(roomId: string): RoomPresence | undefined
+  joinedState?(componentId: string, roomId: string): Record<string, unknown>
+  refreshPresence?(componentId: string): string[]
   /** O id pertence a uma classe LiveRoom registrada. */
   isTypedRoom?(roomId: string): boolean
   /** Registra a classe, se ainda não estava, e fecha as salas comuns abertas com ids dela. */

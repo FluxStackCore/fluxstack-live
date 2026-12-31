@@ -452,6 +452,7 @@ export class LiveServer {
    */
   async shutdown(): Promise<void> {
     if (this.silenceTimer) clearInterval(this.silenceTimer)
+    this.roomManager.closePresence()
     this.sseHub?.closeAll()
     this.httpPollingHub?.closeAll()
     this.registry.cleanup()
@@ -487,6 +488,7 @@ export class LiveServer {
       subscriptions: new Set(),
       connectedAt: new Date(),
       origin,
+      visitorId: defaultGenerateId(),
     }
 
     try {
@@ -498,7 +500,7 @@ export class LiveServer {
       return
     }
 
-    const resumeToken = randomToken()
+    const resumeToken = this.resumeTokenOf(ws)
     this.open.set(connectionId, {
       ws,
       resumeToken,
@@ -534,10 +536,28 @@ export class LiveServer {
   /** O cliente voltou de uma queda: a conexão anterior dele sai das salas na hora. */
   private async replaceConnection(ws: GenericWebSocket, token: unknown): Promise<void> {
     if (typeof token !== 'string') return
+    this.resumeVisitor(ws, token)
     for (const previous of this.open.values()) {
       if (previous.resumeToken !== token || previous.ws === ws) continue
       return this.dropConnection(previous, 'Replaced by a newer connection')
     }
+  }
+
+  /** `<segredo>.<visitante>.<assinatura>`: a conexão nova prova quem era, também em outro servidor. */
+  private resumeTokenOf(ws: GenericWebSocket): string {
+    const text = `${randomToken()}.${ws.data.visitorId}`
+    return `${text}.${this.stateSignature.signText(text)}`
+  }
+
+  /** O visitante sem login volta como a mesma pessoa. */
+  private resumeVisitor(ws: GenericWebSocket, token: string): void {
+    const [secret, visitorId, signature] = token.split('.')
+    if (!visitorId || !signature || !this.stateSignature.verifyText(`${secret}.${visitorId}`, signature)) return
+    ws.data.visitorId = visitorId
+    const connection = this.open.get(ws.data.connectionId)
+    if (!connection) return
+    connection.resumeToken = this.resumeTokenOf(ws)
+    sendImmediate(ws, JSON.stringify({ type: 'RESUME_TOKEN', resumeToken: connection.resumeToken }))
   }
 
   private closeSilent(): void {

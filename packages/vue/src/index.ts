@@ -38,6 +38,7 @@ import {
   persistenceKey,
   readErrorMessage,
   applyDeltaInPlace,
+  componentRooms,
   stateSync,
   readErrorCode,
   LiveError,
@@ -57,6 +58,10 @@ import type {
   LiveConnectionState,
   LiveAuthSource,
   ClientTransportKind,
+  InferRoomEvents,
+  InferRoomPresence,
+  InferRoomState,
+  RoomHandle,
 } from '@fluxstack/live-client'
 
 import type {
@@ -243,6 +248,13 @@ export interface UseLiveComponentReturn<TState extends object, TClass = unknown>
   errorCode: Ref<AnyLiveErrorCode | null>
   /** Call a server action */
   call: LiveCall<ClientActions<TClass>>
+  /**
+   * A room this component is in. `presence` is reactive (state and events are not: use `on()`).
+   * Pass the LiveRoom class as the type: `room<ChatRoom>('chat:lobby').presence`.
+   */
+  room: <T = Record<string, unknown>>(
+    roomId: string,
+  ) => RoomHandle<InferRoomState<T>, InferRoomEvents<T>, InferRoomPresence<T>>
   /** Manually mount the component */
   mount: () => Promise<void>
   /** Unmount the component */
@@ -360,8 +372,19 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     if (id) connection.sendMessage(clientMessages.sync(id)).catch(() => {})
   })
 
+  /** Lida e alterada junto com a presença das salas: é o que a torna reativa. */
+  const presenceVersion = ref(0)
+  const rooms = componentRooms(connection, {
+    defaultRoom: room,
+    onPresence: () => {
+      presenceVersion.value++
+    },
+    onPresenceRead: () => void presenceVersion.value,
+  })
+
   // Handle server messages (state sync)
   function handleServerMessage(msg: WebSocketResponse) {
+    rooms.receive(msg)
     switch (msg.type) {
       case 'STATE_UPDATE': {
         const update = readStateUpdate(msg)
@@ -413,6 +436,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     lastComponentId = id
     boundConnectionId = connection.state.connectionId
     isMounted.value = true
+    rooms.manager.setComponentId(id)
     // Mensagens que chegaram antes do registro (ex.: STATE_REHYDRATED) são entregues aqui.
     unregisterComponent = connection.registerComponent(id, handleServerMessage)
   }
@@ -427,6 +451,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     componentId.value = null
     boundConnectionId = null
     isMounted.value = false
+    rooms.manager.setComponentId(null)
   }
 
   /** O usuário mudou e perdeu o acesso: some com o que era dele. Volta depois de outro login. */
@@ -612,6 +637,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     boundConnectionId = null
     componentId.value = null
     isMounted.value = false
+    rooms.manager.setComponentId(null)
   }
 
   // Call action
@@ -686,6 +712,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   onUnmounted(() => {
     disposed = true
     unmountComponent()
+    rooms.manager.disposeAll()
     if (unsubConnection) {
       unsubConnection()
       unsubConnection = null
@@ -704,6 +731,8 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     signedState: readonly(latestSigned) as Ref<SignedState | null>,
     // A conferência de nome e payload é do compilador; em execução é a mesma função.
     call: callAction as LiveCall<ClientActions<TClass>>,
+    // Os tipos vêm da classe da sala, escolhida por quem chama.
+    room: ((roomId: string) => rooms.manager.createHandle(roomId)) as UseLiveComponentReturn<TState, TClass>['room'],
     mount: mountByHand,
     unmount: unmountComponent,
   }
@@ -720,6 +749,8 @@ export type {
   LiveErrorCode,
   AnyLiveErrorCode,
 } from '@fluxstack/live-client'
+
+export type { RoomHandle, RoomPerson } from '@fluxstack/live-client'
 
 // Erros com código
 export { LiveError, isLiveError } from '@fluxstack/live-client'

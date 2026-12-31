@@ -127,6 +127,7 @@ Behind a proxy all visitors have the proxy's address. For SSE and HTTP, read the
 | `onStateChange(changes)`                    | After a state change                          |
 | `onAction(action, payload)`                 | Before an action; return `false` to cancel it |
 | `onRoomJoin(roomId)`, `onRoomLeave(roomId)` | Entering and leaving a room                   |
+| `onAuthChange()`                            | The connection logged in or out               |
 | `onDisconnect()`                            | The connection was lost                       |
 | `onDestroy()`                               | Before cleanup; synchronous                   |
 
@@ -177,6 +178,24 @@ export class Chat extends LiveComponent<typeof Chat.defaultState, {}, ChatEvents
 ```
 
 **Rooms** (`LiveRoom`) have their own state, private data, member limit and typed events. There is a full example in the [repository README](https://github.com/FluxStackCore/fluxstack-live#what-a-component-can-be). Browsers can only emit the events listed in `clientEvents`, in the room's `$options`.
+
+### Who is in the room
+
+```ts
+export class DocRoom extends LiveRoom<{ text: string }, {}, {}, { name: string; typing: boolean }> {
+  static roomName = 'doc'
+  static defaultState = { text: '' }
+  static presence = true
+}
+
+// in a component, after joining
+this.$room(DocRoom, id).presence.set({ name: 'Ana' })
+this.$room(DocRoom, id).presence.list // [{ id, tabs: 2, me: true, name: 'Ana' }]
+```
+
+One entry per person, however many tabs they have open. In the browser it is `$room<DocRoom>('doc:1').presence` in React, and `room<DocRoom>('doc:1').presence` in Vue and in the plain client. A lost connection stays in the list for 5 seconds; change it with `static presence = { graceMs: 10_000 }`.
+
+Every member receives the whole list, with the ids of the logged-in users. Keep it small: up to 2 KB per person. After a login or logout the entry starts empty: write the name again in `onAuthChange()`.
 
 ## `LiveServer` options
 

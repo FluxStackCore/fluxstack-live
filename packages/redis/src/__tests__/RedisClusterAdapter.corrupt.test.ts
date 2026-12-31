@@ -4,13 +4,13 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
 import Redis from 'ioredis'
 import { RedisClusterAdapter } from '../RedisClusterAdapter'
-import { redisAvailable } from './redis-available'
+import { REDIS_TEST_PORT, redisAvailable } from './redis-available'
 
 /** Sem Redis local: pula. Na CI: falha (ver redis-available.ts). */
 const REDIS_UP = await redisAvailable()
 
 const REDIS_HOST = '127.0.0.1'
-const REDIS_PORT = 16379
+const REDIS_PORT = REDIS_TEST_PORT
 const TEST_PREFIX = 'test:corrupt:'
 
 describe.skipIf(!REDIS_UP)('RedisClusterAdapter — corrupted data handling', () => {

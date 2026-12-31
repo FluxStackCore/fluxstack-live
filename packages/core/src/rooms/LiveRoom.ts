@@ -13,6 +13,7 @@
 
 import type { LiveRoomManagerInterface } from '../component/context'
 import type { RoomCodecOption } from './RoomCodec'
+import type { RoomPresenceOptions } from './RoomPresence'
 import type { LiveAuthSession } from '../auth/types'
 
 // ===== Lifecycle Context Types =====
@@ -101,11 +102,13 @@ export interface LiveRoomOptions {
  * @typeParam TState - Public state synced to all connected clients
  * @typeParam TMeta - Private server-only metadata (never broadcasted)
  * @typeParam TEvents - Event map for typed emit/on
+ * @typeParam TPresence - What components write with `presence.set()` (needs `static presence`)
  */
 export abstract class LiveRoom<
   TState extends object = Record<string, unknown>,
   TMeta extends object = Record<string, unknown>,
   TEvents extends object = Record<string, unknown>,
+  TPresence extends object = Record<string, unknown>,
 > {
   /** Unique room type name. Used as prefix in compound room IDs (e.g. "chat:lobby"). */
   static roomName: string
@@ -119,6 +122,15 @@ export abstract class LiveRoom<
   /** Room-level options */
   static $options?: LiveRoomOptions
 
+  /**
+   * Keep who is in the room: one entry per person, whatever the number of tabs.
+   *
+   * On the server, `this.$room(Room, id).presence.set({ name, typing })` and `.presence.list`.
+   * In the browser, `$room<Room>('name:id').presence`. Every member receives the whole list,
+   * ids of the logged-in users included.
+   */
+  static presence?: boolean | RoomPresenceOptions
+
   /** The unique room instance identifier (e.g. "chat:lobby") */
   readonly id: string
 
@@ -131,6 +143,9 @@ export abstract class LiveRoom<
   /** @internal Type brand for client-side event inference.
    * No runtime value. Usage: `$room<CounterRoom>('id').on(...)` */
   declare readonly $events: TEvents
+
+  /** @internal Type brand for `presence`. No runtime value. */
+  declare readonly $presence: TPresence
 
   /** @internal Reference to the room manager for broadcasting */
   protected readonly _manager: LiveRoomManagerInterface
@@ -228,8 +243,13 @@ export type InferRoomMeta<R> = R extends { meta: infer M } ? M : Record<string, 
 /** Extract the events type from a LiveRoom subclass */
 export type InferRoomEvents<R> = R extends { readonly $events: infer E } ? E : Record<string, unknown>
 
+/** Extract what `presence.set()` accepts from a LiveRoom subclass */
+export type InferRoomPresence<R> = R extends { readonly $presence: infer P extends object }
+  ? P
+  : Record<string, unknown>
+
 /** Qualquer LiveRoom, com os genéricos apagados (coleções heterogêneas). */
-export type AnyLiveRoom = LiveRoom<object, object, object>
+export type AnyLiveRoom = LiveRoom<object, object, object, object>
 
 /** LiveRoom class constructor type */
 export type LiveRoomClass<R extends AnyLiveRoom = AnyLiveRoom> = {
@@ -238,4 +258,5 @@ export type LiveRoomClass<R extends AnyLiveRoom = AnyLiveRoom> = {
   defaultState: object
   defaultMeta: object
   $options?: LiveRoomOptions
+  presence?: boolean | RoomPresenceOptions
 }

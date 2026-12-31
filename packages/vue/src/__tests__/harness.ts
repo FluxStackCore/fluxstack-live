@@ -185,4 +185,4 @@ export async function until(cond: () => boolean, ms = 3000): Promise<void> {
     await new Promise((r) => setTimeout(r, 5))
   }
 }
-export { ref } from 'vue'
+export { computed, ref } from 'vue'

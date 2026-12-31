@@ -846,6 +846,13 @@ export class LiveConnection {
       else if (this.hasCredentials()) void this.exchangeAuth(this.options.auth, true).finally(this.endAuthExchange)
     }
 
+    // Depois de uma retomada: a próxima queda também volta como a mesma pessoa.
+    if (response.type === 'RESUME_TOKEN') {
+      const renewed: unknown = response
+      if (isRecord(renewed) && typeof renewed.resumeToken === 'string') this.resumeToken = renewed.resumeToken
+      return
+    }
+
     if (response.type === 'PONG') {
       this.serverAnswersPing = true
       this.connectionWorks()

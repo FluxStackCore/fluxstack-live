@@ -87,6 +87,8 @@ export type { LiveComponentOptions } from './component'
 
 // Rooms
 export { RoomManager } from './rooms'
+export { componentRooms, type ComponentRooms } from './component-rooms'
+export type { RoomPerson } from '@fluxstack/live'
 export type {
   RoomClientMessage,
   RoomServerMessage,
@@ -94,6 +96,7 @@ export type {
   RoomProxy,
   InferRoomEvents,
   InferRoomState,
+  InferRoomPresence,
   RoomManagerOptions,
   EventHandler,
   Unsubscribe,

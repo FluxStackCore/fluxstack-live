@@ -100,6 +100,24 @@ The server class for this list is in the [`@fluxstack/live` README](https://gith
 
 After a dropped connection the composable sends the last state signed by the server and carries on from there. If the server refuses it, the component mounts from scratch.
 
+### Rooms
+
+`room('name:id')` is a room the component is in. `presence` is reactive: who is there, for a room with `static presence`.
+
+```vue
+<script setup lang="ts">
+import { useLive } from '@fluxstack/live-vue'
+import type { DocRoom } from '../server/rooms/DocRoom'
+
+const { room } = useLive('LiveDoc', { text: '' })
+const doc = room<DocRoom>('doc:1')
+</script>
+
+<template>
+  <span v-for="person in doc.presence" :key="person.id">{{ person.name }}</span>
+</template>
+```
+
 ### Typed actions
 
 Pass the server class as the second type and `call` checks the name, the payload and the return:

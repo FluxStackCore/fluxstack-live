@@ -97,6 +97,29 @@ em O(subs da component) via reverse index. `clearRoom()` por prefixo.
 - `COMPONENT_SYNC { componentId }` (cliente → servidor): pede o estado inteiro de um componente da
   própria conexão. A resposta é um `STATE_UPDATE` assinado, sem `requestId`.
 
+### 1.6.2 Presença — `RoomPresence.ts` (0.13.0)
+
+Uma `LiveRoom` com `static presence = true` (ou `{ graceMs }`) guarda quem está nela. Fora de `room.state`: não entra no
+limite de tamanho, no Redis nem no que um `onDestroy` salve.
+
+- **Pessoa:** `u:<session.id>` ou, sem login, `a:<visitorId>`. O `visitorId` é sorteado por conexão e vai assinado dentro
+  do `resumeToken`; depois de um `CONNECTION_REPLACE` a conexão nova o herda e recebe um token novo (`RESUME_TOKEN`).
+  Um F5 não leva o token: é outro visitante, e o antigo some no fim do prazo.
+- **Assento:** um por componente. `tabs` conta conexões distintas. Cada assento guarda o que o seu componente escreveu, com
+  a hora por campo; vale o mais recente. A aba que fecha leva o que escreveu (um `typing: true` não fica preso).
+- **Queda** (`reason: 'disconnect'`): o assento espera `graceMs` (5 s). Se a pessoa volta, o novo toma o lugar, e o que o
+  antigo escreveu vale até o primeiro `set()`. `leave()` e unmount saem na hora.
+- **Troca de login:** o assento muda de pessoa, sem o que estava escrito, e o navegador recebe outro `ROOM_JOINED`. Depois
+  roda `onAuthChange()`. Singleton não conta como pessoa.
+- **No fio:** `ROOM_JOINED` traz `$presence` (mapa de pessoas) e `$me` dentro de `state`; as mudanças vão em `ROOM_STATE`
+  como `{ $presence: { chave: mudança | null } }`, juntas a cada 50 ms. O cliente os separa do estado.
+- **Entre servidores** (`roomPubSub`): canal `$presence:<sala>`, que nenhum navegador consegue nomear. Cada servidor fala
+  das suas pessoas, em mensagens numeradas; quem perde uma pede tudo de novo. Batimento de 5 s; um servidor mudo por 15 s
+  sai com as pessoas dele, e um que desliga avisa.
+- **Custo**, 500 pessoas, medido no servidor: entrar custa 26 KB para quem entra e 83 bytes por membro; digitar, 64 bytes
+  por membro (31 KB na sala toda); 50 digitando juntos, um quadro de 0,8 KB por membro. Como lista no estado da sala, cada
+  uma dessas mudanças mandaria a lista inteira a cada membro: 19 KB em msgpack, 9 MB na sala.
+
 ### 1.7 `WsSendBatcher` — `WsSendBatcher.ts`
 
 Acumula por-WS em `queueMicrotask`. `flushAll` envia JSON array `[msg1,...]` por WS.

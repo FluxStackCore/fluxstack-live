@@ -324,6 +324,7 @@ abstract class LiveComponent<
 
   /** Called when component leaves a room */
   protected onRoomLeave(roomId: string): void
+  protected onAuthChange(): void | Promise<void>
 
   /** Called during rehydration (reconnect with signed state) */
   protected onRehydrate(previousState: TState): void
@@ -1346,10 +1347,13 @@ function getConnection(url?: string): LiveConnection
 Client-side room manager. Framework-agnostic:
 
 ```typescript
-type RoomHandle<TState = Record<string, unknown>, TEvents extends object = Record<string, unknown>> = {
+type RoomHandle<TState = Record<string, unknown>, TEvents extends object = Record<string, unknown>, TPresence extends object = Record<string, unknown>> = {
   readonly id: string
   readonly joined: boolean
   readonly state: TState
+  /** Who is in the room (LiveRoom with `static presence = true`): one entry per person */
+  readonly presence: readonly RoomPerson<TPresence>[]  // { id, tabs, me, ...presence.set() }
+  onPresence: (handler: (people: readonly RoomPerson<TPresence>[]) => void) => Unsubscribe
   join: (initialState?: TState) => Promise<void>
   leave: () => Promise<void>
   emit: <K extends keyof TEvents>(event: K, data: TEvents[K]) => void
@@ -1363,7 +1367,7 @@ type RoomHandle<TState = Record<string, unknown>, TEvents extends object = Recor
 /** Callable proxy: proxy('roomId') returns a RoomHandle, or use proxy.join()/emit()/on() for default room.
  *  Pass the room class as the generic to infer its events: $room<ChatRoom>('chat:general') */
 type RoomProxy<TState = Record<string, unknown>, TEvents extends object = Record<string, unknown>> = {
-  <T = TEvents>(roomId: string): RoomHandle<InferRoomState<T>, InferRoomEvents<T>>
+  <T = TEvents>(roomId: string): RoomHandle<InferRoomState<T>, InferRoomEvents<T>, InferRoomPresence<T>>
   readonly id: string | null
   readonly joined: boolean
   readonly state: TState

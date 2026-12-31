@@ -22,7 +22,7 @@ import type {
 import { LiveComponentHandle } from '../component'
 import { LiveConnection, type LiveAuthOptions, type LiveConnectionOptions } from '../connection'
 import { clientMessages } from '../protocol'
-import { RoomManager, type RoomHandle, type RoomServerMessage } from '../rooms'
+import type { InferRoomEvents, InferRoomPresence, InferRoomState, RoomHandle } from '../rooms'
 import type { ClientTransport, ClientTransportEndpoints, ClientTransportHandlers } from '../transports'
 
 type ComponentClass = NonNullable<LiveServerOptions['components']>[number]
@@ -35,7 +35,6 @@ type StateOf<C> = C extends { prototype: { state: infer S } }
   : Record<string, unknown>
 
 const TEST_PROVIDER = 'fluxstack-testing'
-const ROOM_MESSAGES = new Set(['ROOM_EVENT', 'ROOM_STATE', 'ROOM_SYSTEM', 'ROOM_JOINED', 'ROOM_LEFT'])
 
 /** Waits until `check` returns something truthy. Fails after `timeout` ms, naming `what`. */
 export async function until(check: () => unknown, what = 'condition', timeout = 4000): Promise<void> {
@@ -168,8 +167,10 @@ export interface TestComponent<TState extends object> {
   onStateChange(callback: (state: TState, delta: Partial<TState> | null) => void): () => void
   /** Resolves when the state passes `check`: use it for changes made by other clients. */
   waitFor(check: (state: Readonly<TState>) => unknown, what?: string): Promise<void>
-  /** A room, as `$room(id)` in the browser: `join()`, `emit()`, `on()`, `state`. */
-  room(roomId: string): RoomHandle
+  /** A room, as `$room(id)` in the browser: `join()`, `emit()`, `on()`, `state`, `presence`. */
+  room<T = Record<string, unknown>>(
+    roomId: string,
+  ): RoomHandle<InferRoomState<T>, InferRoomEvents<T>, InferRoomPresence<T>>
   unmount(): Promise<void>
 }
 
@@ -312,29 +313,8 @@ export async function testLive(options: TestLiveOptions = {}): Promise<TestLive>
           autoMount: false,
         })
         const events: TestRoomEvent[] = []
-        const roomListeners = new Set<(message: RoomServerMessage) => void>()
-        const rooms = new RoomManager({
-          componentId: null,
-          defaultRoom: mountOptions.room,
-          sendMessage: (message) => connection.sendMessage(message),
-          sendMessageAndWait: (message, timeout) => connection.sendMessageAndWait(message, timeout),
-          onMessage: (handler) => {
-            roomListeners.add(handler)
-            return () => roomListeners.delete(handler)
-          },
-          onBinaryMessage: (handler) => connection.registerRoomBinaryHandler(handler),
-          onEvent: (room, event, data) => {
-            if (event !== '$state:change') events.push({ room, event, data })
-          },
-        })
-        let stopRoomMessages: (() => void) | null = null
-        handle.onMount((componentId) => {
-          stopRoomMessages?.()
-          rooms.setComponentId(componentId)
-          stopRoomMessages = connection.registerComponent(componentId, (message) => {
-            if (!ROOM_MESSAGES.has(message.type)) return
-            for (const listener of roomListeners) listener(message as unknown as RoomServerMessage)
-          })
+        handle.onRoomEvent((room, event, data) => {
+          if (event !== '$state:change') events.push({ room, event, data })
         })
 
         await handle.mount()
@@ -366,11 +346,9 @@ export async function testLive(options: TestLiveOptions = {}): Promise<TestLive>
           },
           onStateChange: (callback) => handle.onStateChange(callback),
           waitFor: (check, what = 'the state') => until(() => check(handle.state), what),
-          room: (roomId) => rooms.createHandle(roomId),
+          room: (roomId) => handle.room(roomId),
           async unmount() {
             components.delete(handle)
-            stopRoomMessages?.()
-            rooms.disposeAll()
             await handle.unmount()
           },
         }
