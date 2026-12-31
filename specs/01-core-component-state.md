@@ -167,6 +167,30 @@ nunca muda depois do mount não paga nada.
 Testes: `__tests__/integration/list-ops*.test.ts` (memória, 25.000 rodadas ao acaso, os três
 transportes em porta de rede, React e Vue).
 
+### 1.5.2 `static stateVersion` (0.13.0)
+
+```ts
+export class Cart extends LiveComponent<typeof Cart.defaultState> {
+  static componentName = 'Cart'
+  static stateVersion = 2 // aumente quando um campo mudar de tipo ou de sentido
+  static defaultState = { items: [] as string[] }
+}
+```
+
+O estado assinado leva `__stateVersion` ao lado de `__componentName` e `__owner`
+(`signComponentState`). Em `rehydrateComponent`, versão diferente da classe responde `INVALID_STATE`,
+e os clientes (handle, React, Vue) montam do zero com o `defaultState`. Vale também para o estado que
+o hook do React guarda no `localStorage` por até uma hora: sem a versão, **recarregar a página não
+resolve**, porque a página nova retoma o mesmo estado. No cluster, o estado de singleton guardado para
+quem assumir depois (`saveSingletonState`) leva a versão, e outra versão começa do `defaultState`.
+
+- Sem `stateVersion` dos dois lados, nada muda. Declarar pela primeira vez descarta, uma vez, os
+  estados abertos.
+- Acrescentar um campo com valor padrão não precisa de versão nova.
+- Não há `migrateState`: estado que precisa sobreviver a uma mudança de forma mora no banco.
+- Testes: `__tests__/integration/state-version.test.ts`, `cluster-sync.test.ts` e, no app,
+  `tests/unit/app/live-state-version.test.ts` (página recarregada).
+
 ### 1.6 `ComponentRegistry.mountComponent()` — `ComponentRegistry.ts:238-462`
 
 Fluxo: (1) lookup da classe → (2) auth check → (3) singleton local/remote/cluster →

@@ -49,6 +49,7 @@ export interface LiveComponentStatics {
   actionRateLimit?: { maxCalls: number; windowMs: number; perAction?: boolean }
   persistent?: Record<string, unknown>
   singleton?: boolean
+  stateVersion?: number
   logging?: boolean | readonly LiveComponentLogCategory[]
   $options?: ComponentOptions
 }
@@ -190,6 +191,17 @@ export abstract class LiveComponent<
    * All clients share the same state.
    */
   static singleton?: boolean
+
+  /**
+   * Versão do formato do estado. Aumente quando um campo mudar de tipo ou de sentido: um estado
+   * assinado com outra versão (aba aberta durante o deploy, estado guardado no navegador) deixa
+   * de ser retomado, e o componente monta de novo com o `defaultState`. Acrescentar um campo com
+   * valor padrão não precisa de versão nova.
+   *
+   * @example
+   * static stateVersion = 2
+   */
+  static stateVersion?: number
 
   /**
    * Component behavior options.

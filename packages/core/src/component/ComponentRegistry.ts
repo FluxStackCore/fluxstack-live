@@ -268,9 +268,10 @@ export class ComponentRegistry {
       if (!singleton) return
 
       // Save final state before losing ownership
-      this.cluster!.saveSingletonState(componentName, singleton.instance.getSerializableState()).catch(
-        logSwallowed('cluster.saveSingletonState'),
-      )
+      const saved = this.versioned(singleton.instance.constructor as LiveComponentClass, {
+        ...singleton.instance.getSerializableState(),
+      })
+      this.cluster!.saveSingletonState(componentName, saved).catch(logSwallowed('cluster.saveSingletonState'))
 
       // Notify all local clients that this singleton is being destroyed
       const errorMsg = JSON.stringify({
@@ -591,7 +592,9 @@ export class ComponentRegistry {
 
           // Failover recovery: recovered state from adapter takes priority over client props
           if (isRecord(claim.recoveredState)) {
-            initial = { ...initial, ...claim.recoveredState }
+            // Guardado por uma instância com outra versão do estado: começa do `defaultState`.
+            const { __stateVersion, ...recovered } = claim.recoveredState
+            if (__stateVersion === ComponentClass.stateVersion) initial = { ...initial, ...recovered }
           }
         }
       }
@@ -632,7 +635,7 @@ export class ComponentRegistry {
           const singletonState = component.getSerializableState()
           this.cluster.saveState(component.id, componentName, singletonState).catch(logSwallowed('cluster.saveState'))
           this.cluster
-            .saveSingletonState(componentName, singletonState)
+            .saveSingletonState(componentName, this.versioned(ComponentClass, singletonState))
             .catch(logSwallowed('cluster.saveSingletonState'))
         }
 
@@ -668,7 +671,7 @@ export class ComponentRegistry {
               .catch(logSwallowed('cluster.publishDelta'))
             this.cluster.saveState(component.id, componentName, clusterState).catch(logSwallowed('cluster.saveState'))
             this.cluster
-              .saveSingletonState(componentName, clusterState)
+              .saveSingletonState(componentName, this.versioned(ComponentClass, clusterState))
               .catch(logSwallowed('cluster.saveSingletonState'))
           }
         }
@@ -802,7 +805,13 @@ export class ComponentRegistry {
         return { success: false, error: 'State belongs to another user', code: 'INVALID_STATE' }
       }
 
-      const { __componentName, __owner, ...cleanState } = clientState
+      // O formato do estado mudou desde a assinatura: retomar faria as actions lerem um campo
+      // com o tipo antigo. O cliente monta do zero.
+      if (clientState.__stateVersion !== ComponentClass.stateVersion) {
+        return { success: false, error: 'State was saved by another version of this component', code: 'INVALID_STATE' }
+      }
+
+      const { __componentName, __owner, __stateVersion, ...cleanState } = clientState
 
       // Singleton: re-hidratar NÃO pode criar uma instância privada — o cliente
       // volta para a instância compartilhada (entra nela se existir; se o server
@@ -921,7 +930,9 @@ export class ComponentRegistry {
       }
       if (singleton.connections.size === 0) {
         // Capture final state synchronously BEFORE cleanup destroys the instance
-        const finalState = singleton.instance.getSerializableState()
+        const finalState = this.versioned(singleton.instance.constructor as LiveComponentClass, {
+          ...singleton.instance.getSerializableState(),
+        })
         try {
           internals(singleton.instance).onDisconnect()
         } catch (err) {
@@ -1435,6 +1446,12 @@ export class ComponentRegistry {
     }
   }
 
+  /** O estado do singleton como fica guardado no cluster: com a versão, para quem assumir depois. */
+  private versioned(componentClass: LiveComponentClass, state: unknown): unknown {
+    const { stateVersion } = componentClass
+    return stateVersion === undefined || !isRecord(state) ? state : { ...state, __stateVersion: stateVersion }
+  }
+
   /** O estado inteiro, assinado, de um componente para uma conexão (STATE_UPDATE). */
   private sendCurrentState(ws: GenericWebSocket, component: AnyLiveComponent): void {
     const componentName =
@@ -1498,6 +1515,8 @@ export class ComponentRegistry {
         ...withClearedFields(state, defaultState),
         __componentName: componentName,
         __owner: owner,
+        // `undefined` some no JSON: sem `stateVersion`, o que é assinado não muda.
+        __stateVersion: (component.constructor as LiveComponentClass).stateVersion,
       },
       version,
       { compress: true, backup: opts.backup ?? true },

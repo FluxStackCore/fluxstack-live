@@ -453,6 +453,34 @@ describe.skipIf(!REDIS_UP)('Cluster Sync - Integration (Real Redis)', () => {
     expect(owner).toBeNull()
   })
 
+  // ── stateVersion (#56): quem assume depois não herda estado de outra versão ──
+
+  it.each([
+    ['outra versão: começa do defaultState', 2, 0],
+    ['mesma versão: recupera o estado', 1, 42],
+  ])('singleton assumido por outra instância, %s', async (_what, versionOnB, expected) => {
+    class VersionA extends CounterSingleton {
+      static componentName = 'Versioned'
+      static stateVersion = 1
+    }
+    class VersionB extends CounterSingleton {
+      static componentName = 'Versioned'
+      static stateVersion = versionOnB
+    }
+    registryA.registerComponentClass('Versioned', VersionA as any)
+    registryB.registerComponentClass('Versioned', VersionB as any)
+
+    const wsA = createMockWS()
+    const resultA = await registryA.mountComponent(wsA, 'Versioned')
+    await registryA.executeAction(resultA.componentId, 'set', { count: 42 })
+    await waitFor(async () => (await clusterA.loadSingletonState('Versioned'))?.count === 42)
+    registryA.unmountComponent(resultA.componentId, wsA)
+    await waitFor(async () => (await clusterA.getSingletonOwner('Versioned')) === null)
+
+    const resultB = await registryB.mountComponent(createMockWS(), 'Versioned')
+    expect(resultB.initialState).toEqual({ count: expected })
+  })
+
   // ── Test 7: Failover — Claim After Release (with state recovery) ──
 
   it('second server can claim singleton after first releases and recover state', async () => {
