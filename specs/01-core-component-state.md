@@ -110,6 +110,63 @@ Guarda contra referência circular via `seen` Set.
 > **Footgun documentado:** updates nested têm de ser **objetos completos**. Passar
 > parcial faz os campos ausentes virarem removals. Use spread `{...value}`.
 
+### 1.5.1 Listas com `id` viajam como operações (0.13.0) — `utils/listSync.ts`
+
+Sem API nova: o dev continua escrevendo `this.state.messages = [...]`. Uma lista **do topo do estado**
+cujos itens são objetos com `id` único (texto ou número finito) vai para o navegador como
+
+```jsonc
+{ "messages": { "$list": { "del": [3], "set": [{ "id": 1001, ... }], "order": [...], "len": 1000 } } }
+```
+
+`del`: ids que saíram. `set`: itens novos (vão para o fim) e alterados (ficam onde estavam). `order`:
+a ordem final dos ids, só quando ela não é "os que ficaram e, depois, os novos". `len`: tamanho final,
+que o navegador confere. Com 1.000 mensagens de chat: acrescentar uma custa 207 bytes (eram 93.958),
+editar 155, remover 113, inverter a lista 4.009.
+
+**A comparação é com o que foi enviado por último, não com os objetos do estado.** Para cada lista o
+servidor guarda `id -> item serializado` do último envio (`SentLists`). Por isso continua funcionando o
+que funcionava na 0.12.2 mesmo contrariando o "reatribua, não altere no lugar":
+
+```ts
+this.state.items[3].done = true
+this.state.items = [...this.state.items]   // também com push() e com reverse()/sort() antes de reatribuir
+```
+
+A conta é feita dentro do `JSON.stringify` da mensagem (`ListDelta.toJSON`), no instante do envio: o
+que fica guardado é exatamente o que saiu, e várias trocas da mesma lista no mesmo instante, que o
+`WsSendBatcher` junta, viram uma operação só, a partir da última.
+
+**Quando a lista vai inteira, como antes:** item sem `id`, `id` repetido, `NaN`/`Infinity`, item que
+não é objeto simples; lista vazia antes ou depois; mais da metade mudou; a primeira troca de cada
+lista depois do mount ou da retomada (ainda não há o que comparar); listas dentro de objetos; estado de
+sala; singleton em cluster; e sempre que algum cliente ligado ao componente não disse que entende
+operações.
+
+**Quem entende:** o cliente manda `listOps: true` no `COMPONENT_MOUNT` e no `COMPONENT_REHYDRATE`
+(`LiveComponentHandle`, React, Vue e o CLI mandam). Vale para a conexão. Cliente antigo não manda e
+recebe listas inteiras; num singleton, basta um cliente assim ligado para todos receberem a lista
+inteira, e as operações voltam quando ele sai. Servidor antigo ignora o campo.
+
+**O que zera a comparação** (a troca seguinte vai inteira): o navegador gravou o campo
+(`PROPERTY_UPDATE`, `setValue`), um delta binário mexeu nele, ou o estado inteiro foi reenviado a
+alguém (entrada num singleton, fila que transbordou, `COMPONENT_SYNC`) quando a lista do estado já
+não era a enviada, isto é, havia alteração no lugar ainda não reatribuída.
+
+**Se o navegador sair do passo** (operação que não encaixa: `len` diferente, `order` com id
+desconhecido, campo que lá não é lista), ele mantém a lista como estava e manda `COMPONENT_SYNC`; o
+servidor responde com um `STATE_UPDATE` do estado inteiro.
+
+**Custo:** um `JSON.stringify` por item a cada troca da lista, e a cópia serializada de cada lista
+que já foi trocada ao menos uma vez (memória da ordem do tamanho da lista, por componente). Lista que
+nunca muda depois do mount não paga nada.
+
+**Fica de fora:** `STATE_SIGNATURE` (o estado assinado inteiro, renovado no máximo uma vez por
+`renewInterval`) passa a ser a maior mensagem de um componente com lista grande. É assunto próprio.
+
+Testes: `__tests__/integration/list-ops*.test.ts` (memória, 25.000 rodadas ao acaso, os três
+transportes em porta de rede, React e Vue).
+
 ### 1.6 `ComponentRegistry.mountComponent()` — `ComponentRegistry.ts:238-462`
 
 Fluxo: (1) lookup da classe → (2) auth check → (3) singleton local/remote/cluster →

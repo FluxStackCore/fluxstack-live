@@ -866,6 +866,7 @@ export class LiveServer {
         // Component rehydration
         case 'COMPONENT_REHYDRATE': {
           const identity = ws.data?.authContext
+          if (message.payload.listOps && ws.data) ws.data.listOps = true
           if (this.needsRoomAccess(message.payload.room)) await this.assertRoomAccess(ws, message.payload.room)
           const result = await this.registry.rehydrateComponent(
             message.componentId,
@@ -899,6 +900,7 @@ export class LiveServer {
         // Delegate to registry (mount / unmount / action / property update)
         default: {
           const identity = ws.data?.authContext
+          if (message.type === 'COMPONENT_MOUNT' && message.payload.listOps && ws.data) ws.data.listOps = true
           if (message.type === 'COMPONENT_MOUNT' && this.needsRoomAccess(message.payload.room)) {
             await this.assertRoomAccess(ws, message.payload.room)
           }

@@ -516,6 +516,7 @@ export class ComponentRegistry {
               payload: { state: currentState, signedState },
             }),
           )
+          internals(existing.instance)._stateManager?.checkSentLists()
 
           if (joined) {
             try {
@@ -597,6 +598,7 @@ export class ComponentRegistry {
 
       const component = new ComponentClass({ ...initialState, ...initial }, ws, constructorOptions(options))
       component.setAuthContext(authContext)
+      this.trackLists(component, ws, isSingleton ? componentName : null)
 
       // Cluster singleton: replace auto-generated ID with the one used for the atomic claim
       if (clusterSingletonId) {
@@ -814,6 +816,7 @@ export class ComponentRegistry {
       const finalState = definition ? { ...initialState, ...cleanState } : cleanState
       const component = new ComponentClass(finalState, ws, constructorOptions(options))
       component.setAuthContext(authContext)
+      this.trackLists(component, ws, null)
       this.wireBroadcast(component)
 
       this.components.set(component.id, component)
@@ -1014,6 +1017,7 @@ export class ComponentRegistry {
     // `setValue` herdado grava estado como PROPERTY_UPDATE: vale a mesma lista de campos.
     if (action === 'setValue' && componentClass.publicActions?.includes(action) && !overridesSetValue(component)) {
       this.assertClientWritable(componentClass, isRecord(payload) ? String(payload.key) : '')
+      if (isRecord(payload)) internals(component)._stateManager?.forgetSentList(String(payload.key))
     }
 
     return await component.executeAction?.(action, payload, caller)
@@ -1114,6 +1118,7 @@ export class ComponentRegistry {
     const component = this.components.get(componentId)
     if (!component) throw new LiveError('COMPONENT_NOT_FOUND', `Component '${componentId}' not found`)
     this.assertClientWritable(component.constructor as LiveComponentClass, property)
+    internals(component)._stateManager?.forgetSentList(property)
     component.setState?.({ [property]: value })
   }
 
@@ -1265,6 +1270,14 @@ export class ComponentRegistry {
           this.unmountComponent(message.componentId, ws)
           return { success: true }
 
+        case 'COMPONENT_SYNC': {
+          const component = this.ownsComponent(ws, message.componentId) && this.components.get(message.componentId)
+          if (!component)
+            throw new LiveError('REHYDRATION_REQUIRED', `COMPONENT_REHYDRATION_REQUIRED:${message.componentId}`)
+          this.sendCurrentState(ws, component)
+          return null
+        }
+
         case 'CALL_ACTION': {
           // Posse: a mesma resposta de "não existe" para não vazar quais ids existem.
           if (!this.ownsComponent(ws, message.componentId)) {
@@ -1415,26 +1428,47 @@ export class ComponentRegistry {
       const component = this.components.get(componentId)
       if (!component) continue
       try {
-        const componentName =
-          this.signatureMeta.get(componentId)?.name ||
-          (component.constructor as LiveComponentClass).componentName ||
-          this.metadata.get(componentId)?.name ||
-          ''
-        const currentState = component.getSerializableState()
-        const signedState = this.signComponentState(component, componentName, currentState)
-
-        sendImmediate(
-          ws,
-          JSON.stringify({
-            type: 'STATE_UPDATE',
-            componentId: component.id,
-            payload: { state: currentState, signedState },
-          }),
-        )
+        this.sendCurrentState(ws, component)
       } catch {
         /* best-effort recovery — never break the send path */
       }
     }
+  }
+
+  /** O estado inteiro, assinado, de um componente para uma conexão (STATE_UPDATE). */
+  private sendCurrentState(ws: GenericWebSocket, component: AnyLiveComponent): void {
+    const componentName =
+      this.signatureMeta.get(component.id)?.name ||
+      (component.constructor as LiveComponentClass).componentName ||
+      this.metadata.get(component.id)?.name ||
+      ''
+    const currentState = component.getSerializableState()
+    const signedState = this.signComponentState(component, componentName, currentState)
+
+    sendImmediate(
+      ws,
+      JSON.stringify({
+        type: 'STATE_UPDATE',
+        componentId: component.id,
+        payload: { state: currentState, signedState },
+      }),
+    )
+    internals(component)._stateManager?.checkSentLists()
+  }
+
+  /**
+   * Listas com `id` vão como operações quando todos os que recebem o componente as entendem.
+   * Com cluster, as outras instâncias repassam o delta a clientes que esta não conhece: lista inteira.
+   */
+  private trackLists(component: AnyLiveComponent, ws: GenericWebSocket, singletonName: string | null): void {
+    internals(component)._stateManager?.trackLists(() => {
+      if (singletonName === null) return ws.data?.listOps === true
+      if (this.cluster) return false
+      const singleton = this.singletons.get(singletonName)
+      if (!singleton) return false
+      for (const connection of singleton.connections.values()) if (connection.data?.listOps !== true) return false
+      return true
+    })
   }
 
   // ===== signedState: assinatura + renovação =====

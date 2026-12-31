@@ -6,6 +6,7 @@
 import type { GenericWebSocket } from '../../transport/types'
 import type { ComponentState } from '../../protocol/messages'
 import { assignOwned, computeDeepDiff, isSameValue, registerCopy, toOwned } from '../../utils/deepDiff'
+import { SentLists } from '../../utils/listSync'
 import { sendBinaryImmediate } from '../../transport/WsSendBatcher'
 import { liveWarn } from '../../debug/LiveLogger'
 import { errorMessage } from '../../utils/errors'
@@ -44,6 +45,8 @@ export class ComponentStateManager<TState = ComponentState> {
   private _recursiveProxy: boolean
   /** Caches child proxies per nested object so identity is preserved. */
   private _childProxies = new WeakMap<object, object>()
+  /** Só existe para componente montado pelo registry: é ele quem sabe o que os clientes entendem. */
+  private _sentLists: SentLists | null = null
 
   private componentId: string
   private ws: GenericWebSocket
@@ -209,10 +212,41 @@ export class ComponentStateManager<TState = ComponentState> {
     return proxy
   }
 
+  /**
+   * Liga o envio de listas como operações. `allowed` diz, a cada envio, se todos os que recebem
+   * este componente as entendem; enquanto não, as listas vão inteiras, como antes.
+   */
+  trackLists(allowed: () => boolean): void {
+    this._sentLists = new SentLists(allowed)
+  }
+
+  /** O navegador gravou este campo: o que ele tem não é mais o que foi enviado daqui. */
+  forgetSentList(key: string): void {
+    this._sentLists?.forget(key)
+  }
+
+  /** O estado inteiro acabou de ser enviado a alguém: confere se as listas enviadas ainda valem. */
+  checkSentLists(): void {
+    this._sentLists?.check(this._state as Record<string, unknown>)
+  }
+
   /** Emite STATE_DELTA e avisa quem acompanha mudanças (renovação do signedState). */
   private emitDelta(delta: unknown): void {
-    this.emitFn('STATE_DELTA', { delta })
+    this.emitFn('STATE_DELTA', { delta: this.withListDeltas(delta) })
     this.notifyDelta()
+  }
+
+  /** Só as listas do topo do estado: as de dentro de um objeto continuam indo inteiras. */
+  private withListDeltas(delta: unknown): unknown {
+    const lists = this._sentLists
+    if (!lists?.active || delta === null || typeof delta !== 'object') return delta
+    let wire: Record<string, unknown> | null = null
+    for (const [key, value] of Object.entries(delta)) {
+      if (!Array.isArray(value)) continue
+      wire ??= { ...delta }
+      wire[key] = lists.wrap(key, value)
+    }
+    return wire ?? delta
   }
 
   private notifyDelta(): void {
@@ -328,6 +362,7 @@ export class ComponentStateManager<TState = ComponentState> {
     // Antes de gravar: se o encoder lançar, servidor e navegador continuam iguais.
     const payload = encoder(actualChanges)
     Object.assign(this.bag, actualChanges)
+    for (const key of Object.keys(actualChanges)) this._sentLists?.forget(key)
 
     if (!this._idBytes) {
       this._idBytes = new TextEncoder().encode(this.componentId)

@@ -373,7 +373,11 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
       case 'STATE_DELTA': {
         const delta = readStateDelta(msg)
         if (delta) {
-          applyDeltaInPlace(state, delta)
+          // Operação de lista que não encaixa no que há aqui: o servidor manda o estado inteiro.
+          applyDeltaInPlace(state, delta, () => {
+            const id = componentId.value
+            if (id) connection.sendMessage(clientMessages.sync(id)).catch(() => {})
+          })
           log('State delta', delta)
         }
         break
@@ -460,6 +464,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
           props: toRecord(initialState),
           room,
           userId,
+          listOps: true,
         }),
         MOUNT_TIMEOUT_MS,
       )
@@ -520,6 +525,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
           signedState,
           room: room ?? persisted?.room,
           userId: userId ?? persisted?.userId,
+          listOps: true,
         }),
         MOUNT_TIMEOUT_MS,
       )

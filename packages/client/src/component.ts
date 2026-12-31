@@ -173,6 +173,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
           signedState,
           room: this.options.room,
           userId: this.options.userId,
+          listOps: true,
         }),
         MOUNT_TIMEOUT_MS,
       )
@@ -254,6 +255,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
           props: toRecord(this.options.initialState),
           room: this.options.room,
           userId: this.options.userId,
+          listOps: true,
         }),
         MOUNT_TIMEOUT_MS,
       )
@@ -451,7 +453,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       case 'STATE_DELTA': {
         const delta = readStateDelta(msg)
         if (delta) {
-          this._state = applyDelta(this._state, delta)
+          this._state = applyDelta(this._state, delta, () => this.askForState())
           // Delta do servidor: chaves do estado deste componente.
           this.notifyStateChange(this._state, delta as Partial<TState>)
         }
@@ -475,6 +477,11 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       default:
         this.log('Unhandled message type:', msg.type)
     }
+  }
+
+  /** Uma operação de lista não encaixou no que há aqui: o servidor manda o estado inteiro de novo. */
+  private askForState(): void {
+    if (this._componentId) this.connection.sendMessage(clientMessages.sync(this._componentId)).catch(() => {})
   }
 
   private notifyStateChange(state: TState, delta: Partial<TState> | null): void {

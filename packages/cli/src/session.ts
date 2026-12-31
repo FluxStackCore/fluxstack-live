@@ -259,7 +259,8 @@ export class InspectorSession {
         this.pendingMounts.set(requestId, componentName)
         this.send({
           type: 'COMPONENT_MOUNT',
-          payload: { component: componentName, props },
+          // O espelho do estado usa o `applyDeltaInPlace` do cliente, que entende listas por operação.
+          payload: { component: componentName, props, listOps: true },
           requestId,
           expectResponse: true,
           timestamp: Date.now(),

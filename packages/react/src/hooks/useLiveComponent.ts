@@ -496,6 +496,7 @@ export function useLiveComponent<
           room,
           userId,
           debugLabel: options.debugLabel,
+          listOps: true,
         }),
         MOUNT_TIMEOUT_MS,
       )
@@ -610,6 +611,7 @@ export function useLiveComponent<
           signedState: persisted.signedState,
           room: persisted.room,
           userId: persisted.userId,
+          listOps: true,
         }),
         MOUNT_TIMEOUT_MS,
       )
@@ -803,7 +805,10 @@ export function useLiveComponent<
           const delta = readStateDelta(message)
           if (delta) {
             const oldState = store.getState().state
-            const mergedState = applyDelta(oldState, delta)
+            // Operação de lista que não encaixa no que há aqui: o servidor manda o estado inteiro.
+            const mergedState = applyDelta(oldState, delta, () => {
+              sendMessage(clientMessages.sync(componentId)).catch(() => {})
+            })
             updateState(mergedState)
             handlersRef.current.onStateChange?.(mergedState, oldState)
           }
@@ -882,7 +887,7 @@ export function useLiveComponent<
       unregister()
       unregisterBinary?.()
     }
-  }, [componentId, registerComponent, registerBinaryHandler, updateState])
+  }, [componentId, registerComponent, registerBinaryHandler, updateState, sendMessage])
 
   // ===== Room Change =====
   // A sala é definida no mount: mudou a prop `room`, sai o componente antigo e

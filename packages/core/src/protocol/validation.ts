@@ -49,6 +49,7 @@ export function isSignedState(value: unknown): value is SignedState {
 const CLIENT_MESSAGE_TYPES: ReadonlySet<string> = new Set<ClientMessageType>([
   'COMPONENT_MOUNT',
   'COMPONENT_UNMOUNT',
+  'COMPONENT_SYNC',
   'COMPONENT_REHYDRATE',
   'CALL_ACTION',
   'PROPERTY_UPDATE',
@@ -151,6 +152,7 @@ export function parseClientMessage(raw: unknown): ParseClientMessageResult {
         room: payload.room,
         userId: payload.userId,
         debugLabel: payload.debugLabel,
+        listOps: payload.listOps === true,
       }
       return { ok: true, message: { ...envelope, type: 'COMPONENT_MOUNT', payload: mountPayload } }
     }
@@ -158,6 +160,11 @@ export function parseClientMessage(raw: unknown): ParseClientMessageResult {
     case 'COMPONENT_UNMOUNT': {
       if (typeof componentId !== 'string') return invalid(envelope, 'componentId is required')
       return { ok: true, message: { ...envelope, componentId, type: 'COMPONENT_UNMOUNT', payload } }
+    }
+
+    case 'COMPONENT_SYNC': {
+      if (typeof componentId !== 'string') return invalid(envelope, 'componentId is required')
+      return { ok: true, message: { ...envelope, componentId, type: 'COMPONENT_SYNC', payload } }
     }
 
     case 'COMPONENT_REHYDRATE': {
@@ -172,6 +179,7 @@ export function parseClientMessage(raw: unknown): ParseClientMessageResult {
         signedState: payload.signedState,
         room: payload.room,
         userId: payload.userId,
+        listOps: payload.listOps === true,
       }
       return { ok: true, message: { ...envelope, componentId, type: 'COMPONENT_REHYDRATE', payload: rehydratePayload } }
     }

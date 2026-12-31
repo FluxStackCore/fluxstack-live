@@ -7,11 +7,14 @@
 
 import type { AnyLiveComponent } from './LiveComponent'
 import { EMIT_OVERRIDE_KEY, STATE_DELTA_HOOK_KEY } from './managers/ComponentMessaging'
+import type { ComponentStateManager } from './managers/ComponentStateManager'
 
 /** @internal Visão "de dentro" de um LiveComponent (membros protegidos/readonly). */
 export interface LiveComponentInternals {
   /** Gravável só pelo registry (troca pelo id do claim de singleton no cluster). */
   id: string
+  /** Ausente num componente que não estende `LiveComponent` (o registry aceita quem tem a mesma forma). */
+  _stateManager?: Pick<ComponentStateManager, 'trackLists' | 'forgetSentList' | 'checkSentLists'>
   emit(type: string, payload: unknown): void
   onConnect(): void
   onMount(): void | Promise<void>

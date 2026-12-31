@@ -90,6 +90,13 @@ em silêncio). Decode valida `offset+need <= buf.length` → **throw em truncame
 `emit()` isola cada handler em try/catch e retorna count. `unsubscribeAll(componentId)`
 em O(subs da component) via reverse index. `clearRoom()` por prefixo.
 
+### 1.6.1 Mensagens novas na 0.13.0
+
+- `COMPONENT_MOUNT` e `COMPONENT_REHYDRATE` aceitam `payload.listOps: true`: o cliente entende listas
+  enviadas como operações (`$list` dentro do `STATE_DELTA`). Servidor antigo ignora.
+- `COMPONENT_SYNC { componentId }` (cliente → servidor): pede o estado inteiro de um componente da
+  própria conexão. A resposta é um `STATE_UPDATE` assinado, sem `requestId`.
+
 ### 1.7 `WsSendBatcher` — `WsSendBatcher.ts`
 
 Acumula por-WS em `queueMicrotask`. `flushAll` envia JSON array `[msg1,...]` por WS.

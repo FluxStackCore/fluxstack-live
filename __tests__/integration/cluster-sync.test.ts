@@ -52,6 +52,21 @@ class CounterSingleton extends LiveComponent<{ count: number }> {
   }
 }
 
+class ListSingleton extends LiveComponent<{ items: { id: number; done: boolean }[] }> {
+  static componentName = 'ListSingleton'
+  static defaultState = { items: [] as { id: number; done: boolean }[] }
+  static singleton = true
+  static publicActions = ['add', 'editInPlaceThenCopy'] as const
+
+  add() {
+    this.state.items = [...this.state.items, { id: this.state.items.length, done: false }]
+  }
+  editInPlaceThenCopy() {
+    this.state.items[0]!.done = true
+    this.state.items = [...this.state.items]
+  }
+}
+
 // ===== Helper: create a test registry with cluster adapter =====
 
 function createMocks() {
@@ -346,6 +361,43 @@ describe.skipIf(!REDIS_UP)('Cluster Sync - Integration (Real Redis)', () => {
     expect(deltaMessages[0].componentId).toBe(resultA.componentId)
     expect(deltaMessages[0].payload.delta).toBeDefined()
     expect(deltaMessages[0].payload.delta.count).toBe(1)
+  })
+
+  // ── Listas por operação (#50): em cluster, a lista vai inteira ──
+
+  it('lista com id: em cluster vai inteira, mesmo com clientes que entendem operações', async () => {
+    registryA.registerComponentClass('ListSingleton', ListSingleton as any)
+    registryB.registerComponentClass('ListSingleton', ListSingleton as any)
+    const wsA = createMockWS({ listOps: true })
+    const wsB = createMockWS({ listOps: true })
+    const { componentId } = await registryA.mountComponent(wsA, 'ListSingleton')
+    await waitFor(async () => (await clusterB.getSingletonOwner('ListSingleton')) !== null)
+    await registryB.mountComponent(wsB, 'ListSingleton')
+    wsA._messages.length = 0
+    wsB._messages.length = 0
+
+    for (let i = 0; i < 3; i++) await registryA.executeAction(componentId, 'add', {})
+    await registryA.executeAction(componentId, 'editInPlaceThenCopy', {})
+
+    const lists = (ws: typeof wsA) =>
+      ws._messages
+        .map((m) => JSON.parse(m))
+        .filter((m) => m?.type === 'STATE_DELTA')
+        .map((m) => m.payload.delta.items)
+    await waitFor(() => lists(wsB).length === 4)
+    const expected = [
+      { id: 0, done: true },
+      { id: 1, done: false },
+      { id: 2, done: false },
+    ]
+    for (const ws of [wsA, wsB]) {
+      expect(lists(ws).every((items) => Array.isArray(items))).toBe(true)
+      expect(lists(ws).at(-1)).toEqual(expected)
+    }
+    // Quem entra depois, na outra instância, recebe o estado que ela montou com os deltas.
+    const wsC = createMockWS({ listOps: true })
+    const late = await registryB.mountComponent(wsC, 'ListSingleton')
+    expect((late.initialState as { items: unknown }).items).toEqual(expected)
   })
 
   // ── Test 5: Multiple Actions ──────────────────────────

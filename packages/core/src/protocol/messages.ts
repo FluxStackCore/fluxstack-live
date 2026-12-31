@@ -15,6 +15,7 @@ import type { LiveComponent } from '../component/LiveComponent'
 export type LiveMessageType =
   | 'COMPONENT_MOUNT'
   | 'COMPONENT_UNMOUNT'
+  | 'COMPONENT_SYNC'
   | 'COMPONENT_REHYDRATE'
   | 'COMPONENT_ACTION'
   | 'CALL_ACTION'
@@ -78,14 +79,18 @@ export interface ClientMessagePayloads {
     /** Ignorado pelo servidor (userId vem só da autenticação). */
     userId?: string | undefined
     debugLabel?: string | undefined
+    /** O cliente entende listas enviadas como operações (`{ $list }` no STATE_DELTA). */
+    listOps?: boolean | undefined
   }
   COMPONENT_UNMOUNT: unknown
+  COMPONENT_SYNC: unknown
   COMPONENT_REHYDRATE: {
     component: string
     signedState: SignedState
     room?: string | undefined
     /** Ignorado pelo servidor (userId vem só da autenticação). */
     userId?: string | undefined
+    listOps?: boolean | undefined
   }
   /** Payload da action: formato definido por cada componente (valide com `actionSchemas`). */
   CALL_ACTION: unknown
@@ -133,6 +138,8 @@ type RoomVariant<K extends 'ROOM_JOIN' | 'ROOM_LEAVE' | 'ROOM_EMIT' | 'ROOM_STAT
 export type ClientMessage =
   | (ClientMessageEnvelope & { type: 'COMPONENT_MOUNT'; payload: ClientMessagePayloads['COMPONENT_MOUNT'] })
   | (ClientMessageEnvelope & WithComponent & { type: 'COMPONENT_UNMOUNT'; payload?: unknown })
+  // O cliente notou que ficou para trás (operação de lista que não encaixa) e pede o estado inteiro.
+  | (ClientMessageEnvelope & WithComponent & { type: 'COMPONENT_SYNC'; payload?: unknown })
   | (ClientMessageEnvelope &
       WithComponent & { type: 'COMPONENT_REHYDRATE'; payload: ClientMessagePayloads['COMPONENT_REHYDRATE'] })
   | (ClientMessageEnvelope & WithComponent & { type: 'CALL_ACTION'; action: string; payload?: unknown })
@@ -167,7 +174,7 @@ export type ClientMessageOf<K extends ClientMessageType> = Extract<ClientMessage
 
 /** Mensagens que o `ComponentRegistry.handleMessage` processa. */
 export type RegistryClientMessage = ClientMessageOf<
-  'COMPONENT_MOUNT' | 'COMPONENT_UNMOUNT' | 'CALL_ACTION' | 'PROPERTY_UPDATE'
+  'COMPONENT_MOUNT' | 'COMPONENT_UNMOUNT' | 'COMPONENT_SYNC' | 'CALL_ACTION' | 'PROPERTY_UPDATE'
 >
 
 // ===== Server → Client Messages =====

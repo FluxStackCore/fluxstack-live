@@ -8,8 +8,15 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ## [0.13.0]
 
+### Needs attention when updating
+
+- **client / react / vue**: the `delta` given to `onStateChange(state, delta)` in the browser may carry `{ $list: { del, set, order, len } }` where it carried an array. The `state` argument is unchanged. `$list` is now a reserved name for a state field.
+- A client that merges `STATE_DELTA` by itself keeps receiving whole lists, as long as it does not send `listOps: true` when it mounts.
+
 ### Added
 
+- **core / client / react / vue / cli**: a list whose items all have a unique `id` travels as operations instead of the whole list, with no new API: `this.state.messages = [...this.state.messages, message]` sends the new item only. With 1,000 chat messages, adding one costs 207 bytes instead of 93,958, editing one 155, removing one 113, reversing the list 4,009. The comparison is made against what was last sent, so changing an item in place and reassigning a copy of the list (`items[3].done = true; items = [...items]`), `push()` and `sort()` followed by a reassignment keep working. Lists go whole, as before, when an item has no usable `id`, when more than half of the list changed, for lists inside objects, for room state, for singletons in a cluster, and while any client attached to the component is older than 0.13.0 (#50).
+- **core / client**: `COMPONENT_SYNC` asks the server for the whole state of a component again (`clientMessages.sync(componentId)`). The clients send it when a list operation does not fit the list they have, instead of rendering a list with holes.
 - **client**: `@fluxstack/live-client/testing`. `testLive({ components, rooms })` starts a real `LiveServer` in memory and connects real clients to it, with no browser and no ports: `live.connect({ user })`, `client.mount(Component)`, `await component.call('action')` (the state has arrived when it resolves), `component.events`, `client.drop()` and `goOffline()` / `goOnline()` for connection loss, `live.transport` for a screen under test. Works in Vitest and `bun test` (#53).
 - **client**: `LiveComponentHandle.onMount(callback)` runs on the first mount and on every resume, with the new component id. `RoomManager` takes `onEvent`, which sees every room event that reaches the component.
 

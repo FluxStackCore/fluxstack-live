@@ -75,6 +75,11 @@ export interface MountPayload {
   /** Ignorado pelo servidor (o userId vem só da autenticação). */
   userId?: string | undefined
   debugLabel?: string | undefined
+  /**
+   * This client applies state changes with `applyDelta`, so the server may send a list whose items
+   * have an `id` as operations (`{ $list }`). Leave it out if you merge deltas yourself.
+   */
+  listOps?: boolean | undefined
 }
 
 export interface RehydratePayload {
@@ -83,6 +88,8 @@ export interface RehydratePayload {
   room?: string | undefined
   /** Ignorado pelo servidor (o userId vem só da autenticação). */
   userId?: string | undefined
+  /** Same as in `MountPayload`. */
+  listOps?: boolean | undefined
 }
 
 type WithComponent = { componentId: string }
@@ -95,6 +102,7 @@ type RoomBase = OutgoingEnvelope & WithComponent & { roomId: string }
 export type OutgoingClientMessage =
   | (OutgoingEnvelope & { type: 'COMPONENT_MOUNT'; payload: MountPayload })
   | (OutgoingEnvelope & WithComponent & { type: 'COMPONENT_UNMOUNT' })
+  | (OutgoingEnvelope & WithComponent & { type: 'COMPONENT_SYNC' })
   | (OutgoingEnvelope & WithComponent & { type: 'COMPONENT_REHYDRATE'; payload: RehydratePayload })
   | (OutgoingEnvelope & WithComponent & { type: 'CALL_ACTION'; action: string; payload?: unknown })
   | (OutgoingEnvelope & WithComponent & { type: 'PROPERTY_UPDATE'; property: string; payload: { value: unknown } })
@@ -144,6 +152,11 @@ export const clientMessages = {
 
   unmount(componentId: string): OutgoingMessageOf<'COMPONENT_UNMOUNT'> {
     return { type: 'COMPONENT_UNMOUNT', componentId }
+  },
+
+  /** Asks for the whole state again (it comes as a STATE_UPDATE): a list operation did not fit. */
+  sync(componentId: string): OutgoingMessageOf<'COMPONENT_SYNC'> {
+    return { type: 'COMPONENT_SYNC', componentId }
   },
 
   /** `payload.component` — o servidor lê `component` (não `componentName`). */

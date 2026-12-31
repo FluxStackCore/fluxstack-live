@@ -52,6 +52,11 @@ simples mescla e todo o resto (lista incluída) substitui; mudança que aponta p
   `LiveComponentHandle`, o `RoomManager` e o hook do React usam.
 - `applyDeltaInPlace(alvo, mudança)` altera o próprio objeto: é o que o Vue (estado reativo) e o CLI usam.
 
+Uma lista do topo do estado pode chegar como operações (`{ $list: { del, set, order, len } }`, ver
+`01-core-component-state.md` §1.5.1): os itens que não mudaram continuam os mesmos objetos. O terceiro
+parâmetro, `onStale`, é chamado quando a operação não encaixa na lista que há aqui; quem aplica deve
+então mandar `clientMessages.sync(componentId)`. `$list` como nome de campo do app fica reservado.
+
 Até a 0.12.2 eram cinco cópias (`component.ts`, `rooms.ts`, `useLiveComponent.ts`, `vue/index.ts` e o
 `applyStateDelta` do CLI). Um tipo novo de mudança entra aqui, uma vez. Testes em
 `client/src/__tests__/state.test.ts`, inclusive 2.000 mudanças aleatórias conferidas contra o servidor.

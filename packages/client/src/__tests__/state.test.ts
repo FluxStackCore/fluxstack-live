@@ -121,3 +121,85 @@ describe('igual ao servidor', () => {
     }
   })
 })
+
+describe('lista por operações ($list)', () => {
+  const list = () => [
+    { id: 1, t: 'a' },
+    { id: 'x', t: 'b' },
+    { id: 3, t: 'c' },
+  ]
+  const ops = (o: Record<string, unknown>) => ({ items: { $list: o } })
+
+  it.each([
+    ['applyDelta', copy],
+    ['applyDeltaInPlace', inPlace],
+  ])('%s: remove, troca no lugar, acrescenta no fim e reordena', (_name, apply) => {
+    const state = { items: list() }
+    const kept = state.items[2]
+    const result = apply(
+      state,
+      ops({
+        del: [1],
+        set: [
+          { id: 'x', t: 'B' },
+          { id: 4, t: 'd' },
+        ],
+        len: 3,
+      }),
+    ) as typeof state
+    expect(result.items).toEqual([
+      { id: 'x', t: 'B' },
+      { id: 3, t: 'c' },
+      { id: 4, t: 'd' },
+    ])
+    expect(result.items[1]).toBe(kept)
+    expect(apply(result, ops({ order: [4, 3, 'x'], len: 3 })).items).toEqual([
+      { id: 4, t: 'd' },
+      { id: 3, t: 'c' },
+      { id: 'x', t: 'B' },
+    ])
+  })
+
+  it('a mesma operação aplicada duas vezes não muda o resultado', () => {
+    const delta = ops({ del: [1], set: [{ id: 4, t: 'd' }], len: 3 })
+    const once = applyDelta({ items: list() }, delta)
+    expect(applyDelta(once, delta)).toEqual(once)
+  })
+
+  it.each([
+    ['tamanho final diferente', { del: [1], len: 5 }],
+    ['ordem com id desconhecido', { order: [1, 'x', 3, 99], len: 4 }],
+    ['ordem que deixa um item de fora', { order: [1, 'x'], len: 2 }],
+    ['item novo sem id', { set: [{ t: 'z' }], len: 4 }],
+  ])('fora do passo (%s): a lista fica como estava e avisa', (_what, o) => {
+    const state = { items: list() }
+    let stale = 0
+    const result = applyDelta(state, ops(o), () => stale++)
+    expect(result.items).toBe(state.items)
+    expect(stale).toBe(1)
+  })
+
+  it.each([undefined, null, 'texto', 5])('o campo aqui é %s, e não uma lista: avisa e não grava o $list', (current) => {
+    let stale = 0
+    const result = applyDelta({ items: current }, ops({ len: 0 }), () => stale++)
+    expect(result.items).toBe(current)
+    expect(stale).toBe(1)
+  })
+
+  it('1 e "1" são ids diferentes', () => {
+    const state = { items: [{ id: 1 }, { id: '1' }] }
+    expect(applyDelta(state, ops({ del: ['1'], len: 1 })).items).toEqual([{ id: 1 }])
+  })
+
+  it('só vale no topo do estado e só com a forma exata: um objeto do app chamado $list segue mesclando', () => {
+    const nested = { box: { items: [1, 2] } }
+    expect(applyDelta(nested, { box: { items: { $list: { len: 0 } } } })).toEqual({
+      box: { items: { $list: { len: 0 } } },
+    })
+    const own = { cfg: { $list: { a: 1 } } }
+    expect(applyDelta(own, { cfg: { $list: { len: 2 } } })).toEqual({ cfg: { $list: { a: 1, len: 2 } } })
+    expect(applyDelta({ items: [1] }, { items: { $list: { len: 1 }, outro: true } })).toEqual({
+      items: { $list: { len: 1 }, outro: true },
+    })
+  })
+})
