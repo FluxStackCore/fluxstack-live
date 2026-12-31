@@ -24,7 +24,7 @@ import {
   readStateUpdate,
   toRecord,
 } from './protocol'
-import { applyDelta } from './state'
+import { applyDelta, stateSync } from './state'
 
 /** Um erro num ouvinte do app não impede os outros, nem vira falha do mount. */
 function guard(run: () => void): void {
@@ -78,6 +78,10 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   private stateListeners = new Set<StateChangeCallback<TState>>()
   private errorListeners = new Set<ErrorCallback>()
   private mountListeners = new Set<(componentId: string) => void>()
+  /** Uma operação de lista não encaixou no que há aqui: pede o estado inteiro, uma vez por rajada. */
+  private sync = stateSync(() => {
+    if (this._componentId) this.connection.sendMessage(clientMessages.sync(this._componentId)).catch(() => {})
+  })
   private unregisterComponent: (() => void) | null = null
   private binaryDecoder: ((buffer: Uint8Array) => Partial<TState>) | null = null
   private unregisterBinary: (() => void) | null = null
@@ -214,6 +218,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   private bind(componentId: string): void {
     this._componentId = componentId
     this._mounted = true
+    this.sync.arrived()
     this.wanted = true
     this.lostConnection = false
     this.bindBinaryDecoder()
@@ -426,6 +431,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       case 'STATE_UPDATE': {
         const update = readStateUpdate(msg)
         if (update) {
+          this.sync.arrived()
           // Estado inteiro, não delta: com merge, o que o servidor removeu sobreviveria aqui.
           this._state = { ...this._state, ...update.state } as TState
           if (update.signedState) this._signedState = update.signedState
@@ -453,7 +459,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       case 'STATE_DELTA': {
         const delta = readStateDelta(msg)
         if (delta) {
-          this._state = applyDelta(this._state, delta, () => this.askForState())
+          this._state = applyDelta(this._state, delta, this.sync.ask)
           // Delta do servidor: chaves do estado deste componente.
           this.notifyStateChange(this._state, delta as Partial<TState>)
         }
@@ -477,11 +483,6 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       default:
         this.log('Unhandled message type:', msg.type)
     }
-  }
-
-  /** Uma operação de lista não encaixou no que há aqui: o servidor manda o estado inteiro de novo. */
-  private askForState(): void {
-    if (this._componentId) this.connection.sendMessage(clientMessages.sync(this._componentId)).catch(() => {})
   }
 
   private notifyStateChange(state: TState, delta: Partial<TState> | null): void {

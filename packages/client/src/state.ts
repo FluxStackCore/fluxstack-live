@@ -19,8 +19,9 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
  * A top-level list may come as operations, `{ $list: { del, set, order, len } }`, when the client
  * said `listOps: true` on mount: items are removed, replaced or added by `id`, and the ones that did
  * not change stay the same objects. If the operations do not fit the list this side has (it fell
- * behind), the list is left as it is and `onStale` is called: ask the server for the whole state
- * with `clientMessages.sync(componentId)`.
+ * behind, or the field is not a list here), the field is left as it is and `onStale` is called: ask
+ * the server for the whole state with `clientMessages.sync(componentId)`, or use `stateSync()`,
+ * which sends one request for a burst of operations that do not fit.
  *
  * A `target` or `delta` that is not an object counts as an empty one.
  */
@@ -61,7 +62,9 @@ function merge(
     }
     const current = result[key]
     const ops = depth === 0 ? listOpsOf(value) : null
-    if (ops && !isPlainObject(current)) {
+    if (ops) {
+      // Operações só se aplicam a uma lista. Sobre `null` ou um objeto, mesclar deixaria o campo
+      // com um `$list` dentro: fica como está e o estado inteiro é pedido.
       const list = Array.isArray(current) ? applyListOps(current, ops) : null
       if (list) result[key] = list
       else onStale?.()
@@ -138,4 +141,24 @@ function applyListOps(list: unknown[], ops: ListOps): unknown[] | null {
     }
   }
   return result.length === ops.len ? result : null
+}
+
+/**
+ * Asks for the whole state once, however many operations fail to fit before it arrives: pass `ask`
+ * as `onStale`, and call `arrived()` when a whole state comes (STATE_UPDATE, STATE_REHYDRATED, a new
+ * mount). If nothing comes in `retryAfter` ms, the next operation that does not fit asks again.
+ */
+export function stateSync(send: () => void, retryAfter = 5000): { ask: () => void; arrived: () => void } {
+  let askedAt: number | null = null
+  return {
+    ask() {
+      const now = Date.now()
+      if (askedAt !== null && now - askedAt < retryAfter) return
+      askedAt = now
+      send()
+    },
+    arrived() {
+      askedAt = null
+    },
+  }
 }

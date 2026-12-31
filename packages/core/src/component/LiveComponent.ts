@@ -487,6 +487,11 @@ export abstract class LiveComponent<
 
   protected emit(type: string, payload: unknown) {
     this._messaging.emit(type, payload)
+    // Estado enviado por aqui (o da montagem, ou um componente que monta o próprio delta) muda o
+    // navegador sem passar pelas listas guardadas: a próxima troca de cada lista vai inteira.
+    if (type === 'STATE_UPDATE' || type === 'STATE_DELTA' || type === 'STATE_REHYDRATED') {
+      this._stateManager?.forgetSentLists()
+    }
   }
 
   /**

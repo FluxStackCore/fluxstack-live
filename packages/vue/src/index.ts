@@ -37,6 +37,7 @@ import {
   persistenceKey,
   readErrorMessage,
   applyDeltaInPlace,
+  stateSync,
   readErrorCode,
   LiveError,
   MOUNT_TIMEOUT_MS,
@@ -357,6 +358,12 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     clearPersistedState(persistEnabled, persistName)
   }
 
+  // Uma rajada de operações de lista que não encaixam pede o estado inteiro uma vez só.
+  const sync = stateSync(() => {
+    const id = componentId.value
+    if (id) connection.sendMessage(clientMessages.sync(id)).catch(() => {})
+  })
+
   // Handle server messages (state sync)
   function handleServerMessage(msg: WebSocketResponse) {
     switch (msg.type) {
@@ -365,6 +372,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
         if (update) {
           // Estado inteiro, não delta: com merge, o que o servidor removeu sobreviveria aqui.
           Object.assign(state, update.state)
+          sync.arrived()
           rememberSigned(update.signedState)
           log('State update', update.state)
         }
@@ -374,10 +382,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
         const delta = readStateDelta(msg)
         if (delta) {
           // Operação de lista que não encaixa no que há aqui: o servidor manda o estado inteiro.
-          applyDeltaInPlace(state, delta, () => {
-            const id = componentId.value
-            if (id) connection.sendMessage(clientMessages.sync(id)).catch(() => {})
-          })
+          applyDeltaInPlace(state, delta, sync.ask)
           log('State delta', delta)
         }
         break
