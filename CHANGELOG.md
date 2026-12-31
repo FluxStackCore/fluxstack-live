@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [Unreleased]
+
+### Added
+
+- **core**: `LiveServer({ onRefused })` tells the server when a mount, an action or a field write from the browser fails or is refused, with the error code, the component and the action or field. Meant for development tools.
+
+### Changed
+
+- **core**: "Provider registered" is only logged with `LIVE_LOGGING` on.
+
 ## [0.12.2]
 
 ### Security

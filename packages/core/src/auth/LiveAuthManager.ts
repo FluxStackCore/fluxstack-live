@@ -12,7 +12,8 @@ import type {
 } from './types'
 import { ANONYMOUS_CONTEXT, AuthenticatedContext } from './LiveAuthContext'
 import { errorMessage, toError } from '../utils/errors'
-import { logError, logInfo, logWarn } from '../debug/log'
+import { logError, logWarn } from '../debug/log'
+import { liveLog } from '../debug/LiveLogger'
 
 /**
  * Normalize a context returned by a provider so an AUTHENTICATED context always
@@ -66,7 +67,7 @@ export class LiveAuthManager {
       this.defaultProviderName = provider.name
     }
 
-    logInfo(`[Auth] Provider registered: ${provider.name}`)
+    liveLog('lifecycle', null, `[Auth] Provider registered: ${provider.name}`)
   }
 
   /**
