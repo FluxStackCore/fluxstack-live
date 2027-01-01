@@ -24,6 +24,7 @@
 
 import type { Express, Request, Response } from 'express'
 import type { Server as HttpServer, IncomingMessage } from 'http'
+import type { Duplex } from 'stream'
 import { readFileSync, existsSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { WebSocketServer, WebSocket as WsWebSocket } from 'ws'
@@ -49,6 +50,7 @@ export class ExpressTransport implements LiveTransport {
   private httpServer: HttpServer
   private wss?: WebSocketServer
   private options: ExpressTransportOptions
+  private onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void
 
   constructor(app: Express, httpServer: HttpServer, options: ExpressTransportOptions = {}) {
     this.app = app
@@ -57,14 +59,23 @@ export class ExpressTransport implements LiveTransport {
   }
 
   registerWebSocket(config: WebSocketConfig): void {
-    this.wss = new WebSocketServer({
-      server: this.httpServer,
+    // `noServer`: com `server`, o ws reemite o 'error' do servidor HTTP (ex.: EADDRINUSE) no
+    // WebSocketServer, onde ninguém escuta, e o processo cai mesmo que o app o trate.
+    const wss = new WebSocketServer({
+      noServer: true,
       path: config.path,
       maxPayload: this.options.maxPayload ?? 10 * 1024 * 1024,
       perMessageDeflate: this.options.perMessageDeflate ?? false,
     })
 
-    this.wss.on('connection', (rawWs: WsWebSocket, req) => {
+    this.wss = wss
+    // Outros caminhos também passam pelo handleUpgrade, que responde 400, igual ao modo `server`.
+    this.onUpgrade = (req, socket, head) => {
+      wss.handleUpgrade(req, socket, head, (client) => wss.emit('connection', client, req))
+    }
+    this.httpServer.on('upgrade', this.onUpgrade)
+
+    wss.on('connection', (rawWs: WsWebSocket, req) => {
       const ws = wrapNodeWs(rawWs, req)
 
       // Extract origin from upgrade request for CSRF validation
@@ -166,6 +177,8 @@ export class ExpressTransport implements LiveTransport {
       for (const client of this.wss.clients) {
         client.close(1001, 'Server shutting down')
       }
+      // No modo `noServer`, o close() do ws não tira o nosso listener.
+      if (this.onUpgrade) this.httpServer.off('upgrade', this.onUpgrade)
       this.wss.close()
     }
   }
