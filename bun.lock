@@ -94,7 +94,7 @@
     },
     "packages/cli": {
       "name": "@fluxstack/live-cli",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "bin": {
         "fluxstack-inspect": "./dist/inspector.js",
       },
@@ -108,7 +108,7 @@
     },
     "packages/client": {
       "name": "@fluxstack/live-client",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "dependencies": {
         "@fluxstack/live": "^0.14.0",
       },
@@ -119,7 +119,7 @@
     },
     "packages/core": {
       "name": "@fluxstack/live",
-      "version": "0.14.1",
+      "version": "0.15.0",
       "bin": {
         "fluxstack-inspect": "./dist/cli/inspector.js",
       },
@@ -153,12 +153,12 @@
     },
     "packages/elysia": {
       "name": "@fluxstack/live-elysia",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "dependencies": {
-        "@fluxstack/live": "^0.11.0",
+        "@fluxstack/live": "^0.15.0",
       },
       "devDependencies": {
-        "@fluxstack/live-client": "^0.11.0",
+        "@fluxstack/live-client": "^0.14.0",
         "elysia": "^1.4.34",
         "tsup": "^9.0.0",
         "typescript": "~6.0.3",
@@ -169,7 +169,7 @@
     },
     "packages/express": {
       "name": "@fluxstack/live-express",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "dependencies": {
         "@fluxstack/live": "^0.14.0",
       },
@@ -188,7 +188,7 @@
     },
     "packages/fastify": {
       "name": "@fluxstack/live-fastify",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "dependencies": {
         "@fluxstack/live": "^0.14.0",
       },
@@ -212,7 +212,7 @@
     },
     "packages/react": {
       "name": "@fluxstack/live-react",
-      "version": "0.14.1",
+      "version": "0.15.0",
       "dependencies": {
         "@fluxstack/live": "^0.14.0",
       },
@@ -228,7 +228,7 @@
     },
     "packages/redis": {
       "name": "@fluxstack/live-redis",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "dependencies": {
         "@fluxstack/live": "^0.11.0",
       },
@@ -243,7 +243,7 @@
     },
     "packages/spatial-room": {
       "name": "@fluxstack/spatial-room",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "dependencies": {
         "@fluxstack/live": "^0.14.0",
       },
@@ -255,7 +255,7 @@
     },
     "packages/vue": {
       "name": "@fluxstack/live-vue",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "dependencies": {
         "@fluxstack/live": "^0.14.0",
       },
@@ -1068,6 +1068,8 @@
 
     "@fastify/static/content-disposition": ["content-disposition@3.1.0", "", {}, "sha512-6lwVDK9bsenmMu7hxcLuUiu+FzFBDAdfQR1LKbE+SCo7/Qfpm2NG8X9f8AJgumfoVID/4r1stSxcmCeiT7pfkQ=="],
 
+    "@fluxstack/live-elysia/@fluxstack/live-client": ["@fluxstack/live-client@0.14.0", "", { "dependencies": { "@fluxstack/live": "^0.14.0" } }, "sha512-+Ha9p+0U8v+uSzuM63VF8Kttva8XmoIBobeMO4dJvOWP7UUDdPIUElZXlIiBc7vF/a37rm15NHspK16QHP6zeQ=="],
+
     "@jridgewell/gen-mapping/@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.5.5", "", {}, "sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og=="],
 
     "@jridgewell/trace-mapping/@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.5.5", "", {}, "sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og=="],
@@ -1099,6 +1101,8 @@
     "sucrase/tinyglobby": ["tinyglobby@0.2.16", "", { "dependencies": { "fdir": "^6.5.0", "picomatch": "^4.0.4" } }, "sha512-pn99VhoACYR8nFHhxqix+uvsbXineAasWm5ojXoN8xEwK5Kd3/TrhNn1wByuD52UxWRLy8pu+kRMniEi6Eq9Zg=="],
 
     "wrap-ansi/string-width": ["string-width@7.2.0", "", { "dependencies": { "emoji-regex": "^10.3.0", "get-east-asian-width": "^1.0.0", "strip-ansi": "^7.1.0" } }, "sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ=="],
+
+    "@fluxstack/live-elysia/@fluxstack/live-client/@fluxstack/live": ["@fluxstack/live@0.14.1", "", {}, "sha512-FaORItE2/rkubwd1x3OkbRfIJd/A0FEF+SpGTUlqZFgyORHmX/s4c5TRq0WSwiux+MT9RDj63iVSfZqs3582FQ=="],
 
     "@vue/compiler-sfc/magic-string/@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.5.5", "", {}, "sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og=="],
 

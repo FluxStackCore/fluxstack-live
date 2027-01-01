@@ -1,6 +1,6 @@
 {
   "name": "@fluxstack/live",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "description": "Real-time components whose state lives on the server: the server, the browser client, React, Vue, Elysia, Express, Fastify and Redis, one import for each",
   "type": "module",
   "main": "./dist/index.cjs",

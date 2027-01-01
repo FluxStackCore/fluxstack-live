@@ -1,6 +1,6 @@
 {
   "name": "@fluxstack/live-cli",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Moved: use `@fluxstack/live/cli`. This package only repeats it.",
   "type": "module",
   "types": "./dist/index.d.ts",
@@ -22,7 +22,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fluxstack/live": "^0.14.0"
+    "@fluxstack/live": "^0.15.0"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
