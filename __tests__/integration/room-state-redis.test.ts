@@ -3,13 +3,14 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createServer, type Server, type Socket, connect } from 'node:net'
 import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
 import type { Redis as RedisClient } from 'ioredis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REDIS_TEST_HOST, REDIS_TEST_PORT, redisAvailable } from '../../packages/redis/src/__tests__/redis-available'
 import { RedisRoomAdapter } from '../../packages/redis/src/RedisRoomAdapter'
 
 const REDIS_UP = await redisAvailable()
-const script = new URL('./room-state-server.mjs', import.meta.url).pathname
+const script = fileURLToPath(new URL('./room-state-server.mjs', import.meta.url))
 // O alias de `ioredis` desta suíte é o CommonJS, sem `new` no Node: o mesmo pacote, por aqui.
 const { Redis } = createRequire(new URL('../../packages/redis/package.json', import.meta.url))('ioredis') as {
   Redis: typeof RedisClient

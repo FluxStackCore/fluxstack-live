@@ -1,11 +1,12 @@
 // #59, primeiro passo: `relayRoomEvents` com um processo por servidor, LiveServer, clientes e Redis de verdade.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REDIS_TEST_PORT, redisAvailable } from '../../packages/redis/src/__tests__/redis-available'
 
 const REDIS_UP = await redisAvailable()
-const script = new URL('./room-events-server.mjs', import.meta.url).pathname
+const script = fileURLToPath(new URL('./room-events-server.mjs', import.meta.url))
 
 interface View {
   seen: string[][]
