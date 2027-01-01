@@ -10,7 +10,7 @@ The adapter that connects [`@fluxstack/live`](https://github.com/FluxStackCore/f
 npm install @fluxstack/live @fluxstack/live-fastify fastify @fastify/websocket
 ```
 
-Fastify 4 or newer, `@fastify/websocket` 10 or newer.
+Fastify 4.16 or newer, `@fastify/websocket` 10 or newer.
 
 ## Start
 
@@ -43,6 +43,11 @@ const live = new LiveServer({
 })
 
 await live.start()
+
+// so that app.close() ends the SSE and long-polling clients; the shortcuts below already do this
+app.addHook('preClose', async () => live.closeHttpSessions())
+app.addHook('onClose', () => live.shutdown())
+
 await app.listen({ port: 3000 })
 ```
 

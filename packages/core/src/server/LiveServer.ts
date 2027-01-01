@@ -460,13 +460,22 @@ export class LiveServer {
   }
 
   /**
+   * End the SSE and long-polling sessions (close code 1001) and refuse new ones with 503.
+   * `shutdown()` already does it. Call it before, when the HTTP server only runs its shutdown
+   * hooks after the responses in progress have ended (Fastify's `onClose`).
+   */
+  closeHttpSessions(): void {
+    this.sseHub?.closeAll()
+    this.httpPollingHub?.closeAll()
+  }
+
+  /**
    * Graceful shutdown.
    */
   async shutdown(): Promise<void> {
     if (this.silenceTimer) clearInterval(this.silenceTimer)
     this.roomManager.closePresence()
-    this.sseHub?.closeAll()
-    this.httpPollingHub?.closeAll()
+    this.closeHttpSessions()
     this.registry.cleanup()
     this.connectionManager.shutdown()
     this.fileUploadManager.shutdown()

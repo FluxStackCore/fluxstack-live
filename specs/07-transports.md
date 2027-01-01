@@ -81,6 +81,11 @@ recebe rotas `Request → Response` (Fetch API).
 - **Fastify:** `nodeToFetchRequest` da mesma ponte, num escopo encapsulado com parser que não consome o
   corpo. Quem responde é `reply.send()`, então valem os headers dos hooks (CORS, cookies), também os de
   `onSend`; os do transporte (`Content-Type`, `Cache-Control`, `X-Accel-Buffering`) ganham deles.
+  **Fechamento:** o `onClose` do Fastify só roda depois que o servidor HTTP fechou, e ele espera os
+  streams. Por isso `fastifyLive()`/`live` chamam `liveServer.closeHttpSessions()` num `preClose`
+  (`event: close` 1001; quem reconecta recebe 503) e deixam o `shutdown()` no `onClose`. Montado à mão,
+  registre os dois. O adapter fecha as conexões dessas rotas ao fim da resposta e corta em 2 s o cliente
+  que parou de ler.
 - **Outros (Hono, Deno, Workers):** `liveServer.sseHub.routes()` devolve os handlers
   Fetch; monte-os no roteador.
 

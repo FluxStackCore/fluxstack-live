@@ -45,8 +45,15 @@ export interface FastifyTransportOptions {
   perMessageDeflate?: boolean
 }
 
+/** Quanto um cliente que parou de ler pode segurar o `app.close()`. */
+const CLOSE_GRACE_MS = 2000
+
 export class FastifyTransport implements LiveTransport {
   private app: FastifyInstance
+  /** Respostas das rotas cruas em andamento: streams SSE e polls em espera, sobretudo. */
+  private readonly responses = new Set<FastifyReply['raw']>()
+  private watchingClose = false
+  private closing = false
 
   constructor(app: FastifyInstance, _options: FastifyTransportOptions = {}) {
     this.app = app
@@ -105,6 +112,7 @@ export class FastifyTransport implements LiveTransport {
    * reply (CORS, cookies), inclusive em `onSend`.
    */
   registerRawRoutes(routes: RawHttpRoute[]): void {
+    this.watchClose()
     this.app.register(async (scope: FastifyInstance) => {
       scope.removeAllContentTypeParsers()
       scope.addContentTypeParser(
@@ -117,9 +125,11 @@ export class FastifyTransport implements LiveTransport {
       const onSend = async (_req: FastifyRequest, reply: FastifyReply) => {
         const headers = own.get(reply)
         if (headers) setHeaders(reply, headers)
+        if (this.closing) reply.header('connection', 'close')
       }
       for (const route of routes) {
         const handler = async (req: FastifyRequest, reply: FastifyReply) => {
+          this.track(reply.raw)
           let response: Response
           try {
             response = await route.handler(await nodeToFetchRequest(req.raw), req.ip)
@@ -149,6 +159,37 @@ export class FastifyTransport implements LiveTransport {
         else scope.post(route.path, { onSend }, handler)
       }
     })
+  }
+
+  /**
+   * O Fastify só roda `onClose` depois que o servidor HTTP fechou, e ele espera estas respostas.
+   * Terminar o stream não basta: a conexão keep-alive seguraria o close() até o `keepAliveTimeout`,
+   * e um cliente que parou de ler nunca deixa a resposta terminar.
+   */
+  private watchClose(): void {
+    if (this.watchingClose) return
+    this.watchingClose = true
+    this.app.addHook('preClose', async () => {
+      this.closing = true
+      for (const res of this.responses) this.release(res)
+    })
+  }
+
+  private track(res: FastifyReply['raw']): void {
+    if (res.destroyed) return // o cliente saiu antes do handler: o 'close' já passou
+    this.responses.add(res)
+    res.once('close', () => this.responses.delete(res))
+    // Passou pela checagem do Fastify antes do close() (ex.: esperava um hook assíncrono).
+    if (this.closing) this.release(res)
+  }
+
+  private release(res: FastifyReply['raw']): void {
+    const giveUp = setTimeout(() => res.destroy(), CLOSE_GRACE_MS)
+    giveUp.unref()
+    res.once('close', () => clearTimeout(giveUp))
+    // No HTTP/2 a conexão é de várias respostas, e quem a fecha é o Fastify. O socket do `app.inject()`
+    // não tem destroySoon().
+    if (res.req.httpVersionMajor === 1) res.once('finish', () => res.req.socket.destroySoon?.())
   }
 
   registerHttpRoutes(routes: HttpRouteDefinition[]): void {
@@ -366,6 +407,8 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
 
   await liveServer.start()
 
+  app.addHook('preClose', async () => liveServer.closeHttpSessions())
+
   // Graceful shutdown
   app.addHook('onClose', async () => {
     await liveServer.shutdown()
@@ -400,7 +443,7 @@ export const live = fp<FastifyLiveOptions>(
   },
   {
     name: '@fluxstack/live-fastify',
-    fastify: '>=4.0.0',
+    fastify: '>=4.16.0',
   },
 )
 

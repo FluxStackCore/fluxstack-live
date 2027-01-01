@@ -155,6 +155,8 @@ export class SseConnectionHub {
   private readonly maxMessageSize: number
   private readonly getRemoteAddress: (request: Request, socketAddress: string) => string
   private heartbeat: ReturnType<typeof setInterval> | null = null
+  /** Depois do closeAll() quem reconecta recebe 503: uma sessão nova seguraria o servidor que está fechando. */
+  private closed = false
 
   constructor(
     private readonly config: Omit<WebSocketConfig, 'path'>,
@@ -202,6 +204,7 @@ export class SseConnectionHub {
 
   /** GET: abre o stream de eventos. */
   handleStream(request: Request, socketAddress = ''): Response {
+    if (this.closed) return refusedConnection(1001)
     const token = randomToken()
     const origin = request.headers.get('origin') ?? undefined
     let closeCode = 0
@@ -250,8 +253,9 @@ export class SseConnectionHub {
     return handleSessionSend(request, this.sockets, this.config, this.maxMessageSize)
   }
 
-  /** Fecha todas as conexões (shutdown). */
+  /** Fecha todas as conexões e não aceita outras (shutdown). */
   closeAll(code = 1001, reason = 'server shutdown'): void {
+    this.closed = true
     for (const socket of Array.from(this.sockets.values())) socket.close(code, reason)
     this.stopHeartbeat()
   }

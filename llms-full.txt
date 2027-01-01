@@ -216,6 +216,9 @@ class LiveServer {
   /** Start: register WS + HTTP handlers on the transport */
   async start(): Promise<void>
 
+  /** End the SSE and long-polling sessions and refuse new ones; for HTTP servers that wait for them before shutdown() (Fastify's preClose) */
+  closeHttpSessions(): void
+
   /** Graceful shutdown */
   async shutdown(): Promise<void>
 }
