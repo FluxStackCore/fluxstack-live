@@ -284,21 +284,51 @@ describe('vue', () => {
     }
   })
 
-  it('onRehydrate: uma vez por retomada, com o componente já montado', async () => {
+  it('perdeu o acesso: o estado da tela volta ao inicial, sem o que só o servidor tinha mandado', async () => {
+    const app = mountWithLive({ ...INTERVAL, transport: live.transport, auth: { token: 'ana' } }, () =>
+      useLive<Partial<State>>('Members', { box: initial().box }),
+    )
+    try {
+      const { child, ctx } = app
+      await until(() => child.mounted.value)
+      await child.call('rename', { name: 'segredo' })
+      await until(() => child.state.box?.name === 'segredo')
+      expect(child.state.count).toBe(0)
+      await ctx.connection.authenticate({})
+      await until(() => !child.mounted.value)
+      expect([{ ...child.state }, child.errorCode.value]).toEqual([{ box: initial().box }, 'AUTH_DENIED'])
+    } finally {
+      app.unmount()
+    }
+  })
+
+  it('onRehydrate: uma vez por retomada, com o componente montado; um erro nele não joga fora o estado', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     const seen: boolean[] = []
     const app = mountWithLive({ ...INTERVAL, transport: live.transport }, () => {
-      const panel = useLive<State>('Panel', initial(), { onRehydrate: () => seen.push(panel.mounted.value) })
+      const panel = useLive<State>('Panel', initial(), {
+        onRehydrate() {
+          seen.push(panel.mounted.value)
+          throw new Error('do app')
+        },
+      })
       return panel
     })
     try {
-      await until(() => app.child.mounted.value)
+      const { child } = app
+      await until(() => child.mounted.value)
+      await child.call('increment')
       await live.settle()
       expect(seen).toEqual([])
-      live.drop()
-      await until(() => seen.length === 1)
-      await live.settle()
-      expect(seen).toEqual([true])
-      expect([onServer(), count('COMPONENT_MOUNT')]).toEqual([1, 1])
+      for (const times of [1, 2]) {
+        live.drop()
+        await until(() => seen.length === times && child.mounted.value)
+        // Antes da próxima renovação: o que há é a assinatura da própria retomada.
+        expect(child.signedState.value).not.toBeNull()
+        await live.settle()
+        expect([child.state.count, child.error.value]).toEqual([1, null])
+      }
+      expect([seen, onServer(), count('COMPONENT_MOUNT')]).toEqual([[true, true], 1, 1])
     } finally {
       app.unmount()
     }

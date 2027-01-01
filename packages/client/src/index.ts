@@ -85,7 +85,7 @@ export { applyDelta, applyDeltaInPlace, stateSync } from './state'
 
 // Component Handle (vanilla JS equivalent of Live.use)
 export { LiveComponentHandle } from './component'
-export type { LiveComponentOptions } from './component'
+export type { LiveBinding, LiveComponentOptions } from './component'
 
 // Rooms
 export { RoomManager } from './rooms'
@@ -124,9 +124,10 @@ export {
   clearPersistedState,
   getRehydratableState,
   persistenceKey,
+  savedState,
   REHYDRATE_MAX_AGE,
 } from './persistence'
-export type { PersistedState, PersistenceKeyParts } from './persistence'
+export type { PersistedState, PersistenceKeyParts, SavedState } from './persistence'
 
 // State Validation
 export { StateValidator } from './state-validator'

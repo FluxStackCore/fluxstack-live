@@ -217,6 +217,27 @@ atualizado depois, a tela volta ao valor antigo no meio. Em Vue: um `ref` local 
 no `finally` da chamada. O guia completo e o teste que mantém a receita ficam no app FluxStack
 (`LLMD/resources/live-components.md`, `tests/unit/app/live-optimistic.test.ts`).
 
+### 1.8.4 O motor de um componente na tela — `client/src/component.ts`
+
+`LiveComponentHandle` monta, retoma, aplica o estado, guarda a assinatura e decide quando pedir de novo. O cliente puro o usa
+direto; o pacote Vue passa um quarto argumento, `LiveBinding`, e desenha a partir dele. O hook do React ainda tem o seu
+próprio código (FluxStackCore/FluxStack#153).
+
+Uma correção de corrida no handle vale para o cliente puro e para o Vue. O que muda com um `LiveBinding`:
+
+| | Cliente puro | Com `LiveBinding` |
+|---|---|---|
+| Começa a seguir a conexão | no construtor | em `start()` (no servidor, nunca) |
+| `mount()` sem conexão, ou recusado | rejeita | não rejeita: a falha fica em `error`, e a próxima conexão monta |
+| Recusado, sem queda | pede de novo a cada novidade da conexão | só se foi `AUTH_DENIED` e a conta, os papéis ou as permissões mudaram |
+| Estado assinado | na memória | na memória e em `saved` (`savedState()`: localStorage); `saved: null` nunca retoma |
+| Depois de `unmount()` | `signedState` fica à mostra, sem uso | `null` |
+| Falha de `call()` por queda ou demora | só rejeita | também em `error` |
+| Mudança de estado | objeto novo | no lugar, se veio `state`; senão, objeto novo |
+
+`__tests__/integration/screen-races.test.tsx` e `unmount-while-mounting.test.tsx` passam os mesmos casos de corrida pelo
+cliente puro, pelo Vue e pelo React.
+
 ### 1.9 Upload adaptativo — `upload.ts:36-123`
 
 `AdaptiveChunkSizer` mede latência por chunk (janela de 3), ajusta tamanho ±1.5×
