@@ -28,31 +28,7 @@ import {
   type DeepReadonly,
 } from 'vue'
 
-import {
-  LiveConnection,
-  accessOf,
-  clientMessages,
-  clearPersistedState,
-  getRehydratableState,
-  persistState,
-  persistenceKey,
-  readErrorMessage,
-  applyDeltaInPlace,
-  componentRooms,
-  signatureReader,
-  stateSync,
-  readErrorCode,
-  LiveError,
-  MOUNT_TIMEOUT_MS,
-  isLiveError,
-  responseError,
-  readMountResult,
-  readRehydrateResult,
-  readStateDelta,
-  readStateRehydrated,
-  readStateUpdate,
-  toRecord,
-} from '@fluxstack/live-client'
+import { LiveComponentHandle, LiveConnection, savedState } from '@fluxstack/live-client'
 import type {
   LiveConnectionOptions,
   LiveConnectionState,
@@ -64,15 +40,7 @@ import type {
   RoomHandle,
 } from '@fluxstack/live-client'
 
-import type {
-  ActionCallArgs,
-  ActionCallResult,
-  AnyLiveErrorCode,
-  ClientActions,
-  SignedState,
-  WebSocketResponse,
-} from '@fluxstack/live'
-import { generateId } from '@fluxstack/live-client'
+import type { ActionCallArgs, ActionCallResult, AnyLiveErrorCode, ClientActions, SignedState } from '@fluxstack/live'
 
 // ===== Connection Provider (equivalent to React Context) =====
 
@@ -261,18 +229,6 @@ export interface UseLiveComponentReturn<TState extends object, TClass = unknown>
   unmount: () => Promise<void>
 }
 
-/** Resultado de uma tentativa de re-hidratação. */
-type RehydrateOutcome =
-  | 'ok'
-  /** nada para reenviar (desligado, sem token) */
-  | 'none'
-  /** servidor recusou (assinatura inválida/vencida, classe mudou...) — token descartado */
-  | 'refused'
-  /** a conexão caiu/trocou no meio (token mantido), ou houve um `unmount()`: recomeçar, se ainda for o caso */
-  | 'stale'
-  /** o servidor não respondeu a tempo: token mantido, a próxima conexão tenta de novo */
-  | 'timeout'
-
 /**
  * Composable to use a Live Component in a Vue component.
  * Returns reactive state that auto-syncs with the server.
@@ -302,450 +258,65 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   initialState: TState,
   options: UseLiveComponentOptions = {},
 ): UseLiveComponentReturn<TState, TClass> {
-  const {
-    room,
-    userId,
-    autoMount = true,
-    debug = false,
-    persistState: persistEnabled = true,
-    persistKey,
-    onRehydrate,
-  } = options
+  const { room, userId, autoMount, debug, persistState = true, persistKey, onRehydrate } = options
+  const { connection, connected } = useLiveConnection()
 
-  const { connection, connected, connectionId: connectionIdRef } = useLiveConnection()
-
-  // Reactive state
   const state = reactive<TState>({ ...initialState }) as TState
-  /** Cópia do estado inicial: os deltas alteram os objetos aninhados de `initialState`. */
-  const pristine = JSON.stringify(initialState)
-  const isMounted = ref(false)
-  const isMounting = ref(false)
-  const isRehydrating = ref(false)
-  const componentError = ref<string | null>(null)
-  const componentErrorCode = ref<AnyLiveErrorCode | null>(null)
-  const setFailure = (message: string, code: AnyLiveErrorCode) => {
-    componentError.value = message
-    componentErrorCode.value = code
-  }
-  const clearFailure = () => {
-    componentError.value = null
-    componentErrorCode.value = null
-  }
+  const mounted = ref(false)
+  const mounting = ref(false)
+  const rehydrating = ref(false)
+  const error = ref<string | null>(null)
+  const errorCode = ref<AnyLiveErrorCode | null>(null)
   const componentId = ref<string | null>(null)
-  const latestSigned = shallowRef<SignedState | null>(null)
-  const persistName = persistenceKey({ component: componentName, room, userId, props: initialState, persistKey })
-
-  const instanceId = generateId()
-
-  let unregisterComponent: (() => void) | null = null
-  let unsubConnection: (() => void) | null = null
-  /** o componente Vue já foi desmontado — um mount que responda depois é desfeito */
-  let disposed = false
-  /** deve estar montado sempre que houver conexão; `mount()` e `unmount()` mudam */
-  let wanted = autoMount
-  /** houve um `unmount()` e nada montou depois: o próximo mount começa do zero, sem o estado assinado */
-  let fresh = false
-  /** mount ou retomada em andamento, enquanto `busy()` e não montado */
-  let underway: Promise<void> = Promise.resolve()
-  /** último componentId do servidor (vai como `componentId` do COMPONENT_REHYDRATE) */
-  let lastComponentId: string | null = null
-  /** connectionId sob o qual o componente atual foi montado/re-hidratado */
-  let boundConnectionId: string | null = null
-  /** fluxo conectar (rehydrate → mount) em andamento */
-  let connecting: Promise<void> | null = null
-
-  function log(msg: string, data?: unknown) {
-    if (debug) console.log(`[Live:${componentName}] ${msg}`, data ?? '')
-  }
-
-  /** Guarda o signedState mais recente (memória + localStorage, se ligado). */
-  function rememberSigned(signed: SignedState | undefined | null, large = false): boolean {
-    if (!signed) return true
-    latestSigned.value = signed
-    return persistState(persistEnabled, persistName, signed, room, userId, large)
-  }
-
-  function forgetSigned() {
-    latestSigned.value = null
-    clearPersistedState(persistEnabled, persistName)
-  }
-
-  // Uma rajada de operações de lista que não encaixam pede o estado inteiro uma vez só.
-  const sync = stateSync(() => {
-    const id = componentId.value
-    if (id) connection.sendMessage(clientMessages.sync(id)).catch(() => {})
-  })
-  const signatures = signatureReader((payload) => {
-    const id = componentId.value
-    if (id) connection.sendMessage(clientMessages.signaturePatches(id, payload)).catch(() => {})
-  })
-
+  const signedState = shallowRef<SignedState | null>(null)
   /** Lida e alterada junto com a presença das salas: é o que a torna reativa. */
   const presenceVersion = ref(0)
-  const rooms = componentRooms(connection, {
-    defaultRoom: room,
-    onPresence: () => {
-      presenceVersion.value++
+
+  const handle = new LiveComponentHandle<TState>(
+    connection,
+    componentName,
+    { initialState, room, userId, autoMount, debug },
+    {
+      state,
+      saved: persistState
+        ? (room) => savedState({ component: componentName, room, userId, props: initialState, persistKey })
+        : null,
+      onChange() {
+        mounted.value = handle.mounted
+        mounting.value = handle.mounting && !handle.rehydrating
+        rehydrating.value = handle.rehydrating
+        error.value = handle.error
+        errorCode.value = handle.errorCode
+        componentId.value = handle.componentId
+        signedState.value = handle.signedState
+      },
+      onRehydrate,
+      onPresence: () => {
+        presenceVersion.value++
+      },
+      onPresenceRead: () => void presenceVersion.value,
     },
-    onPresenceRead: () => void presenceVersion.value,
-  })
+  )
 
-  // Handle server messages (state sync)
-  function handleServerMessage(msg: WebSocketResponse) {
-    rooms.receive(msg)
-    switch (msg.type) {
-      case 'STATE_UPDATE': {
-        const update = readStateUpdate(msg)
-        if (update) {
-          // Estado inteiro, não delta: com merge, o que o servidor removeu sobreviveria aqui.
-          Object.assign(state, update.state)
-          sync.arrived()
-          rememberSigned(update.signedState)
-          signatures.arrived()
-          log('State update', update.state)
-        }
-        break
-      }
-      case 'STATE_DELTA': {
-        const delta = readStateDelta(msg)
-        if (delta) {
-          // Operação de lista que não encaixa no que há aqui: o servidor manda o estado inteiro.
-          applyDeltaInPlace(state, delta, sync.ask)
-          log('State delta', delta)
-        }
-        break
-      }
-      case 'STATE_SIGNATURE': {
-        // Renovação throttled: sem ela a re-hidratação voltaria ao estado do mount.
-        signatures.read(msg, latestSigned.value, rememberSigned)
-        break
-      }
-      case 'STATE_REHYDRATED': {
-        const rehydrated = readStateRehydrated(msg)
-        if (rehydrated) {
-          Object.assign(state, rehydrated.state)
-          rememberSigned(rehydrated.signedState)
-          log('State rehydrated', rehydrated.state)
-        }
-        break
-      }
-      case 'ERROR': {
-        const err = readErrorMessage(msg) || 'Unknown error'
-        setFailure(err, readErrorCode(msg))
-        if (msg.unmounted) dropForeignState()
-        log('Error', err)
-        break
-      }
-    }
-  }
-
-  /** Liga o composable a um componente do servidor (mount ou rehydrate aceitos). */
-  function bindComponent(id: string) {
-    fresh = false
-    componentId.value = id
-    lastComponentId = id
-    boundConnectionId = connection.state.connectionId
-    isMounted.value = true
-    signatures.arrived()
-    rooms.manager.setComponentId(id)
-    // Mensagens que chegaram antes do registro (ex.: STATE_REHYDRATED) são entregues aqui.
-    unregisterComponent = connection.registerComponent(id, handleServerMessage)
-  }
-
-  /** Esquece o componente local (o do servidor morreu com a conexão). */
-  function dropLocalMount() {
-    sync.arrived()
-    if (unregisterComponent) {
-      unregisterComponent()
-      unregisterComponent = null
-    }
-    componentId.value = null
-    boundConnectionId = null
-    isMounted.value = false
-    rooms.manager.setComponentId(null)
-  }
-
-  /** O usuário mudou e perdeu o acesso: some com o que era dele. Volta depois de outro login. */
-  function dropForeignState() {
-    dropLocalMount()
-    lastComponentId = null
-    const initial: TState = JSON.parse(pristine)
-    for (const key of Object.keys(state)) if (!(key in initial)) Reflect.deleteProperty(state, key)
-    Object.assign(state, initial)
-  }
-
-  const busy = () => isMounted.value || isMounting.value || isRehydrating.value
-  /** Cada (re)conexão cria um transporte novo: identidade dele = "época" da conexão. */
-  const connectionEpoch = () => connection.getTransport()
-
-  /** `mount()` público: dali em diante o componente também volta sozinho depois de uma queda. */
-  function mountByHand(): Promise<void> {
-    wanted = true
-    // Uma retomada abandonada por `unmount()` monta do zero quando termina (ver `connectComponent`).
-    if (!isMounting.value && !isRehydrating.value) underway = mountComponent()
-    return underway
-  }
-
-  // Mount
-  async function mountComponent() {
-    if (busy()) return
-    if (!connected.value) return
-
-    isMounting.value = true
-    clearFailure()
-    log('Mounting...')
-
-    try {
-      await connection.whenAuthSettled()
-      if (disposed || !wanted) return
-      const response = await connection.sendMessageAndWait(
-        clientMessages.mount(instanceId, {
-          component: componentName,
-          props: toRecord(initialState),
-          room,
-          userId,
-          listOps: true,
-        }),
-        MOUNT_TIMEOUT_MS,
-      )
-
-      if (!response.success) {
-        throw responseError(response, 'Mount failed')
-      }
-
-      const result = readMountResult(response)
-      if (!result) throw new Error('Mount failed: malformed server response')
-
-      // Desmontado enquanto o mount estava em voo: desfaz no servidor em vez
-      // de registrar um componente que ninguém mais vai desmontar (vazamento).
-      if (disposed || !wanted) {
-        connection.sendMessage(clientMessages.unmount(result.componentId)).catch(() => {})
-        return
-      }
-
-      // Estado inicial ANTES de registrar: o registro entrega mensagens que chegaram
-      // antes da resposta (ex.: delta do onMount), que são mais novas que ele.
-      if (result.initialState) {
-        Object.assign(state, result.initialState)
-      }
-      rememberSigned(result.signedState)
-      bindComponent(result.componentId)
-
-      log('Mounted', { componentId: result.componentId })
-    } catch (err) {
-      if (!wanted) return
-      const message = err instanceof Error ? err.message : String(err)
-      setFailure(message, isLiveError(err) ? err.code : 'UNKNOWN')
-      log('Mount failed', message)
-    } finally {
-      isMounting.value = false
-    }
-  }
-
-  // Rehydrate (COMPONENT_REHYDRATE com o signedState mais recente)
-  async function rehydrateComponent(): Promise<RehydrateOutcome> {
-    if (!persistEnabled || fresh || busy() || !connected.value) return 'none'
-
-    // Memória (reconexão) primeiro; senão o que sobreviveu a um reload.
-    const persisted = latestSigned.value ? null : getRehydratableState(persistEnabled, persistName)
-    const signedState = latestSigned.value ?? persisted?.signedState
-    if (!signedState) return 'none'
-
-    const startedOn = connectionEpoch()
-    isRehydrating.value = true
-    log('Rehydrating...', { version: signedState.version })
-
-    try {
-      // O servidor só devolve o estado de um usuário logado a uma conexão que já fez login.
-      await connection.whenAuthSettled()
-      if (disposed || fresh || !connection.state.connected || connectionEpoch() !== startedOn) return 'stale'
-
-      const response = await connection.sendMessageAndWait(
-        clientMessages.rehydrate(lastComponentId ?? instanceId, {
-          component: componentName,
-          signedState,
-          room: room ?? persisted?.room,
-          userId: userId ?? persisted?.userId,
-          listOps: true,
-        }),
-        MOUNT_TIMEOUT_MS,
-      )
-      const result = response.success ? readRehydrateResult(response) : null
-      if (!result) throw responseError(response, 'Rehydrate failed')
-
-      if (disposed || fresh) {
-        connection.sendMessage(clientMessages.unmount(result.newComponentId)).catch(() => {})
-        return 'stale'
-      }
-
-      clearFailure()
-      // Singleton: o estado vem na resposta; os demais recebem STATE_REHYDRATED no registro.
-      if (result.initialState) Object.assign(state, result.initialState)
-      bindComponent(result.newComponentId)
-      log('Rehydrated', { componentId: result.newComponentId })
-      onRehydrate?.()
-      return 'ok'
-    } catch (err) {
-      // A conexão caiu/trocou no meio: não foi recusa, o token continua bom.
-      if (!connection.state.connected || connectionEpoch() !== startedOn) {
-        log('Rehydrate interrupted by reconnection', err)
-        return 'stale'
-      }
-      if (fresh) return 'stale'
-      if (isLiveError(err, 'TIMEOUT')) {
-        setFailure(err.message, err.code)
-        return 'timeout'
-      }
-      log('Rehydrate refused, falling back to mount', err instanceof Error ? err.message : err)
-      // Sem permissão agora não quer dizer estado inválido: vale depois de um novo login.
-      if (!isLiveError(err, 'AUTH_DENIED')) forgetSigned()
-      return 'refused'
-    } finally {
-      isRehydrating.value = false
-    }
-  }
-
-  /** Re-hidrata se houver token; senão (ou se recusado) monta do zero. */
-  function connectComponent(): Promise<void> {
-    if (connecting) return connecting
-    // Aqui fora: a função abaixo, se terminasse sem nenhum await, deixaria `connecting` preso.
-    if (disposed || !wanted || busy() || !connected.value) return Promise.resolve()
-    connecting = (async () => {
-      try {
-        // No máximo algumas voltas: cada 'stale' é uma troca de conexão (ou um `unmount()`) no meio do fluxo.
-        for (let attempt = 0; attempt < 3; attempt++) {
-          if (disposed || !wanted || busy() || !connected.value) return
-          const startedOn = connectionEpoch()
-          const outcome = await rehydrateComponent()
-          if (outcome === 'ok' || outcome === 'timeout' || disposed) return
-          if (outcome === 'stale') continue
-          await mountComponent()
-          // Mount perdido numa troca de conexão (timeout na conexão velha): tenta de novo.
-          if (isMounted.value || !connected.value || connectionEpoch() === startedOn) return
-        }
-      } finally {
-        connecting = null
-      }
-    })()
-    underway = connecting
-    return connecting
-  }
-
-  // Unmount
-  async function unmountComponent() {
-    wanted = false
-    // Desmontagem explícita: o próximo mount começa do zero (não ressuscita o antigo).
-    fresh = true
-    latestSigned.value = null
-    lastComponentId = null
-    const id = componentId.value
-    if (!isMounted.value || !id) return
-
-    log('Unmounting...')
-    // Antes do envio: um mount() chamado sem esperar por este ainda o veria montado.
-    dropLocalMount()
-    try {
-      await connection.sendMessage(clientMessages.unmount(id))
-    } catch {
-      // ignore (connection may already be closed)
-    }
-  }
-
-  // Call action
-  async function callAction<R = unknown>(action: string, payload: unknown = {}): Promise<R> {
-    if (!isMounted.value || !componentId.value) {
-      throw new LiveError('NOT_MOUNTED', `Cannot call '${action}': component not mounted`)
-    }
-
-    log(`Calling: ${action}`, payload)
-
-    let response: WebSocketResponse
-    try {
-      // sendMessageAndWait rejeita quando o servidor responde success:false/ERROR
-      response = await connection.sendMessageAndWait(
-        clientMessages.callAction(componentId.value, action, payload),
-        10000,
-      )
-    } catch (err) {
-      setFailure(err instanceof Error ? err.message : String(err), isLiveError(err) ? err.code : 'UNKNOWN')
-      throw err
-    }
-
-    if (!response.success) {
-      const failed = responseError(response, `Action '${action}' failed`)
-      setFailure(failed.message, failed.code)
-      throw failed
-    }
-
-    // O retorno da action é definido pelo componente do servidor; o chamador escolhe R.
-    return response.result as R
-  }
-
-  // Auto-mount on connection
-  // If already connected, mount now
-  onMounted(() => {
-    if (connected.value) {
-      connectComponent()
-    }
-  })
-
-  // Queda (connected=false) OU conexão nova (connectionId trocou — cobre uma queda e
-  // volta tão rápidas que o watcher nem viu connected=false): o componente do servidor
-  // morreu com a conexão antiga → re-hidrata (ou remonta) na nova.
-  const stopWatch = watch([connected, connectionIdRef], ([isConnected, connId]) => {
-    if (isMounted.value) {
-      if (!isConnected) {
-        dropLocalMount()
-      } else if (connId) {
-        if (!boundConnectionId) boundConnectionId = connId
-        else if (connId !== boundConnectionId) dropLocalMount()
-      }
-    }
-    if (isConnected && !busy()) {
-      connectComponent()
-    }
-  })
-
-  // Recusado por falta de acesso: tenta de novo quando outro usuário entrar, ou os papéis deste mudarem.
-  let identity = accessOf(connection.state.authenticated, connection.state.auth.session)
-  unsubConnection = connection.onStateChange((connState) => {
-    const previous = identity
-    identity = accessOf(connState.authenticated, connState.auth.session)
-    if (identity === null || identity === previous) return
-    if (componentErrorCode.value === 'AUTH_DENIED' && !busy()) connectComponent()
-  })
-
-  onUnmounted(() => {
-    stopWatch()
-  })
-
-  // Cleanup on component unmount
-  onUnmounted(() => {
-    disposed = true
-    unmountComponent()
-    rooms.manager.disposeAll()
-    if (unsubConnection) {
-      unsubConnection()
-      unsubConnection = null
-    }
-  })
+  // No onMounted, que não roda no servidor: lá não há o que montar.
+  onMounted(() => handle.start())
+  onUnmounted(() => handle.destroy())
 
   return {
     state: readonly(state) as DeepReadonly<TState>,
-    mounted: readonly(isMounted) as Ref<boolean>,
-    mounting: readonly(isMounting) as Ref<boolean>,
-    rehydrating: readonly(isRehydrating) as Ref<boolean>,
+    mounted: readonly(mounted) as Ref<boolean>,
+    mounting: readonly(mounting) as Ref<boolean>,
+    rehydrating: readonly(rehydrating) as Ref<boolean>,
     connected,
-    error: readonly(componentError) as Ref<string | null>,
-    errorCode: readonly(componentErrorCode) as Ref<AnyLiveErrorCode | null>,
+    error: readonly(error) as Ref<string | null>,
+    errorCode: readonly(errorCode) as Ref<AnyLiveErrorCode | null>,
     componentId: readonly(componentId) as Ref<string | null>,
-    signedState: readonly(latestSigned) as Ref<SignedState | null>,
+    signedState: readonly(signedState) as Ref<SignedState | null>,
     // A conferência de nome e payload é do compilador; em execução é a mesma função.
-    call: callAction as LiveCall<ClientActions<TClass>>,
-    // Os tipos vêm da classe da sala, escolhida por quem chama.
-    room: ((roomId: string) => rooms.manager.createHandle(roomId)) as UseLiveComponentReturn<TState, TClass>['room'],
-    mount: mountByHand,
-    unmount: unmountComponent,
+    call: ((action: string, payload?: unknown) => handle.call(action, payload)) as LiveCall<ClientActions<TClass>>,
+    room: (roomId) => handle.room(roomId),
+    mount: () => handle.mount(),
+    unmount: () => handle.unmount(),
   }
 }
 

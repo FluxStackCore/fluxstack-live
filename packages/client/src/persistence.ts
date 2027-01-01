@@ -177,3 +177,22 @@ export function getRehydratableState(
   }
   return { signedState: persisted.signedState, room: persisted.room, userId: persisted.userId }
 }
+
+/** The record of one component in `localStorage`. */
+export interface SavedState {
+  /** What is worth resuming from, or `null`. */
+  read(): { signedState: SignedState; room?: string | undefined; userId?: string | undefined } | null
+  /** `false`: the browser did not save it. See `persistState`. */
+  write(signed: SignedState, large?: boolean): boolean
+  clear(): void
+}
+
+/** The functions above, for the component that `parts` identifies. */
+export function savedState(parts: PersistenceKeyParts): SavedState {
+  const name = persistenceKey(parts)
+  return {
+    read: () => getRehydratableState(true, name),
+    write: (signed, large) => persistState(true, name, signed, parts.room, parts.userId, large),
+    clear: () => clearPersistedState(true, name),
+  }
+}

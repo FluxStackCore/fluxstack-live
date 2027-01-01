@@ -60,22 +60,22 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
 ### 1.3 Vue 3 — `packages/vue/src/index.ts`
 
 `provideLiveConnection` (provider) + `useLiveComponent` (composable reativo).
-`applyDeltaInPlace` (do `@fluxstack/live-client`) aplica `STATE_DELTA` com a semântica null-as-deletion (top-level null real,
-nested null deleta, undefined no-op) — `:52-78`.
+
+**O motor é o `LiveComponentHandle`** (`client/src/component.ts`; spec 04 §1.8.4). O composable só cria os `ref`s, copia para
+eles o que o handle mostra (`onChange`) e liga o handle ao ciclo de vida do Vue: `start()` no `onMounted`, `destroy()` no
+`onUnmounted`. Montagem, retomada, estado, erros, salas e assinatura não têm código no pacote do Vue.
+
+- O estado é um `reactive` só, do começo ao fim: o handle o altera no lugar (`applyDeltaInPlace`), e quem guardou um objeto de
+  dentro dele continua vendo as mudanças.
 
 **Re-hidratação (2026-09-26, paridade com o React).** O `useLive` guarda sempre o
 `signedState` mais recente — resposta do mount, `STATE_UPDATE.signedState`,
 `STATE_REHYDRATED` (versão+1) e a renovação throttled `STATE_SIGNATURE` — e o expõe em
-`signedState: Ref<SignedState | null>`. Na reconexão (o watcher olha `connected` **e**
-`connectionId`, então uma queda-e-volta rápida que o watcher não viu como
-`connected=false` também conta) envia `COMPONENT_REHYDRATE` via
-`clientMessages.rehydrate(<último componentId>, { component, signedState, room, userId })`
-e continua do estado atual; `rehydrating: Ref<boolean>` durante o pedido.
-- **Recusa** (assinatura inválida/vencida, `__componentName` diferente, erro, timeout na
-  mesma conexão) → descarta o token (memória + localStorage) e cai para o mount normal.
-- **Interrupção** (a conexão caiu/trocou no meio do pedido — detectado pela identidade do
-  transporte) → mantém o token e tenta de novo na conexão nova (até 3 voltas; o mesmo
-  vale para um mount perdido numa troca de conexão).
+`signedState: Ref<SignedState | null>`. Na reconexão (queda, ou `connectionId` novo sem queda) envia
+`COMPONENT_REHYDRATE` com ele e continua do estado atual; `rehydrating: Ref<boolean>` durante o pedido.
+- **Recusa** (assinatura inválida/vencida, `__componentName` diferente, erro) → descarta o token (memória +
+  localStorage) e cai para o mount normal. `AUTH_DENIED` não descarta: o token vale depois de outro login.
+- **Sem resposta a tempo**, ou a conexão caiu no meio do pedido → mantém o token e tenta de novo na conexão nova.
 - **`persistState`** (padrão `true`, igual ao React): `false` = nunca re-hidrata e não
   grava nada. Ligado, também persiste em `localStorage` com os helpers do client
   (`persistState`/`getRehydratableState`/`clearPersistedState`, chave

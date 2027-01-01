@@ -15,6 +15,7 @@ import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
 import { useLiveComponents } from '../LiveComponentsProvider'
 import {
+  PendingFields,
   RoomManager,
   accessOf,
   persistState,
@@ -49,7 +50,6 @@ import type {
 } from '@fluxstack/live'
 import { generateId } from '@fluxstack/live-client'
 import { computeStatus, isReady, notReadyError as makeNotReadyError } from './readiness'
-import { PendingFields } from './pendingFields'
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 

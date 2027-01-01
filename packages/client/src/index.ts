@@ -83,9 +83,13 @@ export { signatureReader, type SignatureReader } from './signature'
 // Applying a state change sent by the server
 export { applyDelta, applyDeltaInPlace, stateSync } from './state'
 
+// Fields changed on the screen and not yet accepted by the server, for the package of a framework
+export { PendingFields } from './pendingFields'
+export type { FieldTarget, FieldTrigger, PendingFieldsHost } from './pendingFields'
+
 // Component Handle (vanilla JS equivalent of Live.use)
 export { LiveComponentHandle } from './component'
-export type { LiveComponentOptions } from './component'
+export type { LiveBinding, LiveComponentOptions } from './component'
 
 // Rooms
 export { RoomManager } from './rooms'
@@ -124,9 +128,10 @@ export {
   clearPersistedState,
   getRehydratableState,
   persistenceKey,
+  savedState,
   REHYDRATE_MAX_AGE,
 } from './persistence'
-export type { PersistedState, PersistenceKeyParts } from './persistence'
+export type { PersistedState, PersistenceKeyParts, SavedState } from './persistence'
 
 // State Validation
 export { StateValidator } from './state-validator'

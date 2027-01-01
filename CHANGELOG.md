@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [Unreleased]
+
+### Changed
+
+- **vue**: `useLive` now runs on the `LiveComponentHandle` of the client instead of its own copy of it, so a fix in mounting, resuming or rooms is made once for both. Nothing changes for the app, except that an error thrown by `onRehydrate` goes to the console: before, it was taken as a refusal by the server, and the saved state was thrown away. The bundle of a Vue app grows by about 1 KB (gzip) (FluxStackCore/FluxStack#153).
+
 ## [0.14.1]
 
 Update to this version if your site has logins: it fixes three security problems.
@@ -52,6 +58,8 @@ Update to this version if your site has logins: it fixes three security problems
 - **client**: `signatureReader` reads renewed signatures, patches included, for your own bindings. `persistState` now returns `false` when the browser did not save the record (#60).
 - **core / express / fastify / redis**: `shareRoomState: true`, next to `roomPubSub`: a room is the same on every server. Its `state`, its `meta`, `memberCount`, `maxMembers` and the `$sub:join` and `$sub:leave` notices are shared, and a server that opens the room later starts from what it has. Off by default: without it nothing changes. `setState()` is still synchronous, and no server owns the room: Redis orders the changes, so nothing is handed over when a server stops. When two servers write at the same time, different fields and items added to a list are all kept, items with an `id` are merged one by one, and in the same field the last one wins: two `count + 1` may count one. `onCreate` and `onDestroy` run on every server, but only the first one to open and the last one to close write the state. With Redis down, writes go on and are put together later, and joining waits up to 2 seconds. Use it together with `relayRoomEvents`, and read "Room state between servers" in the README of `@fluxstack/live-redis` before turning it on (#59).
 - **core**: `IRoomPubSubAdapter` may have `syncSharedRoom()` and `subscribeSharedRoom()`, which `shareRoomState` needs. Both are optional: with an adapter without them the server warns, and each server keeps its own room state.
+- **client**: `LiveComponentHandle` has `rehydrating` and `errorCode`, and takes a fourth argument, `LiveBinding`, with which the package of a framework draws a screen from it. `savedState()` is the record of a component in `localStorage`, in one object (FluxStackCore/FluxStack#153).
+- **client**: `handle.setRoom('doc:2')` takes a component to another room, at any moment: the one of the old room leaves, and the state starts over. `PendingFields`, which keeps what was typed until the server accepts it, moved here from the React package, where it was internal (FluxStackCore/FluxStack#153).
 
 ### Changed
 
