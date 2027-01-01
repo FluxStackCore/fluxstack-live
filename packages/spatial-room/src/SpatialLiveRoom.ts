@@ -21,6 +21,20 @@ interface ManagerWithMembers {
   emitToRoomMembers(roomId: string, members: Iterable<string>, event: string, data: unknown): number
 }
 
+/** `static spatial` resolved field by field: the class closest to the room that declares a field wins. */
+function resolveSpatial(ctor: typeof SpatialLiveRoom): SpatialRoomConfig {
+  const config: SpatialRoomConfig = {}
+  for (let level: object | null = ctor; level; level = Object.getPrototypeOf(level) as object | null) {
+    if (!Object.hasOwn(level, 'spatial')) continue
+    // `ctor` as receiver: in a `static get spatial()`, `this` is still the class of the room.
+    const own = Reflect.get(level, 'spatial', ctor) as SpatialRoomConfig | undefined
+    config.dimensions ??= own?.dimensions
+    config.cellSize ??= own?.cellSize
+    config.defaultRange ??= own?.defaultRange
+  }
+  return config
+}
+
 // Restrições `object` (e não `Record<string, unknown>`) para aceitar interfaces
 // sem index signature — `object` satisfaz a restrição do LiveRoom do core.
 export abstract class SpatialLiveRoom<
@@ -30,7 +44,8 @@ export abstract class SpatialLiveRoom<
 > extends LiveRoom<TState, TMeta, TEvents> {
   /**
    * Spatial configuration. Subclasses override with their own grid sizing.
-   * Defaults: 2D, 100-unit cells, range=1 (3×3 neighborhood).
+   * Defaults: 2D, 100-unit cells, range=1 (3×3 neighborhood). A field left
+   * out comes from the parent class, if it declares one.
    */
   static spatial: SpatialRoomConfig = {}
 
@@ -40,8 +55,7 @@ export abstract class SpatialLiveRoom<
   /** Lazy grid getter so unused features cost nothing. */
   public get grid(): SpatialGrid<string> {
     if (!this._grid) {
-      const ctor = this.constructor as typeof SpatialLiveRoom
-      this._grid = new SpatialGrid<string>(ctor.spatial ?? {})
+      this._grid = new SpatialGrid<string>(resolveSpatial(this.constructor as typeof SpatialLiveRoom))
     }
     return this._grid
   }

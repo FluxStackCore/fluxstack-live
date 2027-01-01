@@ -37,7 +37,7 @@ export abstract class ChunkRoom<
 > extends SpatialLiveRoom<TState, TMeta, TEvents> {
   /**
    * Default chunk config. Subclasses can override `spatial` to change
-   * chunk size or view distance.
+   * chunk size or view distance; the fields they leave out keep these values.
    *
    * chunkSize=16 matches Minecraft's standard chunk; view distance of 1
    * cell on each side = 3×3×3 = 27 chunks visible (the sender's chunk
@@ -57,8 +57,7 @@ export abstract class ChunkRoom<
 
   /** Place a player by chunk coordinate (and offset 0 inside the chunk). */
   setMemberChunk(componentId: string, chunk: ChunkCoord): boolean {
-    const ctor = this.constructor as typeof ChunkRoom
-    const size = ctor.spatial.cellSize ?? 16
+    const size = this.grid.cellSize
     return this.setMemberPosition(componentId, chunkToWorld(chunk, size))
   }
 
@@ -96,8 +95,7 @@ export abstract class ChunkRoom<
     data: TEvents[K],
     options?: { range?: number },
   ): number {
-    const ctor = this.constructor as typeof ChunkRoom
-    const size = ctor.spatial.cellSize ?? 16
+    const size = this.grid.cellSize
     // Use chunk centre for the query so range=1 picks up the chunk itself
     // plus its 26 neighbours, regardless of which corner the player is in.
     const centre: Vec3 = [chunk[0] * size + size / 2, chunk[1] * size + size / 2, chunk[2] * size + size / 2]

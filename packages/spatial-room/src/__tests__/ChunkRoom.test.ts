@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { LiveRoomManager, RoomRegistry, RoomEventBus } from '@fluxstack/live'
 import { ChunkRoom, chunkToWorld, worldToChunk } from '../ChunkRoom'
+import type { SpatialRoomConfig } from '../SpatialLiveRoom'
 
 type AnyWS = any
 
@@ -100,6 +101,80 @@ describe('ChunkRoom — defaults', () => {
     expect(ChunkRoom.spatial.dimensions).toBe(3)
     expect(ChunkRoom.spatial.cellSize).toBe(16)
     expect(ChunkRoom.spatial.defaultRange).toBe(1)
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────
+describe('ChunkRoom — overriding part of `static spatial` (issue #75)', () => {
+  class FarWorld extends ChunkRoom<{}, any, { tick: { n: number } }> {
+    static roomName = 'far'
+    static defaultState = {}
+    static spatial: SpatialRoomConfig = { defaultRange: 2 }
+  }
+  class BigFarWorld extends FarWorld {
+    static roomName = 'big-far'
+    static spatial: SpatialRoomConfig = { cellSize: 32 }
+  }
+
+  const gridOf = (Room: new (id: string, manager: any) => ChunkRoom<any, any, any>) => {
+    const { dimensions, cellSize, defaultRange } = new Room('1', {}).grid
+    return { dimensions, cellSize, defaultRange }
+  }
+
+  it('only the view distance: still 3D with chunks of 16', () => {
+    expect(gridOf(FarWorld)).toEqual({ dimensions: 3, cellSize: 16, defaultRange: 2 })
+
+    const room = new FarWorld('1', {} as any)
+    room.setMemberChunk('ana', [0, 0, 0])
+    room.setMemberChunk('near', [2, 0, 0])
+    room.setMemberChunk('bia', [5, 0, 0])
+    room.setMemberWorldPosition('dora', 0, 0, 8000)
+    expect(room.getMemberChunk('bia')).toEqual([5, 0, 0])
+    expect([...room.getVisibleMembers('ana')]).toEqual(['near'])
+  })
+
+  it('only the chunk size: still 3D with range 1', () => {
+    class BigWorld extends ChunkRoom {
+      static roomName = 'big'
+      static spatial: SpatialRoomConfig = { cellSize: 32 }
+    }
+    expect(gridOf(BigWorld)).toEqual({ dimensions: 3, cellSize: 32, defaultRange: 1 })
+  })
+
+  it('a subclass of a subclass keeps what its parent changed', () => {
+    expect(gridOf(BigFarWorld)).toEqual({ dimensions: 3, cellSize: 32, defaultRange: 2 })
+  })
+
+  it('a field set to `undefined` counts as left out', () => {
+    class Unset extends FarWorld {
+      static roomName = 'unset'
+      static spatial: SpatialRoomConfig = { dimensions: undefined, cellSize: undefined, defaultRange: undefined }
+    }
+    expect(gridOf(Unset)).toEqual({ dimensions: 3, cellSize: 16, defaultRange: 2 })
+  })
+
+  it('setMemberChunk and emitAtChunk use the chunk size of the grid, inherited or not', async () => {
+    class Child extends BigFarWorld {
+      static roomName = 'child'
+      static spatial: SpatialRoomConfig = { defaultRange: 1 }
+    }
+    const { mgr, reg } = makeManager()
+    reg.register(Child as any)
+    const near = mockWs('near')
+    const far = mockWs('far')
+    await mgr.joinRoom('near', 'child:r', near)
+    await mgr.joinRoom('far', 'child:r', far)
+
+    const room = (mgr as any).rooms.get('child:r').instance as Child
+    room.setMemberChunk('near', [5, 0, 5])
+    room.setMemberChunk('far', [2, 0, 2]) // where chunk [4, 0, 5] would be with chunks of 16
+    expect(room.getMemberChunk('near')).toEqual([5, 0, 5])
+    near._sent.length = 0
+    far._sent.length = 0
+
+    expect(room.emitAtChunk([4, 0, 5], 'tick', { n: 1 })).toBe(1)
+    expect(near._sent.length).toBe(1)
+    expect(far._sent.length).toBe(0)
   })
 })
 

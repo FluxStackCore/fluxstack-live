@@ -17,14 +17,14 @@ export type Position = Vec2 | Vec3
 
 export interface SpatialGridOptions {
   /** 2 (Vec2) or 3 (Vec3). Default: 2. */
-  dimensions?: 2 | 3
+  dimensions?: 2 | 3 | undefined
   /** World-space size of one cell along each axis. Default: 100. */
-  cellSize?: number
+  cellSize?: number | undefined
   /**
    * Default radius (in cells) returned by neighborCells/queryNear when the
    * caller doesn't pass one. 1 → 3×3 (2D) / 3×3×3 (3D). Default: 1.
    */
-  defaultRange?: number
+  defaultRange?: number | undefined
 }
 
 export class SpatialGrid<M = string> {

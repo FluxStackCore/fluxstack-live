@@ -4,7 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { LiveRoomManager, RoomRegistry, RoomEventBus } from '@fluxstack/live'
-import { SpatialLiveRoom } from '../SpatialLiveRoom'
+import { SpatialLiveRoom, type SpatialRoomConfig } from '../SpatialLiveRoom'
 
 // LiveWSData type is internal — we mimic the shape the manager expects.
 type AnyWS = any
@@ -319,5 +319,49 @@ describe('SpatialLiveRoom — scale (the whole reason this exists)', () => {
     console.log(
       `    [scale] 1000 members in 1000×1000 world (cellSize=100), broadcast reached ${sent} peers (${((sent / 1000) * 100).toFixed(1)}% of room — vs 100% without spatial)`,
     )
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────
+describe('SpatialLiveRoom — `static spatial` along the classes (issue #75)', () => {
+  const gridOf = (Room: new (id: string, manager: any) => SpatialLiveRoom<any, any, any>) => {
+    const { dimensions, cellSize, defaultRange } = new Room('1', {}).grid
+    return { dimensions, cellSize, defaultRange }
+  }
+
+  class Plain extends SpatialLiveRoom {
+    static roomName = 'plain'
+  }
+  class Wide extends SpatialLiveRoom {
+    static roomName = 'wide'
+    static spatial: SpatialRoomConfig = { defaultRange: 3 }
+  }
+
+  it('a direct subclass keeps the 2D, 100, 1 defaults', () => {
+    expect(gridOf(Plain)).toEqual({ dimensions: 2, cellSize: 100, defaultRange: 1 })
+    expect(gridOf(Wide)).toEqual({ dimensions: 2, cellSize: 100, defaultRange: 3 })
+  })
+
+  it('a subclass of a room inherits the fields it leaves out', () => {
+    class WideFine extends Wide {
+      static roomName = 'wide-fine'
+      static spatial: SpatialRoomConfig = { cellSize: 10 }
+    }
+    expect(gridOf(WideFine)).toEqual({ dimensions: 2, cellSize: 10, defaultRange: 3 })
+  })
+
+  it('is read when the grid is created, with the class of the room as `this`', () => {
+    class Sized extends SpatialLiveRoom {
+      static roomName = 'sized'
+      static size = 50
+      static get spatial(): SpatialRoomConfig {
+        return { cellSize: this.size }
+      }
+    }
+    class Small extends Sized {
+      static roomName = 'small'
+    }
+    Small.size = 5
+    expect(gridOf(Small).cellSize).toBe(5)
   })
 })
