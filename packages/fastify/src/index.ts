@@ -303,6 +303,8 @@ export interface FastifyLiveOptions extends FastifyTransportOptions {
   roomPubSub?: import('@fluxstack/live').LiveServerOptions['roomPubSub']
   /** With `roomPubSub`: room events reach the members on other servers. Defaults to false. */
   relayRoomEvents?: import('@fluxstack/live').LiveServerOptions['relayRoomEvents']
+  /** With `roomPubSub`: room state and member count are the same on all servers. Defaults to false. */
+  shareRoomState?: import('@fluxstack/live').LiveServerOptions['shareRoomState']
   /** Optional cluster adapter for cross-instance singleton coordination (e.g. RedisClusterAdapter). */
   cluster?: import('@fluxstack/live').LiveServerOptions['cluster']
 }
@@ -383,6 +385,7 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     clientPath,
     roomPubSub,
     relayRoomEvents,
+    shareRoomState,
     cluster,
     ...transportOpts
   } = options
@@ -403,6 +406,7 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     debug,
     roomPubSub,
     relayRoomEvents,
+    shareRoomState,
     cluster,
   })
 

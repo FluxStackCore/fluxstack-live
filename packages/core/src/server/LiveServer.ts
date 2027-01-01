@@ -194,15 +194,25 @@ export interface LiveServerOptions {
   allowedOrigins?: string[] | undefined
   /** Optional cross-instance pub/sub adapter (e.g. Redis). When provided, servers share who is in each room
    *  (`static presence`). Room events, state changes and membership are published, but by themselves do not
-   *  reach the members on other instances: see `relayRoomEvents`. */
+   *  reach the members on other instances: see `relayRoomEvents` and `shareRoomState`. */
   roomPubSub?: IRoomPubSubAdapter | undefined
   /** With `roomPubSub`: `emit()` in a room also reaches the browsers and the `.on()` handlers on the other servers that
    *  have this option on. Default: false.
    *
    *  `onEvent` runs only where the event was emitted. Each component runs its own `.on()` handlers, on every server.
-   *  Only events cross: the room state, `memberCount` and `maxMembers` remain of each server. There is no order between
-   *  events of different servers, and what is sent while the adapter reconnects may be lost. */
+   *  Only events cross: for the room state, `memberCount` and `maxMembers` see `shareRoomState`. There is no order
+   *  between events of different servers, and what is sent while the adapter reconnects may be lost. */
   relayRoomEvents?: boolean | undefined
+  /** With `roomPubSub`: the state and the `meta` of each room are the same on all the servers that have this option on,
+   *  and so are `memberCount`, `maxMembers` and the join and leave notices. Default: false.
+   *
+   *  `setState()` is still synchronous. Writes get their order from the adapter: in the same field the last one wins,
+   *  and items added at the same time to a list are all kept. `onCreate` and `onDestroy` run on every server, but only
+   *  what the first one to open and the last one to close write counts. Joining a room takes one or more round trips,
+   *  and waits up to 2 seconds for an adapter that does not answer.
+   *
+   *  `serverTimeoutMs`: a server silent for this long is taken as dead, and its members stop counting. Default: 30000. */
+  shareRoomState?: boolean | { serverTimeoutMs?: number | undefined } | undefined
   /** Optional cluster adapter for cross-instance component synchronization.
    *  When provided, singleton components are coordinated across instances,
    *  component state is mirrored to a shared store (Redis), and actions on
@@ -273,9 +283,12 @@ export class LiveServer {
     this.roomEvents = new RoomEventBus()
     this.roomManager = new LiveRoomManager(this.roomEvents, options.roomPubSub, {
       relayEvents: options.relayRoomEvents,
+      shareState: options.shareRoomState,
     })
-    if (options.relayRoomEvents && !options.roomPubSub) {
-      logWarn('[live] relayRoomEvents does nothing without roomPubSub: pass an adapter, like RedisRoomAdapter.')
+    for (const option of ['relayRoomEvents', 'shareRoomState'] as const) {
+      if (options[option] && !options.roomPubSub) {
+        logWarn(`[live] ${option} does nothing without roomPubSub: pass an adapter, like RedisRoomAdapter.`)
+      }
     }
     this.authManager = new LiveAuthManager()
     this.stateSignature = new StateSignatureManager(options.stateSignature)
@@ -287,8 +300,8 @@ export class LiveServer {
     // Room registry + wire to room manager
     this.roomRegistry = new RoomRegistry()
     this.roomManager.roomRegistry = this.roomRegistry
-    this.roomManager.onEvicted = (componentId, roomId) =>
-      this.registry.getComponent(componentId)?._evictedFromRoom(roomId)
+    this.roomManager.onEvicted = (componentId, roomId, reason) =>
+      this.registry.getComponent(componentId)?._evictedFromRoom(roomId, reason)
     if (options.rooms) {
       for (const roomClass of options.rooms) {
         this.roomRegistry.register(roomClass)
@@ -478,6 +491,8 @@ export class LiveServer {
   async shutdown(): Promise<void> {
     if (this.silenceTimer) clearInterval(this.silenceTimer)
     this.roomManager.closePresence()
+    const closing = this.roomManager.closeSharedRooms()
+    if (closing) await closing
     this.closeHttpSessions()
     this.registry.cleanup()
     this.connectionManager.shutdown()

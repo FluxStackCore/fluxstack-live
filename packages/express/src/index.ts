@@ -250,6 +250,8 @@ export interface ExpressLiveOptions extends ExpressTransportOptions {
   roomPubSub?: import('@fluxstack/live').LiveServerOptions['roomPubSub']
   /** With `roomPubSub`: room events reach the members on other servers. Defaults to false. */
   relayRoomEvents?: import('@fluxstack/live').LiveServerOptions['relayRoomEvents']
+  /** With `roomPubSub`: room state and member count are the same on all servers. Defaults to false. */
+  shareRoomState?: import('@fluxstack/live').LiveServerOptions['shareRoomState']
   /** Optional cluster adapter for cross-instance singleton coordination (e.g. RedisClusterAdapter). */
   cluster?: import('@fluxstack/live').LiveServerOptions['cluster']
 }
@@ -325,6 +327,7 @@ export async function expressLive(app: Express, options: ExpressLiveOptions = {}
     clientPath,
     roomPubSub,
     relayRoomEvents,
+    shareRoomState,
     cluster,
     ...transportOpts
   } = options
@@ -346,6 +349,7 @@ export async function expressLive(app: Express, options: ExpressLiveOptions = {}
     debug,
     roomPubSub,
     relayRoomEvents,
+    shareRoomState,
     cluster,
   })
 
@@ -426,6 +430,7 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
       clientPath: _,
       roomPubSub,
       relayRoomEvents,
+      shareRoomState,
       cluster,
       ...transportOpts
     } = options
@@ -450,6 +455,7 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
         debug,
         roomPubSub,
         relayRoomEvents,
+        shareRoomState,
         cluster,
       })
       middleware.liveServer = liveServer

@@ -213,6 +213,7 @@ Every member receives the whole list, with the ids of the logged-in users. Keep 
 | `rateLimitMaxTokens`, `rateLimitRefillRate` | `100`, `10`    | Messages per connection: burst, and refill per second                                                            |
 | `cluster`, `roomPubSub`                     |                | [Redis adapters](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/redis#readme) (experimental) |
 | `relayRoomEvents`                           | `false`        | Room events also reach the members on other servers. Needs `roomPubSub`                                          |
+| `shareRoomState`                            | `false`        | Room state, `meta` and member count are the same on all servers. Needs `roomPubSub`                              |
 | `stateSignature`                            |                | The signed copy of the state: `secret`, `renewInterval`, [`renewAsPatch`](#large-states-that-change-often)       |
 | `debug`                                     | `false`        | Logs                                                                                                             |
 

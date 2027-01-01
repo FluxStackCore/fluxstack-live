@@ -155,9 +155,45 @@ nos outros servidores com a opção ligada, uma vez, na ordem de quem emitiu.
   Elas não se ouvem.
 - **`onEvent`** roda só onde o evento foi emitido. Os `.on()` rodam em todos: cada um é de um componente.
 - **Entrada:** espera a assinatura, no máximo 2 s. Recusada, é tentada a cada 5 s enquanto a sala está aberta.
-- **Não faz:** estado, `$sub:join`/`$sub:leave`, `memberCount` e `maxMembers` (por servidor); ordem entre servidores; entrega
-  do que foi emitido enquanto o Redis reconecta; `emitToRoomMembers` (salas espaciais). Quem é dono do estado segue em
-  aberto.
+- **Não faz:** estado e contagem (§1.6.4); ordem entre servidores; entrega do que foi emitido enquanto o Redis reconecta;
+  `emitToRoomMembers` (salas espaciais).
+
+### 1.6.4 Estado entre servidores — `SharedRoom.ts`, `RoomPatch.ts` (#59)
+
+`shareRoomState: true` com `roomPubSub`; desligado por padrão. `state`, `meta`, `memberCount`, `maxMembers`, `$sub:join` e
+`$sub:leave` passam a ser da sala, e não do servidor.
+
+- **Sem dono.** O Redis guarda um log numerado por sala. Cada servidor tem `base` (o log aplicado, em ordem) e `head` (`base`
+  com as escritas daqui ainda sem número por cima); a aplicação lê uma cópia de `head`. É o modelo das escritas do navegador
+  (#66), um nível acima. `setState()` continua síncrono e não há troca de dono quando um servidor cai. A alternativa, um dono
+  por sala, tornaria assíncronos os métodos da sala nos outros servidores.
+- **O que viaja é a operação**, e não o resultado (`RoomPatch`): gravar, tirar, mesclar objeto, lista por `id` (tirar, mudar
+  por campo, inserir no começo, no fim ou depois de um item, ordem) e acrescentar a uma lista sem `id`. Refeita sobre o que
+  outro escreveu, mantém os dois. Campo simples e outras mudanças em lista sem `id`: vale o último. Mudança no que já foi
+  removido é ignorada.
+  - Lista sem `id` que "andou uma casa" só conta como `slice(-n)` se os itens são todos diferentes: em um tabuleiro
+    `[null, null, 'X']` a mesma forma é a última casa mudando.
+- **Determinismo.** Todos aplicam o mesmo log com o mesmo código; por isso a mudança é normalizada como JSON antes de valer
+  aqui. `null` dentro de objeto é remoção, também na primeira gravação.
+- **Um pedido por vez** (`syncSharedRoom`), com tudo o que foi escrito até ali. Cada mudança tem um número por servidor: a
+  repetida depois de uma resposta perdida é pulada. Acima de 256 na espera, as vizinhas se juntam.
+- **Buraco:** mensagem fora da sequência, batimento (um terço de `serverTimeoutMs`) ou volta da conexão pedem o que falta.
+  O Redis perdeu a sala (`lost`): o primeiro a notar a recomeça a partir do que tem, e os outros entram nela com as escritas
+  que esperavam. O id da sala é feito pelo Redis a cada começo: o mesmo `open` repetido depois de uma perda é outra sala.
+- **Entrada em sala com classe:** um pedido antes do `onJoin` traz `meta` e estado, e reserva o lugar de `maxMembers`. Sem
+  resposta em 2 s, entra com as regras daqui e fica em `unchecked`: antes de qualquer coisa dos outros aparecer, sai e entra
+  de novo, e os eventos do relay esperam por isso.
+- **`meta`** é mudado por atribuição: o que mudou é procurado em cada pedido, depois de hooks, de métodos da sala e de
+  `$room(...).meta`. O que não é JSON fica no servidor, com aviso.
+- **`onCreate`** roda em cada servidor depois de carregar a sala; só o primeiro grava, e os outros o esperam (`ready`). O
+  que ele gravou sem o Redis é descartado se a sala já existia. **`onDestroy`**: só o último grava.
+- **`serverOnlyState`** pedido em um servidor vale em todos. Escrita de navegador que entra no log depois disso é ignorada
+  por todos (`client` na mudança).
+- **Nunca para o navegador:** `meta` e as mensagens do log. O canal e a chave têm `class` ou `plain` e não se confundem com
+  nomes que um navegador escolhe; join e leave são campos da mudança, e não nomes de evento.
+- **Não garante:** soma de dois `n + 1` ao mesmo tempo; item de lista gravado pelo navegador, que manda a lista inteira sem
+  ter visto o do outro (como em um servidor só); regra de `onJoin` que lê campo próprio da classe; `onLeave` de quem
+  estava em um servidor morto; o que só um servidor tinha quando o Redis perdeu os dados.
 
 ### 1.7 `WsSendBatcher` — `WsSendBatcher.ts`
 

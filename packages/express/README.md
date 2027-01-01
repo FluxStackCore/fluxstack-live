@@ -79,7 +79,7 @@ const { httpServer, liveServer } = await expressLive(express(), {
 httpServer.listen(3000)
 ```
 
-They accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `relayRoomEvents`, `cluster`, `debug` and the options below. For a list of classes, wire it by hand as in the first example.
+They accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `relayRoomEvents`, `shareRoomState`, `cluster`, `debug` and the options below. For a list of classes, wire it by hand as in the first example.
 
 ## WebSocket options
 

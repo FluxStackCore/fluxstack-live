@@ -163,6 +163,7 @@ const server = new LiveServer({
   cluster: redisClusterAdapter,    // opcional
   roomPubSub: redisPubSubAdapter,  // opcional
   relayRoomEvents: true,           // opcional, com roomPubSub: eventos de sala entre servidores (02 §1.6.3)
+  shareRoomState: true,            // opcional, com roomPubSub: estado de sala entre servidores (02 §1.6.4)
   allowedOrigins: [...], debug: true,
 })
 server.useAuth(myAuthProvider)

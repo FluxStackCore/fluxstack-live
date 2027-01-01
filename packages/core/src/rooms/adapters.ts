@@ -53,6 +53,61 @@ export interface RoomStateWrite {
   life: string
 }
 
+/** One request of a server about one shared room. Everything in it is applied at once, or not at all. */
+export interface SharedRoomRequest {
+  /** Who asks. Changes each time the room opens on a server. */
+  writer: string
+  /** The shared room the writer knows. With another one in the store, nothing is applied: see `SharedRoomReply.lost`. */
+  life?: string | undefined
+  /**
+   * Instead of `life`: enter the shared room or, when no server that is running has it, start another.
+   * The same request may arrive twice: the one that started a room with this `id` must find it, and not start again.
+   */
+  open?: { id: string; snapshot: string; seqs: Record<string, number> } | undefined
+  /** The last version the writer has. */
+  after: number
+  /** Changes, as JSON, to add to the log in this order. Each one gets the next version. */
+  entries: string[]
+  /** Number of `entries[0]` among the ones of this writer. Those the log already has are skipped. */
+  seq: number
+  /** Some of the entries, or what was written before `open.snapshot`, changed the state. */
+  wrote: boolean
+  /** Members on this server, and places taken: the members and who is entering. */
+  members: number
+  slots: number
+  /** Limit of places for all the servers together. 0: none. */
+  max: number
+  /** The state at a version the log already has: what comes before it in the log is not needed anymore. */
+  snapshot?: { version: number; state: string } | undefined
+  /** Without another request in this time, in ms, the writer is taken as dead. */
+  timeoutMs: number
+  /** The room closed on this server. With no other server in it, the next `open` starts another one. */
+  close: boolean
+}
+
+export interface SharedRoomReply {
+  /** The store has another room, or none, in the place of `life`. The other fields mean nothing. */
+  lost?: boolean | undefined
+  /**
+   * The shared room this answer is about: with `open`, the one the writer entered or started. Made by the store, and
+   * different each time it starts one: after losing its data, a repeated `open` must not look like the same room.
+   */
+  life: string
+  version: number
+  /** Present when `open` was asked or the log no longer goes back to `after`. */
+  snapshot?: { version: number; state: string } | undefined
+  /** What the log has after `after`, or after the snapshot, without the last `added`. */
+  entries: string[]
+  /** How many of the entries sent were new. They are the last ones of the log. */
+  added: number
+  /** Places this writer may use, out of `slots`. */
+  granted: number
+  /** By writer. `members` is `null` for the ones taken as dead: what they wrote still counts in `seq`. */
+  writers: Record<string, { members: number | null; seq: number }>
+  /** The log is long: send a `snapshot` in the next request. */
+  compact: boolean
+}
+
 /**
  * Adapter for cross-instance pub/sub (horizontal scaling).
  *
@@ -81,4 +136,19 @@ export interface IRoomPubSubAdapter {
 
   /** Optional. The room closed on this server; `life` is the one of its state writes. */
   closeRoom?(roomId: string, life: string): Promise<void>
+
+  /**
+   * Optional, needed by `shareRoomState` together with `subscribeSharedRoom`: an ordered log of changes per room.
+   * It must run atomically. When it adds entries or changes `members`, it publishes to the subscribers of `key`, in the
+   * order of the versions:
+   *
+   *   `${writer} ${JSON.stringify({ life, version, entries, members })}`
+   *
+   * `version` is the one of the first entry, or the next one when there are none; `entries` go as they came, as JSON and
+   * not as text; `members` is `null` when the writer closed.
+   */
+  syncSharedRoom?(key: string, request: SharedRoomRequest): Promise<SharedRoomReply>
+
+  /** Optional. `handler()` with no message: some may have been lost, as when the connection came back. */
+  subscribeSharedRoom?(key: string, handler: (message?: string) => void): Promise<() => void>
 }

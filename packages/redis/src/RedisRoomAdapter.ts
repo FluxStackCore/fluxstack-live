@@ -11,8 +11,9 @@
 //   const adapter = new RedisRoomAdapter({ redis })
 //   const server = new LiveServer({ transport, roomPubSub: adapter })
 
-import type { IRoomPubSubAdapter, RoomStateWrite } from '@fluxstack/live'
-import { generateId } from '@fluxstack/live'
+import { createHash } from 'node:crypto'
+import type { IRoomPubSubAdapter, RoomStateWrite, SharedRoomReply, SharedRoomRequest } from '@fluxstack/live'
+import { generateId, readSharedRoom } from '@fluxstack/live'
 import type Redis from 'ioredis'
 
 /**
@@ -50,6 +51,134 @@ local ttl = tonumber(ARGV[3])
 if ttl > 0 then redis.call('EXPIRE', key, ttl) else redis.call('PERSIST', key) end
 return 1
 `
+
+/**
+ * One request about a shared room (see `SharedRoomRequest`). The changes are opaque text: only the servers know how to
+ * apply them, and cjson would change them (`[]` into `{}`).
+ *
+ * KEYS[1] = hash of the room: `life`, `v` (version), `e:<version>` the changes, `snap` the state at version `sv`,
+ * `bytes` of the changes after it, `writers` as `{ writer: [alive until, members, places, last change] }`, `wrote` when
+ * the state changed, and `psnap`/`plog` what the room before this one left.
+ * ARGV = channel, request without the texts, snapshot to open with, `seqs`, snapshot to compact with, changes...
+ */
+const SYNC_ROOM_LUA = `
+local key, channel, req = KEYS[1], ARGV[1], cjson.decode(ARGV[2])
+local time = redis.call('TIME')
+local now = time[1] * 1000 + math.floor(time[2] / 1000)
+local saved = redis.call('HMGET', key, 'life', 'v', 'sv', 'writers', 'wrote')
+local life, v, sv = saved[1], tonumber(saved[2] or 0), tonumber(saved[3] or 0)
+local writers = cjson.decode(saved[4] or '{}')
+
+local function changes(from, to)
+  local list = {}
+  for first = from, to, 1000 do
+    local names = {}
+    for i = first, math.min(first + 999, to) do names[#names + 1] = 'e:' .. i end
+    for _, text in ipairs(redis.call('HMGET', key, unpack(names))) do list[#list + 1] = text end
+  end
+  return list
+end
+
+local whole = false
+if req.open then
+  whole = true
+  local found = life and string.sub(life, 1, #req.open + 1) == req.open .. ':'
+  for id, other in pairs(writers) do
+    if id ~= req.writer and other[1] > now then found = found or life end
+  end
+  if not found then
+    local snap, log
+    if saved[5] then
+      snap, log = redis.call('HGET', key, 'snap'), '[' .. table.concat(changes(sv + 1, v), ',') .. ']'
+    else
+      local previous = redis.call('HMGET', key, 'psnap', 'plog')
+      snap, log = previous[1], previous[2]
+    end
+    redis.call('DEL', key)
+    life, v, sv, writers = req.open .. ':' .. time[1] .. '.' .. time[2], 0, 0, {}
+    for id, seq in pairs(cjson.decode(ARGV[4])) do writers[id] = { 0, 0, 0, seq } end
+    redis.call('HSET', key, 'life', life, 'sv', 0, 'snap', ARGV[3], 'bytes', 0)
+    if snap then redis.call('HSET', key, 'psnap', snap, 'plog', log) end
+  end
+elseif not life or life ~= req.life then
+  return { 'lost' }
+end
+
+local me = writers[req.writer] or { 0, -1, 0, 0 }
+local before, bytes, new = v, 0, {}
+for i = 6, #ARGV do
+  local seq = req.seq + i - 6
+  if seq > me[4] then
+    me[4] = seq
+    v = v + 1
+    bytes = bytes + #ARGV[i]
+    new[#new + 1] = ARGV[i]
+    redis.call('HSET', key, 'e:' .. v, ARGV[i])
+  end
+end
+redis.call('HSET', key, 'v', v)
+if #new > 0 then bytes = redis.call('HINCRBY', key, 'bytes', bytes) end
+if req.wrote then redis.call('HSET', key, 'wrote', 1) end
+
+local taken = 0
+for id, other in pairs(writers) do
+  if other[1] <= now then
+    other[1], other[2], other[3] = 0, 0, 0
+  elseif id ~= req.writer then
+    taken = taken + other[3]
+  end
+end
+local granted = req.slots
+if req.max > 0 then granted = math.min(granted, math.max(0, req.max - taken)) end
+local counted = me[2]
+me[1], me[2], me[3] = now + req.timeoutMs, req.members, math.max(granted, req.members)
+writers[req.writer] = me
+if req.close then
+  writers[req.writer] = nil
+  local open = false
+  for _, other in pairs(writers) do open = open or other[1] > now end
+  if not open then redis.call('HDEL', key, 'life') end
+end
+local who = cjson.encode(writers)
+redis.call('HSET', key, 'writers', who)
+
+if #new > 0 or req.close or counted ~= req.members then
+  redis.call('PUBLISH', channel, req.writer .. ' {"life":' .. cjson.encode(life) .. ',"version":' .. (before + 1)
+    .. ',"entries":[' .. table.concat(new, ',') .. '],"members":' .. (req.close and 'null' or req.members) .. '}')
+end
+
+if req.snapshot and req.snapshot > sv and req.snapshot <= before then
+  for first = sv + 1, req.snapshot, 1000 do
+    local names = {}
+    for i = first, math.min(first + 999, req.snapshot) do names[#names + 1] = 'e:' .. i end
+    redis.call('HDEL', key, unpack(names))
+  end
+  sv, bytes = req.snapshot, 0
+  redis.call('HSET', key, 'snap', ARGV[5], 'sv', sv, 'bytes', 0)
+end
+if req.ttl > 0 then redis.call('EXPIRE', key, req.ttl) else redis.call('PERSIST', key) end
+
+local after, snap = req.after, false
+if whole or after < sv then after, snap = sv, redis.call('HGET', key, 'snap') end
+local log = v - sv
+local compact = #new > 0 and (log >= 2000 or (log >= 200 and bytes >= redis.call('HSTRLEN', key, 'snap')))
+return { 'ok', life, v, sv, snap, changes(after + 1, before), #new, granted, who, compact and 1 or 0 }
+`
+const SYNC_ROOM_SHA = createHash('sha1').update(SYNC_ROOM_LUA).digest('hex')
+type SyncRoomAnswer =
+  | ['lost']
+  | [
+      'ok',
+      life: string,
+      version: number,
+      snapshotVersion: number,
+      snapshot: string | null,
+      entries: string[],
+      added: number,
+      granted: number,
+      writers: string,
+      compact: number,
+    ]
 
 const FIELD = 'f:'
 
@@ -104,6 +233,10 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
   /** Rooms of this server that have something saved. `saved` is false when a write failed. */
   private openRooms = new Map<string, { life: string; saved: boolean }>()
   private announced: Promise<unknown> | undefined
+  /** By channel, who follows a shared room. */
+  private sharing = new Map<string, Set<(message?: string) => void>>()
+  /** This process uses `shareRoomState`. */
+  private shares = false
 
   constructor(options: RedisRoomAdapterOptions) {
     this.redis = options.redis
@@ -120,7 +253,12 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
     this.started = true
 
     // Handle incoming pub/sub messages
-    this.subscriber.on('message', (_channel: string, raw: string) => {
+    this.subscriber.on('message', (channel: string, raw: string) => {
+      const sharing = this.sharing.get(channel)
+      if (sharing) {
+        for (const handler of sharing) handler(raw)
+        return
+      }
       try {
         const msg: PubSubMessage = JSON.parse(raw)
 
@@ -153,6 +291,10 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
       } catch {
         // Silently ignore malformed messages
       }
+    })
+    // The connection came back: what was published in the meantime is not sent again.
+    this.subscriber.on('ready', () => {
+      if (this.sharing.size > 0) void this.resumeSharing()
     })
   }
 
@@ -316,13 +458,107 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
     await this.redis.hdel(this.stateKey(roomId), `w:${this.instanceId}`)
   }
 
+  // ===== Shared rooms (`shareRoomState`) =====
+
+  private sharedKey(key: string): string {
+    return `${this.prefix}shared:${key}`
+  }
+
+  private async resumeSharing(): Promise<void> {
+    try {
+      await this.subscriber.subscribe(...this.sharing.keys())
+      for (const handlers of this.sharing.values()) for (const handler of handlers) handler()
+    } catch {
+      // Dropped again: the next `ready` does it.
+    }
+  }
+
+  async subscribeSharedRoom(key: string, handler: (message?: string) => void): Promise<() => void> {
+    // `$` is not allowed in a room name: no room has this channel.
+    const channel = this.channel(`$shared:${key}`)
+    const handlers = this.sharing.get(channel) ?? new Set()
+    this.sharing.set(channel, handlers.add(handler))
+    const remove = () => {
+      if (!handlers.delete(handler) || handlers.size > 0 || this.sharing.get(channel) !== handlers) return
+      this.sharing.delete(channel)
+      this.subscriber.unsubscribe(channel).catch(() => {})
+    }
+    try {
+      await this.subscriber.subscribe(channel)
+    } catch (err) {
+      remove()
+      throw err
+    }
+    return remove
+  }
+
+  async syncSharedRoom(key: string, request: SharedRoomRequest): Promise<SharedRoomReply> {
+    this.shares = true
+    const { writer, life, open, after, entries, seq, wrote, members, slots, max, snapshot, timeoutMs, close } = request
+    const ttl = Math.max(this.stateTtl, 0)
+    const header = JSON.stringify({
+      ...{ writer, life, open: open?.id, after, seq, wrote, members, slots, max, timeoutMs, close, ttl },
+      snapshot: snapshot?.version,
+    })
+    const args = [
+      this.sharedKey(key),
+      this.channel(`$shared:${key}`),
+      header,
+      open?.snapshot ?? '',
+      JSON.stringify(open?.seqs ?? {}),
+      snapshot?.state ?? '',
+      ...entries,
+    ]
+    const answer = (await this.redis.evalsha(SYNC_ROOM_SHA, 1, ...args).catch((err: unknown) => {
+      if (!String(err).includes('NOSCRIPT')) throw err
+      return this.redis.eval(SYNC_ROOM_LUA, 1, ...args)
+    })) as SyncRoomAnswer
+    if (answer[0] === 'lost') {
+      return { lost: true, life: '', version: 0, entries: [], added: 0, granted: 0, writers: {}, compact: false }
+    }
+    const [, room, version, snapshotVersion, state, log, added, granted, who, compact] = answer
+    const writers: SharedRoomReply['writers'] = {}
+    for (const [id, [until, count, , last]] of Object.entries(JSON.parse(who) as Record<string, number[]>)) {
+      writers[id] = { members: until ? (count ?? 0) : null, seq: last ?? 0 }
+    }
+    return {
+      life: room,
+      version,
+      snapshot: state === null ? undefined : { version: snapshotVersion, state },
+      entries: log,
+      added,
+      granted,
+      writers,
+      compact: compact === 1,
+    }
+  }
+
+  /** What a shared room has or, if nobody wrote in it yet, what the one before it left. */
+  private async readShared(key: string): Promise<Record<string, unknown> | null> {
+    const saved = await this.redis.hgetall(this.sharedKey(key))
+    const { snap, psnap, plog, sv, v } = saved
+    if (snap !== undefined) {
+      const log: string[] = []
+      for (let i = Number(sv) + 1; i <= Number(v); i++) log.push(saved[`e:${i}`] ?? '{}')
+      const { state, written } = readSharedRoom(snap, log)
+      if (written) return state
+    }
+    if (psnap === undefined) return null
+    const log = (JSON.parse(plog ?? '[]') as unknown[]).map((change) => JSON.stringify(change))
+    return readSharedRoom(psnap, log).state
+  }
+
   // ===== Additional Utilities =====
 
   /**
    * Get persisted room state from Redis: what the last room with this id saved, or `null` if it never wrote.
-   * Call it in `onCreate` to continue from there.
+   * Call it in `onCreate` to continue from there. With `shareRoomState`, the state all the servers have.
    */
   async getPersistedState<T = Record<string, unknown>>(roomId: string): Promise<T | null> {
+    if (this.shares) {
+      const shared = (await this.readShared(`class:${roomId}`)) ?? (await this.readShared(`plain:${roomId}`))
+      if (shared) return shared as T
+    }
     const saved = await this.redis.hgetall(this.stateKey(roomId))
     const fields = Object.entries(saved).filter(([name]) => name.startsWith(FIELD))
     if (fields.length === 0) return null
@@ -337,19 +573,22 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
    * Delete persisted room state from Redis. A room that is still open saves its whole state on the next change.
    */
   async deletePersistedState(roomId: string): Promise<boolean> {
-    const [result] = await Promise.all([
+    const shared = this.shares ? [`class:${roomId}`, `plain:${roomId}`].map((key) => this.sharedKey(key)) : []
+    const [result, , ...others] = await Promise.all([
       this.redis.del(this.stateKey(roomId)),
       this.redis.del(this.oldStateKey(roomId)),
+      ...shared.map((key) => this.redis.del(key)),
     ])
-    return result > 0
+    return result + others.reduce((sum, n) => sum + n, 0) > 0
   }
 
   /**
    * Graceful shutdown: unsubscribe from all channels and disconnect subscriber.
    */
   async shutdown(): Promise<void> {
-    const channels = [...this.listening.keys()].map((roomId) => this.channel(roomId))
+    const channels = [...[...this.listening.keys()].map((roomId) => this.channel(roomId)), ...this.sharing.keys()]
     this.listening.clear()
+    this.sharing.clear()
     if (channels.length > 0) await this.subscriber.unsubscribe(...channels).catch(() => {})
     this.subscriber.disconnect()
   }

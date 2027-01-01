@@ -168,12 +168,16 @@ interface LiveServerOptions {
    *  Example: ['https://myapp.com', 'http://localhost:3000'] */
   allowedOrigins?: string[]
   /** Cross-instance pub/sub adapter (e.g. Redis). Servers share who is in each room (`static presence`).
-   *  Room state does not cross instances; events do with `relayRoomEvents`. */
+   *  Events cross instances with `relayRoomEvents`, and the state with `shareRoomState`. */
   roomPubSub?: IRoomPubSubAdapter
   /** With `roomPubSub`: `emit()` in a room also reaches the browsers and `.on()` handlers on other servers that have
-   *  it on. Default: false. `onEvent` runs only on the emitting server. Does not cover state, memberCount, maxMembers,
+   *  it on. Default: false. `onEvent` runs only on the emitting server. Does not cover state, memberCount, maxMembers (see `shareRoomState`),
    *  order between servers, or delivery while Redis reconnects. */
   relayRoomEvents?: boolean
+  /** With `roomPubSub`: `state`, `meta`, `memberCount`, `maxMembers` and the join and leave notices of a room are the same
+   *  on all servers that have it on. Default: false. `setState()` stays synchronous. `serverTimeoutMs` (default 30000):
+   *  a server silent for this long is taken as dead. Needs an adapter with `syncSharedRoom` and `subscribeSharedRoom`. */
+  shareRoomState?: boolean | { serverTimeoutMs?: number }
   /** Cluster adapter for cross-instance singleton coordination (e.g. Redis).
    *  When provided, singleton components are coordinated across instances. */
   cluster?: IClusterAdapter
@@ -1843,7 +1847,7 @@ await app.listen({ port: 3000 })
 
 ## Redis Adapter
 
-Optional package for horizontal scaling. Shares room presence between servers, carries room events (with `relayRoomEvents: true`) and keeps the state of each room:
+Optional package for horizontal scaling. Shares room presence between servers, carries room events (with `relayRoomEvents: true`), makes the room state the same on all servers (with `shareRoomState: true`) and keeps the state of each room:
 
 ```typescript
 import { RedisRoomAdapter } from '@fluxstack/live-redis'
@@ -1871,6 +1875,9 @@ class RedisRoomAdapter implements IRoomPubSubAdapter {
   async publishMembership(roomId: string, action: 'join' | 'leave', componentId: string): Promise<void>
   async publishStateChange(roomId: string, updates: unknown, write?: RoomStateWrite): Promise<void>
   async closeRoom(roomId: string, life: string): Promise<void>
+  // For `shareRoomState`
+  async syncSharedRoom(key: string, request: SharedRoomRequest): Promise<SharedRoomReply>
+  async subscribeSharedRoom(key: string, handler: (message?: string) => void): Promise<() => void>
 
   // Additional utilities
   async getPersistedState<T = Record<string, unknown>>(roomId: string): Promise<T | null>
@@ -1901,11 +1908,20 @@ await server.start()
 - Each server instance gets a unique `instanceId`
 - Room events, state changes, and membership changes are published to Redis channels. Presence crosses servers; events
   reach the members on other servers only with `relayRoomEvents: true` in `LiveServer`
-- Room state, `memberCount` and `maxMembers` are of each server: if a room uses its state, route its members to one server
+- Room state, `memberCount` and `maxMembers` are of each server unless `shareRoomState: true`
+- With `shareRoomState: true`, Redis orders the changes of each room and every server applies them: servers, browsers and
+  Redis end equal. Concurrent writes: different fields (also nested) both stay; items added to a list are all kept; items
+  with an `id` are merged item by item; the same scalar field, or another change in a list without `id`, last write wins
+  (two concurrent `count + 1` may count one). Use ids unique across servers, never `list.length`. State and `meta` must be JSON
+- `meta` is shared too and never sent to browsers, so `onJoin` rules based on it hold on every server; other class fields
+  stay per server. `onJoin`/`onLeave`/`onEvent` run on the server of the person. `onCreate`/`onDestroy` run on each server,
+  but only the first one to open and the last one to close may write state. Always `await room.join()`
+- Redis down: writes go on and are merged later; joins wait up to 2 s, then go on and are checked again when it is back.
+  A crashed server stops counting after `serverTimeoutMs`, and its `onLeave` does not run
 - Messages from the same instance are filtered out (echo prevention)
 - Room state is persisted in Redis with configurable TTL, each top-level field whole. Nothing reads it by itself: call
   `getPersistedState(this.id)` in `onCreate` and pass the result to `setState()` to restore a room
-- Servers that change different fields do not erase each other; in the same field the last one wins
+- Without `shareRoomState`, servers that change different fields do not erase each other in what is saved; in the same field the last one wins
 - A room that closed and opens again without restoring replaces what was saved on its first change
 - On shutdown, all subscriptions are cleaned up
 

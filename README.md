@@ -229,7 +229,7 @@ const server = new LiveServer({
 })
 ```
 
-> **Known limit:** the state of a room does not cross instances: each server has its own. Events do, if you ask for it, with `roomPubSub` and `relayRoomEvents: true`; the list of who is in the room does with `roomPubSub`. If a room uses its state, route all its members to the same server. A single server is not affected by this.
+> **Rooms:** by default each server has its own events, state and member count for a room. With `roomPubSub: new RedisRoomAdapter({ redis })` they share the list of who is in it; add `relayRoomEvents: true` for the events and `shareRoomState: true` for the state, `meta`, `memberCount` and `maxMembers`. Read [what happens when two servers write at the same time](./packages/redis/README.md#room-state-between-servers) first. A single server is not affected by this.
 
 How ownership, failover and the Redis keys work, and every option, is in [live-redis](./packages/redis/README.md). For another backend, implement `IClusterAdapter`.
 

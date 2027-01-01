@@ -167,9 +167,10 @@ const server = new LiveServer({
   cluster: new RedisClusterAdapter({ redis }),
   roomPubSub: new RedisRoomAdapter({ redis }),
   relayRoomEvents: true, // room events reach members on other servers; default false
+  shareRoomState: true, // room state, meta, memberCount and maxMembers are the same on all servers; default false
 })
 ```
 
-Handles singleton ownership (atomic claim), action forwarding, state delta broadcasting, and failover recovery. No changes to components or client code. Room presence crosses servers with `roomPubSub`, and room events with `relayRoomEvents`; room state does not: each server has its own.
+Handles singleton ownership (atomic claim), action forwarding, state delta broadcasting, and failover recovery. No changes to components or client code. Room presence crosses servers with `roomPubSub`, room events with `relayRoomEvents`, and room state with `shareRoomState` (same field at the same time: last write wins; items added to a list are all kept; give them unique ids). Without these options each server has its own.
 
 ## For complete API reference, see llms-full.txt

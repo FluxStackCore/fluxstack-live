@@ -38,8 +38,8 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
   nível (`f:<campo>`), sempre inteiro. Ninguém o lê sozinho: quem quer restaurar chama `getPersistedState()` no `onCreate`.
   - O core passa a diferença (`updates`, a mesma de `$state:update`) e, à parte, o que guardar: `RoomStateWrite`
     `{ values, state, life }`. A diferença não basta: é relativa ao `defaultState`, que não estava salvo.
-  - Campos diferentes, de servidores diferentes, não se apagam. No mesmo campo vale o último, para o campo inteiro: não há
-    dono do estado (#59).
+  - Campos diferentes, de servidores diferentes, não se apagam. No mesmo campo vale o último, para o campo inteiro. Com
+    `shareRoomState` este hash não é escrito, e `getPersistedState()` lê o da sala compartilhada.
   - `life` muda a cada abertura da sala. A primeira gravação de uma abertura apaga o que havia e salva o estado inteiro,
     a menos que outro servidor no ar também grave nela (`w:<servidor>` no hash). "No ar" é estar inscrito no canal
     `server:<instanceId>`: a inscrição some com a conexão, também num `SIGKILL`. `closeRoom` tira a marca.
@@ -48,6 +48,13 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
   - A chave antiga (`state:{roomId}`, até 0.13.0) não é lida: podia estar com partes faltando (#65).
 - O core só escuta os canais da presença (`$presence:<sala>`, ver `02` §1.6.2) e, com `relayRoomEvents`, dos eventos
   (`$events:…`, `02` §1.6.3). No canal da sala, eventos, membership e estado são publicados e nenhum servidor os lê.
+- **Sala compartilhada** (`shareRoomState`, `02` §1.6.4): hash `fluxstack:room:shared:{class|plain}:{roomId}` e canal
+  `ch:$shared:…`. Um script (`SYNC_ROOM_LUA`) faz tudo de um pedido: entra ou começa a sala, acrescenta ao log com o número
+  seguinte, conta os lugares, encurta o log e publica. As mudanças são texto: o Lua não as lê (o cjson troca `[]` por `{}`).
+  - `writers`: por servidor, `[vivo até, membros, lugares, última mudança]`, na hora do Redis. Repetir um pedido, como o
+    ioredis faz ao reconectar, não repete as mudanças.
+  - `psnap`/`plog`: o que a sala anterior deixou, para `getPersistedState()` no `onCreate` da nova.
+  - `__tests__/integration/room-store-redis.test.ts` compara o script, pedido a pedido, com a versão em memória dos testes.
 - `subscribe()`: todos esperam a resposta do Redis; recusada, a próxima chamada tenta de novo.
 
 ### 1.3 Vue 3 — `packages/vue/src/index.ts`

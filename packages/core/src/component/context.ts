@@ -55,6 +55,8 @@ export interface LiveRoomManagerInterface {
   getComponentRooms(componentId: string): string[]
   getMemberCount?(roomId: string): number
   getRoomInstance?(roomId: string): AnyLiveRoom | undefined
+  /** Com estado compartilhado entre servidores, o método que também procura o que ele mudou em `meta`. */
+  watchRoomMethod?(roomId: string, method: (...args: unknown[]) => unknown): typeof method
   getPresence?(roomId: string): RoomPresence | undefined
   joinedState?(componentId: string, roomId: string): Record<string, unknown>
   refreshPresence?(componentId: string): string[]

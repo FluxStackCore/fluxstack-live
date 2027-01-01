@@ -53,9 +53,9 @@ Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 | Adapter               | `LiveServer` option | Purpose                                                     |
 | --------------------- | ------------------- | ----------------------------------------------------------- |
 | `RedisClusterAdapter` | `cluster`           | Singleton coordination, state mirroring, action forwarding  |
-| `RedisRoomAdapter`    | `roomPubSub`        | Shares room presence and, if asked, events; keeps the state |
+| `RedisRoomAdapter`    | `roomPubSub`        | Shares room presence and, if asked, events and state        |
 
-`RedisRoomAdapter` shares who is in each room between servers. Events, membership and state are published, but by themselves do not reach the members on other instances. If another process needs them, call `adapter.subscribe()` there yourself. The two adapters can be used together, each created with `{ redis }`.
+`RedisRoomAdapter` shares who is in each room between servers. Events, membership and state are published, but by themselves do not reach the members on other instances. Ask for it with `relayRoomEvents` and `shareRoomState`, below. If a process that is not a `LiveServer` needs them, call `adapter.subscribe()` there yourself. The two adapters can be used together, each created with `{ redis }`.
 
 ## Room events between servers
 
@@ -80,14 +80,74 @@ const live = new LiveServer({
 
 What it does **not** do:
 
-- **State.** `setState()` stays on its server, also in `emitWithState()`: put in the event what the others need, instead of pointing to `room.state`.
-- **Counting.** `memberCount`, `maxMembers` and the join and leave notices are of one server. For who is in the room, use `static presence`.
+- **State and counting.** That is `shareRoomState`, below. Without it, `setState()`, `memberCount`, `maxMembers` and the join and leave notices are of one server: put in the event what the others need, instead of pointing to `room.state`.
 - **One order for everybody.** Two servers that emit at the same time may be seen in a different order by each member.
 - **Delivery while Redis reconnects.** What is sent in the meantime is lost or arrives late, and is not sent again. If Redis does not answer, joining a room waits up to 2 seconds and goes on without the events of the other servers, which start to arrive when Redis is back.
 
+## Room state between servers
+
+Off by default. Turn it on in every server:
+
+```ts
+const live = new LiveServer({
+  transport: new ElysiaTransport(app),
+  rooms: [ChatRoom],
+  roomPubSub: new RedisRoomAdapter({ redis }),
+  shareRoomState: true,
+  relayRoomEvents: true, // events are another option: most apps want both
+})
+```
+
+A room is then the same on all of them: its `state`, its `meta`, `memberCount`, `maxMembers`, and the `$sub:join` and `$sub:leave` notices. `setState()` is still synchronous, and room classes stay as they are.
+
+No server owns a room. Redis keeps an ordered log of its changes, and each server shows that log with its own changes that are not there yet on top. All of them, their browsers and Redis end with the same state. When a server stops, nothing has to be handed over.
+
+### Two servers that write at the same time
+
+What travels is what the write did, and not the whole state:
+
+| Write                                                     | Result                                                                        |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Different fields, also inside objects, like `players.ana` | Both stay                                                                     |
+| Items added to a list, `[...messages, message]`           | Both stay, also with a limit: `[...messages, message].slice(-100)`            |
+| Items changed or removed in a list of items with an `id`  | By item, and inside it by field. An item that was removed does not come back  |
+| The same field, number or text                            | **The last one wins.** Two `setState({ count: count + 1 })` may count only one |
+| Another change in a list without `id`                     | **The last one wins**, for the whole list                                     |
+
+- **Give the items of a list an `id` that is unique in all servers**, like `crypto.randomUUID()`. Two items with the same `id`, as in `id: messages.length`, are one item: the last one stays.
+- **A browser sends the whole list** in `$room.setState()`. If it had not received yet what another person added, that item is lost, as on one server: add items in an action.
+- **Start lists as `[]`** and not as `null`: two servers that turn `null` into a list write the whole field.
+- **State is JSON**: a `Date` becomes text. `null` inside an object removes the key, also on the first write.
+
+### What runs where
+
+- **`onJoin`, `onLeave` and `onEvent`** run once, on the server the person is connected to.
+- **`onCreate` and `onDestroy`** run on each server, because they prepare that instance. What `onCreate` writes to `state` and `meta` counts only on the server that started the room, and the others wait for it. What `onDestroy` writes counts only on the last one. A timer started in `onCreate` runs on every server.
+- **`meta` is shared and never goes to a browser**, so a password or a list of banned people set on one server is checked on all. Plain objects, lists, text, numbers, booleans and `null` cross. Anything else, like a `Set`, stays on its server, with a warning. So do the other fields of your class: **a rule in `onJoin` that reads one of them is not the same everywhere.** `meta` is kept in Redis as it is, passwords included.
+- **Before `onJoin`, the server gets what the others wrote until then.** A change made to `meta` in a timer, without a `setState()`, may take up to 10 seconds to go out.
+- **`maxMembers` counts everybody**, also when people join at the same time on different servers. A limit made by hand in `onJoin`, with `memberCount`, can be passed that way.
+- **`join()` is always asynchronous**: await it before you read `room.state`.
+
+### When something fails
+
+- **A server crashes.** The state stays, except what it had not sent yet. Its members count, for `maxMembers` too, for up to 40 seconds (`shareRoomState: { serverTimeoutMs: 30000 }` is the silence after which it is taken as dead). Its `onLeave` does not run: what it would remove from the state stays there. For who is online, use `static presence`. An orderly `shutdown()` runs `onLeave` for everybody first.
+- **Redis does not answer.** Writes go on in each server and are put together when it is back. Joining waits up to 2 seconds, once, and goes on with the rules this server knows. When Redis is back, whoever joined in the meantime leaves and joins again (`onLeave`, then `onJoin`) before receiving anything from the others, and is removed if the room no longer accepts them.
+- **Redis loses its data.** One of the servers puts the room back. What only another one had received may be lost.
+- **The room closes on all servers.** The next one starts from `defaultState`, as on one server. In `onCreate`, `getPersistedState()` returns what it had. If all servers crash and one is back before the time above, the room continues instead.
+- **Deploy one server at a time.** A server without the option keeps a state of its own and does not touch the shared one.
+
+### Cost
+
+Nothing, for servers without the option. With it, measured with Redis on the same machine:
+
+- a write is one request, with the writes of a whole action together. Adding a message to a list of 100 moved 1.3 KB through Redis, against 15 KB to save the whole list without the option, and took 0.13 ms of Redis against 0.06 ms;
+- on the server, a write to a list of 100 items took 0.20 ms against 0.06 ms, and to a list of 1000, 1.5 ms against 0.4 ms. Other fields cost about the same;
+- joining a room took 0.8 ms against 0.2 ms, and a change reached the members of the other server in about 2.5 ms, in a room with 300 people;
+- each open room makes one request every 10 seconds on each server.
+
 ## Room state kept in Redis
 
-`RedisRoomAdapter` keeps the state of each room for 24 h after its last change. The server does not read it by itself: to continue from there when a room opens, load it in `onCreate`.
+`RedisRoomAdapter` keeps the state of each room for 24 h after its last change. The server does not read it by itself: to continue from there when a room opens, load it in `onCreate`. This works with and without `shareRoomState`; what follows about two servers is for without it.
 
 ```ts
 class GameRoom extends LiveRoom<{ players: Record<string, { x: number }>; log: string[] }> {
@@ -169,10 +229,12 @@ The new owner is a new instance with the saved state: `onMount()` runs again, an
 | `{prefix}ch:{roomId}` (pub/sub)                        |            | Channel of the events, membership and state changes of a room                                 |
 | `{prefix}ch:$events:{class\|plain}:{roomId}` (pub/sub) |            | Channel of `relayRoomEvents`                                                                  |
 | `{prefix}server:{instanceId}` (pub/sub)                |            | Nothing is sent: being subscribed tells the others that the server is running                 |
+| `{prefix}shared:{class\|plain}:{roomId}`               | `stateTtl` | Hash of a room with `shareRoomState`: log of changes, snapshot, `meta` and servers in it       |
+| `{prefix}ch:$shared:{class\|plain}:{roomId}` (pub/sub) |            | Channel of `shareRoomState`                                                                   |
 
 ## Another backend
 
-Implement `IClusterAdapter`, exported by `@fluxstack/live`, and pass it in `cluster`. What the servers rely on:
+For rooms, implement `IRoomPubSubAdapter`. `shareRoomState` needs its two optional methods, `syncSharedRoom` and `subscribeSharedRoom`: without them the server warns and keeps the room state of each server. For singletons, implement `IClusterAdapter`, exported by `@fluxstack/live`, and pass it in `cluster`. What the servers rely on:
 
 - `claimSingleton` is atomic, and `releaseSingleton` removes only the claim of the instance that calls it.
 - `loadState` returns the state while the owner lives, even if it does not change for hours. A mount waits up to 5 s for it, and then fails instead of showing an empty state.
