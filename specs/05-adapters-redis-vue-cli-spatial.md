@@ -24,7 +24,10 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
 
 **`RedisClusterAdapter`** (`IClusterAdapter`) — coordenação de singletons:
 - Claim atômico via **`SET NX EX`** (`instanceId:componentId`, TTL 30s) — `:173-185`.
-- **Heartbeat** a cada 10s renova via `EXPIRE`, **verifica ownership antes** (split-brain) — `:384-414`.
+- **Heartbeat** a cada 10s (ou `stateTtl / 3`, se menor) renova via `EXPIRE` a posse e as duas chaves do estado,
+  **verifica ownership antes** (split-brain) — `renewSingletonClaims`. Estado que sumiu do Redis, ou cuja gravação
+  falhou, é regravado. Sem dono, tudo vence.
+- **Devolução** só apaga a própria posse (Lua de uma chave), no `releaseSingleton` e no `shutdown`.
 - Crash → claim expira → novo owner recupera state de `singleton-state:{name}`.
 - Action forwarding via `publish()` em canais por-instância; deltas no canal global — `:234-257, 335-338`.
 

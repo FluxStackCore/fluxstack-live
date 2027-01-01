@@ -129,12 +129,18 @@ interface LocalSingletonEntry {
   uses: Map<string, number>
 }
 
-/** Quanto um mount espera por uma posse que está mudando de mãos. */
+/** Quanto um mount espera por uma posse que está mudando de mãos, ou pelo primeiro estado do dono. */
 const ACQUIRE_TIMEOUT_MS = 5000
 
 type AcquiredSingleton =
   | { claimed: true; recovered: unknown }
   | { claimed: false; owner: ClusterSingletonOwner; state: Record<string, unknown> }
+
+interface EarlyDelta {
+  componentId: string
+  instanceId: string
+  delta: unknown
+}
 
 /** Registra mais um uso da conexão. `true` se é o primeiro. */
 function addUse(uses: Map<string, number>, connId: string): boolean {
@@ -201,6 +207,8 @@ export class ComponentRegistry {
   private creatingSingletons = new Map<string, Promise<void>>()
   /** Posse sendo devolvida depois que a última conexão saiu: quem monta espera, senão seria recusado por ela. */
   private releasingSingletons = new Map<string, Promise<void>>()
+  /** Deltas que chegam enquanto o estado do dono está sendo lido, e que ele pode não trazer. */
+  private earlyDeltas = new Map<string, EarlyDelta[]>()
   private stopped = false
   private cluster?: IClusterAdapter | undefined
   /** Conexões cuja limpeza já passou: o que fosse criado nelas nunca mais sairia. */
@@ -248,16 +256,13 @@ export class ComponentRegistry {
     if (!this.cluster) return
 
     // Handle incoming state deltas from other instances (for remote singletons)
-    this.cluster.onDelta((componentId, componentName, delta, _sourceInstanceId) => {
+    this.cluster.onDelta((componentId, componentName, delta, instanceId) => {
+      this.earlyDeltas.get(componentName)?.push({ componentId, instanceId, delta })
       const remote = this.remoteSingletons.get(componentName)
       if (!remote || remote.componentId !== componentId) return
 
       // Apply delta to local cache
-      if (isRecord(delta) && remote.lastState) {
-        // O delta de um estado com deepDiff traz só o que mudou dentro de cada campo.
-        if (remote.componentClass.$options?.deepDiff === false) Object.assign(remote.lastState, delta)
-        else deepAssign(remote.lastState, delta)
-      }
+      this.applyRemoteDelta(remote.componentClass, remote.lastState, delta)
 
       // Forward STATE_DELTA to all local WebSocket connections interested in this singleton
       const message = JSON.stringify({
@@ -580,8 +585,12 @@ export class ComponentRegistry {
         // Cluster: try to claim singleton ownership with pre-generated ID (no race window)
         if (this.cluster) {
           clusterSingletonId = this._generateId ? this._generateId() : defaultGenerateId()
-          const acquired = await this.acquireSingleton(this.cluster, componentName, clusterSingletonId, () =>
-            this.assertOpen(ws),
+          const acquired = await this.acquireSingleton(
+            this.cluster,
+            componentName,
+            ComponentClass,
+            clusterSingletonId,
+            () => this.assertOpen(ws),
           )
           if (!acquired.claimed) {
             // Another server owns this singleton — create remote proxy
@@ -692,13 +701,14 @@ export class ComponentRegistry {
           // Cluster: publish delta and save state for remote instances
           if (this.cluster && type === 'STATE_DELTA' && isRecord(payload) && payload.delta) {
             const clusterState = component.getSerializableState()
-            this.cluster
-              .publishDelta(component.id, componentName, payload.delta)
-              .catch(logSwallowed('cluster.publishDelta'))
+            // Guarda antes de publicar: quem recebe o delta e vai ler o estado já o encontra com a mudança.
             this.cluster.saveState(component.id, componentName, clusterState).catch(logSwallowed('cluster.saveState'))
             this.cluster
               .saveSingletonState(componentName, this.versioned(ComponentClass, clusterState))
               .catch(logSwallowed('cluster.saveSingletonState'))
+            this.cluster
+              .publishDelta(component.id, componentName, payload.delta)
+              .catch(logSwallowed('cluster.publishDelta'))
           }
         }
 
@@ -781,14 +791,16 @@ export class ComponentRegistry {
   }
 
   /**
-   * A posse, ou quem a tem. "Recusada e sem dono" é um momento normal entre dois servidores: tenta de novo,
-   * e nunca devolve isso a quem chamou, que criaria uma instância sem posse. Só com a trava de `lockSingleton`.
+   * A posse, ou quem a tem com o estado dele. "Recusada e sem dono" e "dono sem estado" são momentos normais
+   * entre dois servidores: tenta de novo, e nunca devolve isso a quem chamou, que criaria uma instância sem
+   * posse ou mostraria um estado vazio. Só com a trava de `lockSingleton`.
    *
    * @param check Lança quando o resultado não serve mais a ninguém. Roda depois de cada espera.
    */
   private async acquireSingleton(
     cluster: IClusterAdapter,
     name: string,
+    componentClass: LiveComponentClass,
     componentId: string,
     check: () => void,
   ): Promise<AcquiredSingleton> {
@@ -797,34 +809,56 @@ export class ComponentRegistry {
       check()
     }
     const deadline = Date.now() + ACQUIRE_TIMEOUT_MS
-    for (let pause = 5; ; pause = Math.min(pause * 2, 250)) {
-      const claim = await cluster.claimSingleton(name, componentId)
-      if (claim.claimed) {
-        try {
-          stillWanted()
-        } catch (error) {
-          await cluster.releaseSingleton(name).catch(logSwallowed('cluster.release'))
-          throw error
+    const early: EarlyDelta[] = []
+    this.earlyDeltas.set(name, early)
+    try {
+      for (let pause = 5; ; pause = Math.min(pause * 2, 250)) {
+        const claim = await cluster.claimSingleton(name, componentId)
+        if (claim.claimed) {
+          try {
+            stillWanted()
+          } catch (error) {
+            await cluster.releaseSingleton(name).catch(logSwallowed('cluster.release'))
+            throw error
+          }
+          return { claimed: true, recovered: claim.recoveredState }
         }
-        return { claimed: true, recovered: claim.recoveredState }
-      }
-      stillWanted()
-      const owner = await cluster.getSingletonOwner(name)
-      stillWanted()
-      if (owner?.instanceId === cluster.instanceId) {
-        // Com a trava e sem instância aqui, é sobra de uma devolução que falhou. Um proxy para si mesmo não responderia.
-        await cluster.releaseSingleton(name)
-      } else if (owner) {
-        const stored = await cluster.loadState(owner.componentId)
         stillWanted()
-        return { claimed: false, owner, state: isRecord(stored?.state) ? stored.state : {} }
+        const owner = await cluster.getSingletonOwner(name)
+        stillWanted()
+        if (owner?.instanceId === cluster.instanceId) {
+          // Com a trava e sem instância aqui, é sobra de uma devolução que falhou. Um proxy para si mesmo não responderia.
+          await cluster.releaseSingleton(name)
+        } else if (owner) {
+          const stored = await cluster.loadState(owner.componentId)
+          stillWanted()
+          if (isRecord(stored?.state)) {
+            // Um delta que o estado já tinha não muda o resultado: ele traz valores, e os que faltam vêm em seguida.
+            for (const { instanceId, componentId: id, delta } of early) {
+              if (instanceId === owner.instanceId && id === owner.componentId) {
+                this.applyRemoteDelta(componentClass, stored.state, delta)
+              }
+            }
+            return { claimed: false, owner, state: stored.state }
+          }
+        }
+        if (Date.now() > deadline) {
+          const why = owner ? 'its state could not be read from its owner' : 'it could not be claimed'
+          throw new LiveError('INTERNAL', `Singleton '${name}' is not available: ${why}`)
+        }
+        await new Promise((resolve) => setTimeout(resolve, pause))
+        stillWanted()
       }
-      if (Date.now() > deadline) {
-        throw new LiveError('INTERNAL', `Singleton '${name}' could not be claimed, and no server answers for it`)
-      }
-      await new Promise((resolve) => setTimeout(resolve, pause))
-      stillWanted()
+    } finally {
+      this.earlyDeltas.delete(name)
     }
+  }
+
+  private applyRemoteDelta(componentClass: LiveComponentClass, state: Record<string, unknown>, delta: unknown): void {
+    if (!isRecord(delta)) return
+    // O delta de um estado com deepDiff traz só o que mudou dentro de cada campo.
+    if (componentClass.$options?.deepDiff === false) Object.assign(state, delta)
+    else deepAssign(state, delta)
   }
 
   /** A última conexão saiu: guarda o estado e só então devolve a posse, mesmo que guardar falhe. */

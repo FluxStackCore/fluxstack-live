@@ -72,7 +72,7 @@ Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 
 ### If two servers think they are the owner
 
-- **Heartbeat.** Every 10 s the owner checks that the claim is still its own before renewing it.
+- **Heartbeat.** Every 10 s the owner checks that the claim is still its own before renewing it, together with the saved state.
 - **Action guard.** Before executing a forwarded action, the owner checks again. If it lost the claim, the action is refused with `OWNERSHIP_LOST`.
 - **Handover.** A server that lost ownership destroys its local instance and notifies the clients.
 
@@ -80,15 +80,15 @@ Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 
 `RedisClusterAdapter`:
 
-| Option              | Default                | Purpose                                         |
-| ------------------- | ---------------------- | ----------------------------------------------- |
-| `redis`             | required               | `ioredis` client for commands                   |
-| `subscriber`        | created for you        | Separate client for subscriptions               |
-| `prefix`            | `'fluxstack:cluster:'` | Prefix of the keys                              |
-| `singletonTtl`      | `30`                   | Expiry of the ownership claim, in seconds       |
-| `stateTtl`          | `3600`                 | How long the mirrored state is kept, in seconds |
-| `heartbeatInterval` | `10000`                | Interval between ownership checks, in ms        |
-| `actionTimeout`     | `5000`                 | How long to wait for a forwarded action, in ms  |
+| Option              | Default                | Purpose                                                                 |
+| ------------------- | ---------------------- | ----------------------------------------------------------------------- |
+| `redis`             | required               | `ioredis` client for commands                                           |
+| `subscriber`        | created for you        | Separate client for subscriptions                                       |
+| `prefix`            | `'fluxstack:cluster:'` | Prefix of the keys                                                      |
+| `singletonTtl`      | `30`                   | Expiry of the ownership claim, in seconds                               |
+| `stateTtl`          | `3600`                 | How long the saved state outlives its owner, in seconds                 |
+| `heartbeatInterval` | `10000`                | Interval between ownership checks, in ms. At most a third of `stateTtl` |
+| `actionTimeout`     | `5000`                 | How long to wait for a forwarded action, in ms                          |
 
 ## Redis keys
 
@@ -102,7 +102,11 @@ Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 
 ## Another backend
 
-Implement `IClusterAdapter`, exported by `@fluxstack/live`, and pass it in `cluster`.
+Implement `IClusterAdapter`, exported by `@fluxstack/live`, and pass it in `cluster`. What the servers rely on:
+
+- `claimSingleton` is atomic, and `releaseSingleton` removes only the claim of the instance that calls it.
+- `loadState` returns the state while the owner lives, even if it does not change for hours. A mount waits up to 5 s for it, and then fails instead of showing an empty state.
+- The handler of `onDelta` receives the `instanceId` of who published.
 
 ## Links
 

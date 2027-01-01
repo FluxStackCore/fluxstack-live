@@ -91,4 +91,28 @@ describe.skipIf(!REDIS_UP)('singleton mudando de mãos (Redis de verdade)', () =
       expect(lastState(last).count).toBe(confirmed)
     })
   })
+
+  describe('estado para quem chega por outro servidor (#64)', () => {
+    it('singleton parado por mais tempo que stateTtl: quem chega recebe o estado, e o primeiro HTML também', async () => {
+      const [a, b] = [await server({ stateTtl: 1 }), await server({ stateTtl: 1 })]
+      const [ana, bia] = [await a.connect(), await b.connect()]
+      const id = await ana.mount('Counter')
+      for (let i = 0; i < 5; i++) await ana.call(id, 'increment')
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+
+      await bia.mount('Counter')
+      expect(lastState(bia)).toEqual({ count: 5, items: [] })
+      expect(await b.server.registry.publicSingletonState('Counter')).toEqual({ count: 5, items: [] })
+    })
+
+    it('dois servidores montando ao mesmo tempo: ninguém recebe um estado vazio', async () => {
+      const [a, b] = [await server(), await server()]
+      for (let round = 0; round < 20; round++) {
+        const [ana, bia] = [await a.connect(), await b.connect()]
+        const ids = await Promise.all([ana.mount('Counter'), bia.mount('Counter')])
+        expect([lastState(ana), lastState(bia)]).toEqual(Array(2).fill({ count: 0, items: [] }))
+        await Promise.all([ana.unmount(ids[0]), bia.unmount(ids[1])])
+      }
+    })
+  })
 })

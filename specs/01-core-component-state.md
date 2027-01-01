@@ -235,7 +235,10 @@ emite `STATE_SIGNATURE { signedState }` (versão monotônica por componente). O
 client/react guarda sempre a mais recente e a usa no rehydrate, que então retoma do
 estado atual e não do snapshot do mount. Mount, rehydrate (`version+1`), resync e
 entrada em singleton também abrem a janela. Modelo de ameaça: spec 03 §1.2.1.
-No cluster: pré-gera o ID, `claimSingleton` atômico, fallback para remote proxy.
+No cluster: pré-gera o ID e chama `acquireSingleton`, que devolve a posse (com o estado recuperado) **ou** o dono com o
+estado dele, e nada além disso: "recusada e sem dono" e "dono sem estado" são momentos normais entre servidores, e ele
+tenta de novo por até 5 s antes de o mount falhar. Uma operação de posse por vez (`lockSingleton`), que também espera a
+devolução em curso neste servidor. Deltas que chegam enquanto o estado é lido são aplicados sobre ele.
 
 ### 1.7 Singletons — `EMIT_OVERRIDE_KEY` — `ComponentRegistry.ts:400-425`
 

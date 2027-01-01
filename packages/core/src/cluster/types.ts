@@ -24,7 +24,8 @@ export interface IClusterAdapter {
   /** Save component state to the shared store. */
   saveState(componentId: string, componentName: string, state: unknown): Promise<void>
 
-  /** Load component state from the shared store. */
+  /** Load component state from the shared store. Must keep finding it while the owner of the singleton lives:
+   *  `null` is taken as "not written yet", and who is mounting tries again for a few seconds before failing. */
   loadState(componentId: string): Promise<ClusterComponentState | null>
 
   /** Remove component state from the shared store. */
@@ -48,7 +49,7 @@ export interface IClusterAdapter {
   /** Get the current owner of a singleton. Returns null if not claimed. */
   getSingletonOwner(componentName: string): Promise<ClusterSingletonOwner | null>
 
-  /** Release ownership of a singleton (when last client disconnects). */
+  /** Release ownership of a singleton (when last client disconnects). Must not remove the claim of another instance. */
   releaseSingleton(componentName: string): Promise<void>
 
   /** Verify this instance still owns a singleton (split-brain protection). */
