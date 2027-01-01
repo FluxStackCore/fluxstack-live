@@ -1,4 +1,4 @@
-// @fluxstack/live-client - State Validation Utilities
+// @fluxstack/live/client - State Validation Utilities
 
 import { isRecord } from './protocol'
 

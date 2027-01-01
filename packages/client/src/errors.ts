@@ -1,4 +1,4 @@
-// @fluxstack/live-client - Erros com código
+// @fluxstack/live/client - Erros com código
 //
 // Mesma forma do LiveError do servidor. A classe é repetida aqui porque o pacote
 // do servidor não pode entrar no bundle do navegador (só os tipos são importados).

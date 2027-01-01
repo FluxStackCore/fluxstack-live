@@ -1,7 +1,7 @@
-// @fluxstack/live-react - React bindings for Live Components
+// @fluxstack/live/react - React bindings for Live Components
 //
 // Usage:
-//   import { LiveComponentsProvider, Live, useLive } from '@fluxstack/live-react'
+//   import { LiveComponentsProvider, Live, useLive } from '@fluxstack/live/react'
 
 // Provider
 export { LiveComponentsProvider, useLiveComponents } from './LiveComponentsProvider'
@@ -40,7 +40,7 @@ export { useLiveChunkedUpload } from './hooks/useLiveChunkedUpload'
 export type { LiveChunkedUploadOptions } from './hooks/useLiveChunkedUpload'
 
 // Re-export client types for convenience
-export type { LiveAuthOptions, LiveAuthSource, LiveErrorCode, AnyLiveErrorCode } from '@fluxstack/live-client'
+export type { LiveAuthOptions, LiveAuthSource, LiveErrorCode, AnyLiveErrorCode } from '@fluxstack/live/client'
 
 // Erros com código (`catch (e) { if (isLiveError(e, 'AUTH_DENIED')) ... }`)
-export { LiveError, isLiveError } from '@fluxstack/live-client'
+export { LiveError, isLiveError } from '@fluxstack/live/client'

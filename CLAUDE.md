@@ -16,35 +16,34 @@ The FluxStack app (`../FluxStack`) resolves `@fluxstack/live-*` packages via `no
 
 ```bash
 # Rebuild a single package
-bun run build:core       # packages/core
-bun run build:client     # packages/client
-bun run build:react      # packages/react
-bun run build:adapters   # packages/elysia, express, fastify (sequencial)
+bun run build:live       # @fluxstack/live, com todas as partes (packages/core/tsup.config.ts)
+bun run build:old-names  # os nomes de antes da 0.15, que só repetem o @fluxstack/live
+bun run check:package    # empacota, instala num projeto limpo e confere (depois do build)
 
 # Rebuild everything
-bun run build            # core -> adapters -> client -> react (sequential)
+bun run build            # everything
 ```
 
-`bun run build` covers every package (plugin-kit, core, adapters, client, react, cli, redis, vue, spatial-room). There are per-package scripts (`build:redis`, `build:vue`, `build:spatial`, ...) — see root `package.json`.
+`bun run build` covers everything: plugin-kit, `@fluxstack/live` and the old names.
 
-`build:adapters` roda elysia → express → fastify em sequência (`&&`); funciona no Windows desde 2026-09-26.
+### One package (since 0.15)
+
+Each part keeps its folder (`packages/react`, `packages/express`...), and `packages/core/tsup.config.ts` turns each one into an entry of `@fluxstack/live`. Between them, the parts import each other by the published name (`@fluxstack/live/client`), never by path: a path would put a second copy of the class in the bundle, and `instanceof` would fail.
+
+The `package.json` of those folders is the old name (`@fluxstack/live-react`), which only repeats the new entry (`scripts/build-old-names.ts`). A new dependency of a part goes in `packages/core/package.json`, as an optional peer.
 
 ### When to Rebuild
 
-- After ANY change to `packages/core/src/` — rebuild core: `bun run build:core`
-- After ANY change to `packages/elysia/src/` — rebuild adapters: `bun run build:adapters`
-- After ANY change to `packages/client/src/` — rebuild client: `bun run build:client`
-- After ANY change to `packages/react/src/` — rebuild react: `bun run build:react`
-- If unsure, rebuild everything: `bun run build`
+After any change in `src/` that another part or a test of the built package uses: `bun run build:live`.
 
 ### Package Resolution in FluxStack
 
 | Package | Backend (Bun) | Frontend (Vite) |
 |---|---|---|
 | `@fluxstack/live` | `dist/` via node_modules | Source `.ts` via alias |
-| `@fluxstack/live-elysia` | `dist/` via node_modules | N/A (backend only) |
-| `@fluxstack/live-react` | N/A (frontend only) | Source `.ts` via alias |
-| `@fluxstack/live-client` | N/A (frontend only) | Source `.ts` via alias |
+| `@fluxstack/live/elysia` | `dist/` via node_modules | N/A (backend only) |
+| `@fluxstack/live/react` | N/A (frontend only) | Source `.ts` via alias |
+| `@fluxstack/live/client` | N/A (frontend only) | Source `.ts` via alias |
 
 ## Architecture
 

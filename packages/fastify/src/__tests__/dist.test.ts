@@ -17,7 +17,7 @@ beforeAll(() => {
 
 const app = `
 async function main() {
-  const { fastifyLive } = await load('@fluxstack/live-fastify')
+  const { fastifyLive } = await load('@fluxstack/live/fastify')
   const { fastify } = await load('fastify')
   const found = {}
   for (const [name, options] of Object.entries({

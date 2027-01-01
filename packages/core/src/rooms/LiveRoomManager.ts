@@ -1176,7 +1176,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
   /**
    * Emit an event to a SUBSET of room members (filtered by componentId).
    *
-   * Used by interest-management plugins (e.g. @fluxstack/spatial-room) to
+   * Used by interest-management plugins (e.g. @fluxstack/live/spatial) to
    * deliver an event only to nearby members. The set must contain valid
    * componentIds already joined to the room; unknown ids are skipped.
    *

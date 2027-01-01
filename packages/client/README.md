@@ -1,4 +1,6 @@
-# @fluxstack/live-client
+# @fluxstack/live/client
+
+> Part of [`@fluxstack/live`](https://www.npmjs.com/package/@fluxstack/live) since 0.15. The old package, `@fluxstack/live-client`, only repeats `@fluxstack/live/client` and gets no more versions.
 
 **The browser side of [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live), without a UI framework.**
 
@@ -9,13 +11,13 @@ Using React or Vue? [`live-react`](https://github.com/FluxStackCore/fluxstack-li
 ## Install
 
 ```bash
-bun add @fluxstack/live-client
+bun add @fluxstack/live
 ```
 
 ## A counter
 
 ```ts
-import { onConnectionChange, useLive } from '@fluxstack/live-client'
+import { onConnectionChange, useLive } from '@fluxstack/live/client'
 
 const button = document.querySelector('button')!
 const counter = useLive('Counter', { count: 0 })
@@ -47,14 +49,14 @@ Other options: `room`, `userId`, `autoMount` (default `true`) and `debug`. `coun
 </script>
 ```
 
-The `live()` and `expressLive()`/`fastifyLive()` helpers of the Express and Fastify adapters serve it at `/live-client.js`. Anywhere else, serve the file yourself: its import path is `@fluxstack/live-client/browser`.
+The `live()` and `expressLive()`/`fastifyLive()` helpers of the Express and Fastify adapters serve it at `/live-client.js`. Anywhere else, serve the file yourself: its import path is `@fluxstack/live/client/browser`.
 
 ## Choosing the transport
 
 For anything beyond the defaults, create the connection:
 
 ```ts
-import { LiveComponentHandle, LiveConnection } from '@fluxstack/live-client'
+import { LiveComponentHandle, LiveConnection } from '@fluxstack/live/client'
 
 const connection = new LiveConnection({
   transport: ['sse', 'http'], // in order of preference; the server needs sse: true, http: true
@@ -83,7 +85,7 @@ It connects and mounts on its own. `counter.call()` works once `counter.mounted`
 `auth` logs in on every connection, and `connection.authenticate(credentials)` on an open one; called without a connection, it waits for the next one and resolves with the server's answer. Components mount after the login in progress (up to 5 seconds), so `onMount` sees the user. `authenticate({})` logs out; reconnecting does not, because the last accepted credentials are sent again. When credentials can be used only once (a signature with a nonce) or expire, pass a function, sync or async. It is called on every connection, so a reconnection logs in with fresh ones:
 
 ```ts
-import { LiveConnection } from '@fluxstack/live-client'
+import { LiveConnection } from '@fluxstack/live/client'
 
 const connection = new LiveConnection({
   auth: async () => ({ token: await fetch('/api/live-token').then((r) => r.text()) }),
@@ -110,7 +112,7 @@ In a room without a `LiveRoom` class the browser may write: `await room.join()`,
 The promise rejects with a `LiveError`. Decide by the code:
 
 ```ts
-import { isLiveError, useLive } from '@fluxstack/live-client'
+import { isLiveError, useLive } from '@fluxstack/live/client'
 
 const shop = useLive('Shop', { stock: 0 })
 

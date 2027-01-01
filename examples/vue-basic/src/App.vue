@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { provideLiveConnection } from '@fluxstack/live-vue'
+import { provideLiveConnection } from '@fluxstack/live/vue'
 import Counter from './components/Counter.vue'
 import Chat from './components/Chat.vue'
 

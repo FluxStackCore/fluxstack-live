@@ -1,5 +1,5 @@
 'use client'
-// @fluxstack/live-react - useLiveComponent Hook
+// @fluxstack/live/react - useLiveComponent Hook
 //
 // Proxy-based state access for Live Components.
 // Access server state as if they were local variables (Livewire-style).
@@ -39,8 +39,8 @@ import {
   readStateRehydrated,
   readStateUpdate,
   toRecord,
-} from '@fluxstack/live-client'
-import type { RoomProxy, RoomServerMessage } from '@fluxstack/live-client'
+} from '@fluxstack/live/client'
+import type { RoomProxy, RoomServerMessage } from '@fluxstack/live/client'
 import type {
   ActionCallArgs,
   ActionCallResult,
@@ -48,7 +48,7 @@ import type {
   SignedState,
   WebSocketResponse,
 } from '@fluxstack/live'
-import { generateId } from '@fluxstack/live-client'
+import { generateId } from '@fluxstack/live/client'
 import { computeStatus, isReady, notReadyError as makeNotReadyError } from './readiness'
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))

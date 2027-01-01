@@ -1,4 +1,6 @@
-# @fluxstack/live-vue
+# @fluxstack/live/vue
+
+> Part of [`@fluxstack/live`](https://www.npmjs.com/package/@fluxstack/live) since 0.15. The old package, `@fluxstack/live-vue`, only repeats `@fluxstack/live/vue` and gets no more versions.
 
 **A Vue composable whose state lives on the server.**
 
@@ -7,7 +9,7 @@
 ## Install
 
 ```bash
-bun add @fluxstack/live-vue @fluxstack/live-client @fluxstack/live vue
+bun add @fluxstack/live vue
 ```
 
 Vue 3.3 or newer. On the server you need one of the [adapters](https://github.com/FluxStackCore/fluxstack-live#packages).
@@ -19,7 +21,7 @@ Open the connection once, in the root component:
 ```vue
 <!-- App.vue -->
 <script setup lang="ts">
-import { provideLiveConnection } from '@fluxstack/live-vue'
+import { provideLiveConnection } from '@fluxstack/live/vue'
 import TodoList from './TodoList.vue'
 
 provideLiveConnection()
@@ -36,7 +38,7 @@ Then use any server component below it:
 <!-- TodoList.vue -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useLive } from '@fluxstack/live-vue'
+import { useLive } from '@fluxstack/live/vue'
 
 interface Todo {
   id: string
@@ -106,7 +108,7 @@ After a dropped connection the composable sends the last state signed by the ser
 
 ```vue
 <script setup lang="ts">
-import { useLive } from '@fluxstack/live-vue'
+import { useLive } from '@fluxstack/live/vue'
 import type { DocRoom } from '../server/rooms/DocRoom'
 
 const { room } = useLive('LiveDoc', { text: '' })
@@ -124,7 +126,7 @@ Pass the server class as the second type and `call` checks the name, the payload
 
 ```ts
 import type { Counter } from '@server/live/Counter'
-import { useLive } from '@fluxstack/live-vue'
+import { useLive } from '@fluxstack/live/vue'
 
 const { call } = useLive<{ count: number }, typeof Counter>('Counter', { count: 0 })
 const total = await call('add', { by: 1 })
@@ -140,7 +142,7 @@ Any component below it can read the connection:
 
 ```vue
 <script setup lang="ts">
-import { useLiveConnection } from '@fluxstack/live-vue'
+import { useLiveConnection } from '@fluxstack/live/vue'
 
 const { connected, reconnect } = useLiveConnection()
 </script>

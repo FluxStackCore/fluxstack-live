@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * @fluxstack/live-cli — WebSocket Inspector
+ * @fluxstack/live/cli — WebSocket Inspector
  *
  * CLI genérico para inspecionar e interagir com qualquer LiveComponent/Room
  * de um servidor FluxStack em tempo real.
@@ -69,7 +69,7 @@ function printBanner() {
       `
   \u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557
   \u2551  FluxStack WebSocket Inspector            \u2551
-  \u2551  @fluxstack/live-cli                      \u2551
+  \u2551  @fluxstack/live/cli                      \u2551
   \u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d`,
       C.cyan,
       C.bold,

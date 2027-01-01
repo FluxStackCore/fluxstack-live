@@ -12,7 +12,7 @@ export default defineConfig({
       },
       // Core e client pelo código-fonte: o dist pode estar velho.
       {
-        find: /^@fluxstack\/live-client$/,
+        find: /^@fluxstack\/live\/client$/,
         replacement: path.join(monorepoRoot, 'packages', 'client', 'src', 'index.ts'),
       },
       { find: /^@fluxstack\/live$/, replacement: path.join(monorepoRoot, 'packages', 'core', 'src', 'index.ts') },

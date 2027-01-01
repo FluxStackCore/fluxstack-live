@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, watch, onUnmounted } from 'vue'
-import { useLive } from '@fluxstack/live-vue'
+import { useLive } from '@fluxstack/live/vue'
 
 interface ChatMessage {
   id: string

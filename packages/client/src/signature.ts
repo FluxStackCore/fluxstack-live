@@ -1,4 +1,4 @@
-// @fluxstack/live-client - keeping the newest signature of a component
+// @fluxstack/live/client - keeping the newest signature of a component
 //
 // With `stateSignature.renewAsPatch` on the server, a renewed signature may come as a patch over the
 // signed text this side already has. The client, React and Vue all read it here.

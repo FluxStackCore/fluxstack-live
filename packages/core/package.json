@@ -1,7 +1,7 @@
 {
   "name": "@fluxstack/live",
   "version": "0.14.1",
-  "description": "Real-time server-client state sync — LiveServer, LiveComponent, rooms, auth, security, and cluster coordination",
+  "description": "Real-time components whose state lives on the server: the server, the browser client, React, Vue, Elysia, Express, Fastify and Redis, one import for each",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -17,7 +17,61 @@
       "types": "./dist/build/index.d.ts",
       "import": "./dist/build/index.js",
       "require": "./dist/build/index.cjs"
-    }
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "import": "./dist/client/index.js",
+      "require": "./dist/client/index.cjs"
+    },
+    "./client/testing": {
+      "types": "./dist/client/testing.d.ts",
+      "import": "./dist/client/testing.js",
+      "require": "./dist/client/testing.cjs"
+    },
+    "./client/browser": "./dist/client/live-client.browser.global.js",
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js",
+      "require": "./dist/react/index.cjs"
+    },
+    "./vue": {
+      "types": "./dist/vue/index.d.ts",
+      "import": "./dist/vue/index.js",
+      "require": "./dist/vue/index.cjs"
+    },
+    "./elysia": {
+      "types": "./dist/elysia/index.d.ts",
+      "import": "./dist/elysia/index.js"
+    },
+    "./express": {
+      "types": "./dist/express/index.d.ts",
+      "import": "./dist/express/index.js",
+      "require": "./dist/express/index.cjs"
+    },
+    "./fastify": {
+      "types": "./dist/fastify/index.d.ts",
+      "import": "./dist/fastify/index.js",
+      "require": "./dist/fastify/index.cjs"
+    },
+    "./redis": {
+      "types": "./dist/redis/index.d.ts",
+      "import": "./dist/redis/index.js",
+      "require": "./dist/redis/index.cjs"
+    },
+    "./spatial": {
+      "types": "./dist/spatial/index.d.ts",
+      "import": "./dist/spatial/index.js",
+      "require": "./dist/spatial/index.cjs"
+    },
+    "./cli": {
+      "types": "./dist/cli/index.d.ts",
+      "import": "./dist/cli/index.js"
+    },
+    "./cli/inspector": "./dist/cli/inspector.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "fluxstack-inspect": "./dist/cli/inspector.js"
   },
   "files": [
     "dist"
@@ -27,6 +81,42 @@
     "dev": "tsup --watch",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@fastify/websocket": ">=10.0.0",
+    "elysia": ">=1.0.0",
+    "express": ">=4.0.0",
+    "fastify": ">=4.16.0",
+    "ioredis": ">=5.0.0",
+    "react": ">=18.0.0",
+    "vue": ">=3.3.0",
+    "ws": ">=8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@fastify/websocket": {
+      "optional": true
+    },
+    "elysia": {
+      "optional": true
+    },
+    "express": {
+      "optional": true
+    },
+    "fastify": {
+      "optional": true
+    },
+    "ioredis": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    },
+    "ws": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -1,4 +1,4 @@
-// @fluxstack/live-cli — Public API
+// @fluxstack/live/cli — Public API
 // Re-exports utilities that can be used programmatically
 
 export { C, color, colorForType } from './colors.js'

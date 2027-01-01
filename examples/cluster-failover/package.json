@@ -11,9 +11,6 @@
   },
   "dependencies": {
     "@fluxstack/live": "workspace:*",
-    "@fluxstack/live-elysia": "workspace:*",
-    "@fluxstack/live-client": "workspace:*",
-    "@fluxstack/live-redis": "workspace:*",
     "elysia": "^1.4.34",
     "ioredis": "^6.2.0"
   },

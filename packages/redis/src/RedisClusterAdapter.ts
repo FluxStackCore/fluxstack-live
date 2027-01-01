@@ -1,11 +1,11 @@
-// @fluxstack/live-redis - Redis Cluster Adapter
+// @fluxstack/live/redis - Redis Cluster Adapter
 //
 // Implements IClusterAdapter for cross-instance component synchronization.
 // Uses ioredis for Redis pub/sub, state mirroring, and singleton coordination.
 //
 // Usage:
 //   import Redis from 'ioredis'
-//   import { RedisClusterAdapter } from '@fluxstack/live-redis'
+//   import { RedisClusterAdapter } from '@fluxstack/live/redis'
 //   import { LiveServer } from '@fluxstack/live'
 //
 //   const redis = new Redis()

@@ -1,4 +1,6 @@
-# @fluxstack/live-elysia
+# @fluxstack/live/elysia
+
+> Part of [`@fluxstack/live`](https://www.npmjs.com/package/@fluxstack/live) since 0.15. The old package, `@fluxstack/live-elysia`, only repeats `@fluxstack/live/elysia` and gets no more versions.
 
 **Real-time components on your [Elysia](https://elysiajs.com) server.**
 
@@ -7,7 +9,7 @@ The adapter that connects [`@fluxstack/live`](https://github.com/FluxStackCore/f
 ## Install
 
 ```bash
-bun add @fluxstack/live @fluxstack/live-elysia elysia
+bun add @fluxstack/live elysia
 ```
 
 It needs Bun and Elysia 1 or newer.
@@ -17,7 +19,7 @@ It needs Bun and Elysia 1 or newer.
 ```ts
 import { Elysia } from 'elysia'
 import { LiveComponent, LiveServer } from '@fluxstack/live'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
+import { ElysiaTransport } from '@fluxstack/live/elysia'
 
 class Counter extends LiveComponent<typeof Counter.defaultState> {
   static componentName = 'Counter'
@@ -60,7 +62,7 @@ All the options are in [`LiveServer`](https://github.com/FluxStackCore/fluxstack
 
 ```ts
 import { Elysia } from 'elysia'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
+import { ElysiaTransport } from '@fluxstack/live/elysia'
 
 const app = new Elysia()
 const transport = new ElysiaTransport(app, { maxPayloadLength: 1024 * 1024 }) // 1 MB; the default is 4 MB
@@ -70,12 +72,12 @@ Bun has a single limit per server, so it also applies to your other `.ws()` rout
 
 ## A page without a bundler
 
-Install `@fluxstack/live-client` and serve its browser file:
+Install `@fluxstack/live/client` and serve its browser file:
 
 ```ts
 import { Elysia } from 'elysia'
 
-const bundle = Bun.resolveSync('@fluxstack/live-client/browser', import.meta.dir)
+const bundle = Bun.resolveSync('@fluxstack/live/client/browser', import.meta.dir)
 const app = new Elysia().get('/live-client.js', () => Bun.file(bundle))
 ```
 

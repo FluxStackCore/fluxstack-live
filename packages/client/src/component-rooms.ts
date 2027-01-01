@@ -1,4 +1,4 @@
-// @fluxstack/live-client - the rooms of one component
+// @fluxstack/live/client - the rooms of one component
 //
 // Joins a RoomManager to a LiveConnection. `LiveComponentHandle` and the Vue composable use it.
 

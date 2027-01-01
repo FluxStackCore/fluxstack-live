@@ -8,16 +8,8 @@
     "examples/*"
   ],
   "scripts": {
-    "build": "bun run build:plugin-kit && bun run build:core && bun run build:adapters && bun run build:client && bun run build:react && bun run build:cli && bun run build:redis && bun run build:vue && bun run build:spatial",
+    "build": "bun run build:plugin-kit && bun run build:live && bun run build:old-names",
     "build:plugin-kit": "cd packages/plugin-kit && bunx tsup",
-    "build:core": "cd packages/core && bunx tsup",
-    "build:adapters": "bun run build:elysia && bun run build:express && bun run build:fastify",
-    "build:client": "cd packages/client && bunx tsup",
-    "build:react": "cd packages/react && bunx tsup",
-    "build:cli": "cd packages/cli && bunx tsup",
-    "build:redis": "cd packages/redis && bunx tsup",
-    "build:vue": "cd packages/vue && bunx tsup",
-    "build:spatial": "cd packages/spatial-room && bunx tsup",
     "inspect": "bun packages/cli/src/inspector.ts",
     "dev": "bunx tsup --watch",
     "load-test": "node scripts/load-test.mjs",
@@ -30,10 +22,10 @@
     "publish:npm": "bash scripts/publish.sh --publish",
     "check:any": "bun scripts/check-any.ts",
     "check:strict": "bun scripts/check-strict.ts",
-    "build:elysia": "cd packages/elysia && bunx tsup",
-    "build:express": "cd packages/express && bunx tsup",
-    "build:fastify": "cd packages/fastify && bunx tsup",
-    "test:perf": "cross-env LIVE_PERF=1 vitest run --project core --no-file-parallelism"
+    "check:package": "bun scripts/check-package.ts",
+    "test:perf": "cross-env LIVE_PERF=1 vitest run --project core --no-file-parallelism",
+    "build:live": "cd packages/core && bunx tsup",
+    "build:old-names": "bun scripts/build-old-names.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

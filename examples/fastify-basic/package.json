@@ -9,8 +9,6 @@
   },
   "dependencies": {
     "@fluxstack/live": "workspace:*",
-    "@fluxstack/live-fastify": "workspace:*",
-    "@fluxstack/live-client": "workspace:*",
     "fastify": "^5.12.10",
     "@fastify/websocket": "^11.3.8",
     "@fastify/static": "^11.0.0"

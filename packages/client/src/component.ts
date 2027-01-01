@@ -1,7 +1,7 @@
-// @fluxstack/live-client - LiveComponentHandle
+// @fluxstack/live/client - LiveComponentHandle
 //
 // High-level vanilla JS wrapper for live components.
-// Equivalent to Live.use() in @fluxstack/live-react but without React.
+// Equivalent to Live.use() in @fluxstack/live/react but without React.
 //
 // Usage:
 //   const connection = new LiveConnection({ url: 'ws://...' })

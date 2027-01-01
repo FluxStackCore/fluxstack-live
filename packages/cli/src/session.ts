@@ -1,4 +1,4 @@
-// @fluxstack/live-cli — Lógica do inspector, sem I/O.
+// @fluxstack/live/cli — Lógica do inspector, sem I/O.
 //
 // Tudo o que o `inspector.ts` faz, menos abrir socket, terminal e processo:
 // parse de argumentos, rastreio de componentes montados/estado, formatação de
@@ -6,7 +6,7 @@
 // `InspectorIO` — o CLI liga isso em WebSocket + console; os testes, num
 // LiveServer real em memória.
 
-import { applyDeltaInPlace } from '@fluxstack/live-client'
+import { applyDeltaInPlace } from '@fluxstack/live/client'
 import { C, color } from './colors.js'
 import { formatMessage, formatBinaryFrame, type FormatOptions, type WireMessage } from './format.js'
 import { decodeBinaryFrame } from './msgpack.js'

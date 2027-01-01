@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { LiveServer } from '@fluxstack/live'
-import { LiveConnection } from '@fluxstack/live-client'
+import { LiveConnection } from '@fluxstack/live/client'
 import express from 'express'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { expressLive, live, type ExpressLiveOptions } from '../index'

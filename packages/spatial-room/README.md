@@ -1,4 +1,6 @@
-# @fluxstack/spatial-room
+# @fluxstack/live/spatial
+
+> Part of [`@fluxstack/live`](https://www.npmjs.com/package/@fluxstack/live) since 0.15. The old package, `@fluxstack/spatial-room`, only repeats `@fluxstack/live/spatial` and gets no more versions.
 
 **In a big world, nobody needs to hear about everybody.**
 
@@ -16,13 +18,13 @@ Both numbers are printed by this package's tests, which always use the same posi
 ## Install
 
 ```bash
-bun add @fluxstack/spatial-room @fluxstack/live
+bun add @fluxstack/live
 ```
 
 ## A 2D map
 
 ```ts
-import { SpatialLiveRoom } from '@fluxstack/spatial-room'
+import { SpatialLiveRoom } from '@fluxstack/live/spatial'
 
 interface GameEvents {
   moved: { id: string; x: number; y: number }
@@ -51,7 +53,7 @@ The event goes straight to the browsers of the nearby players. Listen to it on t
 
 ```tsx
 import { useEffect } from 'react'
-import { useLiveComponent } from '@fluxstack/live-react'
+import { useLiveComponent } from '@fluxstack/live/react'
 
 export function Map() {
   const player = useLiveComponent('Player', { hp: 100 })
@@ -74,7 +76,7 @@ Room **state** still goes to every member. Keep it for what everyone needs, and 
 `ChunkRoom` comes set for 3D: chunks of 16 and view distance 1, which makes 27 visible chunks.
 
 ```ts
-import { ChunkRoom } from '@fluxstack/spatial-room'
+import { ChunkRoom } from '@fluxstack/live/spatial'
 
 interface WorldEvents {
   blockPlaced: { x: number; y: number; z: number; type: number }
@@ -133,7 +135,7 @@ This goes for any subclass of a room: one that extends `FarWorldRoom` with `stat
 The index on its own, for bots, NPCs and anything else that needs neighbours:
 
 ```ts
-import { SpatialGrid } from '@fluxstack/spatial-room'
+import { SpatialGrid } from '@fluxstack/live/spatial'
 
 const grid = new SpatialGrid<string>({ dimensions: 2, cellSize: 50 })
 grid.setPosition('npc-1', [120, 80])

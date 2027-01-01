@@ -1,4 +1,4 @@
-// @fluxstack/live-client - applying a state change sent by the server
+// @fluxstack/live/client - applying a state change sent by the server
 //
 // The one place where a STATE_DELTA (component or room) becomes state. The client, React, Vue and
 // the CLI all use it, so a new kind of change is taught here once.

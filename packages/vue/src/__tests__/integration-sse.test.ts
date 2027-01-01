@@ -1,11 +1,11 @@
-// Integração ponta a ponta do @fluxstack/live-vue:
+// Integração ponta a ponta do @fluxstack/live/vue:
 //   LiveServer real (sse)  ⇄  provideLiveConnection + useLive (transporte SSE)
 // ligados por um `fetch` em memória (mesmo esquema de
 // __tests__/integration/sse-transport.test.ts). Nenhuma porta é aberta.
 import { describe, it, expect, afterEach } from 'vitest'
 import { AuthenticatedContext, LiveServer, LiveComponent } from '@fluxstack/live'
 import type { LiveTransport, RawHttpRoute, WebSocketConfig } from '@fluxstack/live'
-import { SseClientTransport, persistenceKey } from '@fluxstack/live-client'
+import { SseClientTransport, persistenceKey } from '@fluxstack/live/client'
 import { useLive, type UseLiveComponentOptions, type UseLiveComponentReturn } from '../index'
 import { mountWithLive, until, type Mounted } from './harness'
 

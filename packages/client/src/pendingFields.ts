@@ -1,4 +1,4 @@
-// @fluxstack/live-client - campos alterados no navegador e ainda não aceitos pelo servidor ($field, $set)
+// @fluxstack/live/client - campos alterados no navegador e ainda não aceitos pelo servidor ($field, $set)
 //
 // Todo envio passa por aqui: debounce, blur, $sync, antes de uma action e ao sair.
 

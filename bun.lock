@@ -111,7 +111,6 @@
       },
       "dependencies": {
         "@fluxstack/live": "^0.14.0",
-        "@fluxstack/live-client": "^0.14.0",
       },
       "devDependencies": {
         "tsup": "^9.0.0",
@@ -132,6 +131,9 @@
     "packages/core": {
       "name": "@fluxstack/live",
       "version": "0.14.1",
+      "bin": {
+        "fluxstack-inspect": "./dist/cli/inspector.js",
+      },
       "devDependencies": {
         "@types/node": "^26.6.12",
         "ioredis": "^6.2.0",
@@ -139,6 +141,26 @@
         "typescript": "~6.0.3",
         "vite": "^8.4.6",
       },
+      "peerDependencies": {
+        "@fastify/websocket": ">=10.0.0",
+        "elysia": ">=1.0.0",
+        "express": ">=4.0.0",
+        "fastify": ">=4.16.0",
+        "ioredis": ">=5.0.0",
+        "react": ">=18.0.0",
+        "vue": ">=3.3.0",
+        "ws": ">=8.0.0",
+      },
+      "optionalPeers": [
+        "@fastify/websocket",
+        "elysia",
+        "express",
+        "fastify",
+        "ioredis",
+        "react",
+        "vue",
+        "ws",
+      ],
     },
     "packages/elysia": {
       "name": "@fluxstack/live-elysia",
@@ -160,8 +182,7 @@
       "name": "@fluxstack/live-express",
       "version": "0.14.0",
       "dependencies": {
-        "@fluxstack/live": "^0.11.0",
-        "@fluxstack/live-client": "^0.11.0",
+        "@fluxstack/live": "^0.14.0",
       },
       "devDependencies": {
         "@types/express": "^5.0.6",
@@ -180,10 +201,7 @@
       "name": "@fluxstack/live-fastify",
       "version": "0.14.0",
       "dependencies": {
-        "@fluxstack/live": "^0.12.0",
-        "@fluxstack/live-client": "^0.12.0",
-        "fastify-plugin": "^6.0.1",
-        "ws": "^8.23.4",
+        "@fluxstack/live": "^0.14.0",
       },
       "devDependencies": {
         "@fastify/static": "^11.0.0",
@@ -192,6 +210,7 @@
         "fastify": "^5.12.10",
         "tsup": "^9.0.0",
         "typescript": "~6.0.3",
+        "ws": "^8.23.4",
       },
       "peerDependencies": {
         "@fastify/websocket": ">=10.0.0",
@@ -206,8 +225,7 @@
       "name": "@fluxstack/live-react",
       "version": "0.14.1",
       "dependencies": {
-        "@fluxstack/live": "^0.11.0",
-        "@fluxstack/live-client": "^0.11.0",
+        "@fluxstack/live": "^0.14.0",
       },
       "devDependencies": {
         "@types/react": "^19.3.4",
@@ -218,7 +236,6 @@
       },
       "peerDependencies": {
         "react": ">=18.0.0",
-        "zustand": ">=4.0.0",
       },
     },
     "packages/redis": {
@@ -239,21 +256,20 @@
     "packages/spatial-room": {
       "name": "@fluxstack/spatial-room",
       "version": "0.14.0",
+      "dependencies": {
+        "@fluxstack/live": "^0.14.0",
+      },
       "devDependencies": {
         "tsup": "^9.0.0",
         "typescript": "~6.0.3",
         "vitest": "^5.1.2",
-      },
-      "peerDependencies": {
-        "@fluxstack/live": "^0.11.0",
       },
     },
     "packages/vue": {
       "name": "@fluxstack/live-vue",
       "version": "0.14.0",
       "dependencies": {
-        "@fluxstack/live": "^0.11.0",
-        "@fluxstack/live-client": "^0.11.0",
+        "@fluxstack/live": "^0.14.0",
       },
       "devDependencies": {
         "tsup": "^9.0.0",

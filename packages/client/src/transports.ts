@@ -1,4 +1,4 @@
-// @fluxstack/live-client - Transportes modulares
+// @fluxstack/live/client - Transportes modulares
 //
 // O `LiveConnection` não conhece WebSocket nem SSE: ele fala com um
 // `ClientTransport`. Cada transporte entrega frames de texto (JSON) ou binários

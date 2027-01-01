@@ -6,7 +6,7 @@
 
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
-import { live } from '@fluxstack/live-fastify'
+import { live } from '@fluxstack/live/fastify'
 import path from 'path'
 
 const app = Fastify({ logger: false })

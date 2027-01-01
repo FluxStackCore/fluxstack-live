@@ -43,7 +43,7 @@ describe('PluginRegistry — npm whitelist enforcement', () => {
 
   it('always trusts first-party @fluxstack/live* packages', () => {
     const reg = new PluginRegistry({ settings: { allowedPlugins: [] } })
-    expect(() => reg.registerSync(plugin('@fluxstack/live-elysia'))).not.toThrow()
+    expect(() => reg.registerSync(plugin('@fluxstack/live/elysia'))).not.toThrow()
   })
 
   it('opt-out: enforceNpmWhitelist=false trusts all .use()-d plugins', () => {

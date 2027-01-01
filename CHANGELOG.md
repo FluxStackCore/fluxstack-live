@@ -8,8 +8,28 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 ## [Unreleased]
 
+### One package
+
+Everything is now in `@fluxstack/live`, with one import for each part (#84):
+
+| Before | Now |
+|---|---|
+| `@fluxstack/live-client` | `@fluxstack/live/client` |
+| `@fluxstack/live-client/testing` | `@fluxstack/live/client/testing` |
+| `@fluxstack/live-react`, `@fluxstack/live-vue` | `@fluxstack/live/react`, `@fluxstack/live/vue` |
+| `@fluxstack/live-elysia`, `-express`, `-fastify` | `@fluxstack/live/elysia`, `/express`, `/fastify` |
+| `@fluxstack/live-redis` | `@fluxstack/live/redis` |
+| `@fluxstack/spatial-room` | `@fluxstack/live/spatial` |
+| `@fluxstack/live-cli` | the same `fluxstack-inspect` command, and `@fluxstack/live/cli` |
+
+Nothing breaks if you only update: the old names are published with this version, and each one repeats the new entry. It is the same class and not a copy, so old and new imports work together. They get no more versions after this one.
+
+To move, change the imports, remove the old names from `package.json` and keep `@fluxstack/live`. React, Vue, Elysia, Express, Fastify, `ws` and `ioredis` are still yours to install, and only the one you use: a React project does not get Vue.
+
 ### Changed
 
+- **react**: `zustand` comes inside. You can remove it from your project if only the Live used it.
+- **fastify**: `fastify-plugin` and `ws` are no longer installed with it.
 - **vue**: `useLive` now runs on the `LiveComponentHandle` of the client instead of its own copy of it, so a fix in mounting, resuming or rooms is made once for both. Nothing changes for the app, except that an error thrown by `onRehydrate` goes to the console: before, it was taken as a refusal by the server, and the saved state was thrown away. The bundle of a Vue app grows by about 1 KB (gzip) (FluxStackCore/FluxStack#153).
 
 ### Fixed

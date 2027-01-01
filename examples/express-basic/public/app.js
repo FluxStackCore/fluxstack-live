@@ -1,6 +1,6 @@
 // Express + @fluxstack/live — Client Application
 //
-// Uses the @fluxstack/live-client browser bundle (IIFE → window.FluxstackLive)
+// Uses the @fluxstack/live/client browser bundle (IIFE → window.FluxstackLive)
 // Simplified with useLive() — no manual connection management needed.
 
 const { useLive, onConnectionChange } = FluxstackLive

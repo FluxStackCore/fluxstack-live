@@ -1,4 +1,4 @@
-// Infra de teste compartilhada do @fluxstack/live-vue.
+// Infra de teste compartilhada do @fluxstack/live/vue.
 //
 // - `mountWithLive`: monta um app Vue (renderer custom, sem DOM) com
 //   `provideLiveConnection` na raiz e o composable do teste num filho —
@@ -6,7 +6,7 @@
 // - `FakeTransport`: ClientTransport controlado pelo teste, para dirigir o
 //   LiveConnection sem servidor (open/close/mensagens do servidor à mão).
 import { createRenderer, defineComponent, h, nextTick, ref, type App } from 'vue'
-import type { ClientTransport, ClientTransportFactory, ClientTransportHandlers } from '@fluxstack/live-client'
+import type { ClientTransport, ClientTransportFactory, ClientTransportHandlers } from '@fluxstack/live/client'
 import { provideLiveConnection, type LiveConnectionContext, type ProvideLiveConnectionOptions } from '../index'
 
 type HostNode = { children: HostNode[]; parent: HostNode | null; text?: string }

@@ -1,4 +1,6 @@
-# @fluxstack/live-cli
+# @fluxstack/live/cli
+
+> Part of [`@fluxstack/live`](https://www.npmjs.com/package/@fluxstack/live) since 0.15. The old package, `@fluxstack/live-cli`, only repeats `@fluxstack/live/cli` and gets no more versions.
 
 **See what your Live Components are saying, and talk back.**
 
@@ -9,7 +11,7 @@ A terminal inspector for [`@fluxstack/live`](https://github.com/FluxStackCore/fl
 With your server running:
 
 ```bash
-bunx @fluxstack/live-cli --url ws://localhost:3000/api/live/ws
+bunx --package @fluxstack/live fluxstack-inspect --url ws://localhost:3000/api/live/ws
 ```
 
 `npx` works too, on Node.js 22 or newer. Then type:
@@ -49,14 +51,14 @@ Every reply and every state change shows up as it arrives.
 | `--no-interactive`  |                                        | Only watches                                                        |
 | `--stats-url <url>` | `http://localhost:3000/api/live/stats` | Address used by `stats`                                             |
 
-Installed in a project (`bun add -d @fluxstack/live-cli`), the command is `fluxstack-inspect`.
+Installed in a project (`bun add @fluxstack/live`), the command is `fluxstack-inspect`.
 
 ## In your own scripts
 
 The decoder can be used without the terminal:
 
 ```ts
-import { decodeMsgpack } from '@fluxstack/live-cli'
+import { decodeMsgpack } from '@fluxstack/live/cli'
 
 const value = decodeMsgpack(new Uint8Array([0x81, 0xa1, 0x78, 0x01])) // { x: 1 }
 ```

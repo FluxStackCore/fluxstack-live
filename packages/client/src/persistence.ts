@@ -1,4 +1,4 @@
-// @fluxstack/live-client - State Persistence
+// @fluxstack/live/client - State Persistence
 //
 // Utilities for persisting and recovering component state via localStorage.
 

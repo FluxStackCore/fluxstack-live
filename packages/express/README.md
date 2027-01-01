@@ -1,4 +1,6 @@
-# @fluxstack/live-express
+# @fluxstack/live/express
+
+> Part of [`@fluxstack/live`](https://www.npmjs.com/package/@fluxstack/live) since 0.15. The old package, `@fluxstack/live-express`, only repeats `@fluxstack/live/express` and gets no more versions.
 
 **Real-time components on the [Express](https://expressjs.com) app you already have.**
 
@@ -7,7 +9,7 @@ The adapter that connects [`@fluxstack/live`](https://github.com/FluxStackCore/f
 ## Install
 
 ```bash
-npm install @fluxstack/live @fluxstack/live-express express ws
+npm install @fluxstack/live express ws
 ```
 
 Express 4 or newer, `ws` 8 or newer.
@@ -18,7 +20,7 @@ Express 4 or newer, `ws` 8 or newer.
 import { createServer } from 'node:http'
 import express from 'express'
 import { LiveComponent, LiveServer } from '@fluxstack/live'
-import { ExpressTransport } from '@fluxstack/live-express'
+import { ExpressTransport } from '@fluxstack/live/express'
 
 class Counter extends LiveComponent<typeof Counter.defaultState> {
   static componentName = 'Counter'
@@ -57,7 +59,7 @@ As a middleware:
 ```ts
 import { join } from 'node:path'
 import express from 'express'
-import { live } from '@fluxstack/live-express'
+import { live } from '@fluxstack/live/express'
 
 const app = express()
 app.use(live(app, { componentsPath: join(import.meta.dirname, 'components') }))
@@ -71,7 +73,7 @@ Or as a function that hands you the server:
 ```ts
 import { join } from 'node:path'
 import express from 'express'
-import { expressLive } from '@fluxstack/live-express'
+import { expressLive } from '@fluxstack/live/express'
 
 const { httpServer, liveServer } = await expressLive(express(), {
   componentsPath: join(import.meta.dirname, 'components'),
@@ -86,7 +88,7 @@ They accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `h
 ```ts
 import { createServer } from 'node:http'
 import express from 'express'
-import { ExpressTransport } from '@fluxstack/live-express'
+import { ExpressTransport } from '@fluxstack/live/express'
 
 const app = express()
 const transport = new ExpressTransport(app, createServer(app), {

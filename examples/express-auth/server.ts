@@ -13,7 +13,7 @@
 // Open: http://localhost:4001
 
 import express from 'express'
-import { live } from '@fluxstack/live-express'
+import { live } from '@fluxstack/live/express'
 import { AuthenticatedContext } from '@fluxstack/live'
 import type { LiveAuthProvider, LiveAuthCredentials, LiveAuthContext } from '@fluxstack/live'
 import path from 'path'

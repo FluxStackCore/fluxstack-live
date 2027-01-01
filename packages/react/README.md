@@ -1,4 +1,6 @@
-# @fluxstack/live-react
+# @fluxstack/live/react
+
+> Part of [`@fluxstack/live`](https://www.npmjs.com/package/@fluxstack/live) since 0.15. The old package, `@fluxstack/live-react`, only repeats `@fluxstack/live/react` and gets no more versions.
 
 **Your server class, as a React hook.**
 
@@ -7,7 +9,7 @@
 ## Install
 
 ```bash
-bun add @fluxstack/live-react @fluxstack/live-client @fluxstack/live react zustand
+bun add @fluxstack/live react
 ```
 
 React 18 or newer, Zustand 4 or newer. On the server you need one of the [adapters](https://github.com/FluxStackCore/fluxstack-live#packages).
@@ -15,7 +17,7 @@ React 18 or newer, Zustand 4 or newer. On the server you need one of the [adapte
 ## Start
 
 ```tsx
-import { LiveComponentsProvider, useLiveComponent } from '@fluxstack/live-react'
+import { LiveComponentsProvider, useLiveComponent } from '@fluxstack/live/react'
 
 function Counter() {
   const counter = useLiveComponent('Counter', { count: 0 })
@@ -58,7 +60,7 @@ export class Counter extends LiveComponent<typeof Counter.defaultState> {
 
 ```tsx
 // app/client/src/Counter.tsx
-import { Live } from '@fluxstack/live-react'
+import { Live } from '@fluxstack/live/react'
 import { Counter } from '@server/live/Counter'
 
 export function CounterButton() {
@@ -105,7 +107,7 @@ Keep `as const` on `publicActions`: without it TypeScript forgets the names and 
 
 ```tsx
 import { useEffect } from 'react'
-import { useLiveComponent } from '@fluxstack/live-react'
+import { useLiveComponent } from '@fluxstack/live/react'
 
 export function Presence() {
   const presence = useLiveComponent('Presence', { online: 0 })
@@ -136,7 +138,7 @@ export function Presence() {
 `$field` binds an input to a field of the state:
 
 ```tsx
-import { useLiveComponent } from '@fluxstack/live-react'
+import { useLiveComponent } from '@fluxstack/live/react'
 
 export function Profile() {
   const form = useLiveComponent('Profile', { name: '', email: '' })
@@ -187,7 +189,7 @@ const typing = people.filter((person) => person.typing && !person.me)
 A failed action rejects with a `LiveError`. Decide by the code, not by the text:
 
 ```tsx
-import { isLiveError, useLiveComponent } from '@fluxstack/live-react'
+import { isLiveError, useLiveComponent } from '@fluxstack/live/react'
 
 export function BuyButton() {
   const shop = useLiveComponent('Shop', { stock: 0 })
@@ -213,7 +215,7 @@ It takes the options of [`LiveConnection`](https://github.com/FluxStackCore/flux
 
 ```tsx
 import type { ReactNode } from 'react'
-import { LiveComponentsProvider } from '@fluxstack/live-react'
+import { LiveComponentsProvider } from '@fluxstack/live/react'
 
 export function Realtime({ token, children }: { token: string; children: ReactNode }) {
   return (

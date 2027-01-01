@@ -1,6 +1,6 @@
 # 04 — Client & React
 
-**Pacotes:** `packages/client` (`@fluxstack/live-client`) + `packages/react` (`@fluxstack/live-react`), ambos 0.14.0.
+**Pacotes:** `packages/client` (`@fluxstack/live/client`) + `packages/react` (`@fluxstack/live/react`), ambos 0.14.0.
 **Cobre:** `LiveConnection`, reconexão resiliente, `Live.use()`, `Live.Boundary`/`Live.Status`, connection pool, upload adaptativo.
 
 Separação limpa: `client` é transport-agnostic (connection/rooms/codec); `react`
@@ -153,14 +153,14 @@ por vez, numa rede lenta só o primeiro de vários campos pendentes é garantido
 - `auth` aceita objeto ou função (`LiveAuthSource`); a função é chamada a cada conexão. No React a prop
   é acompanhada pelo conteúdo (função = sempre a mesma origem); no Vue, por `ref`/`computed`.
 
-### 1.10 Testes: `@fluxstack/live-client/testing` (0.13.0) — `client/src/testing/index.ts`
+### 1.10 Testes: `@fluxstack/live/client/testing` (0.13.0) — `client/src/testing/index.ts`
 
 Um `LiveServer` de verdade em memória, com clientes de verdade ligados a ele: login, `publicActions`,
 schemas, salas e estado assinado são conferidos como em produção. Sem navegador e sem porta; roda no
 Vitest e no `bun test`.
 
 ```ts
-import { testLive } from '@fluxstack/live-client/testing'
+import { testLive } from '@fluxstack/live/client/testing'
 
 const live = await testLive({ components: [LivePoll], rooms: [] }) // aceita as opções do LiveServer
 const ana = await live.connect({ user: { id: 'ana', roles: ['admin'] } })

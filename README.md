@@ -26,7 +26,7 @@ It runs on Bun or Node.js, with Elysia, Express or Fastify, and talks to React, 
 No bundler, no framework on the screen:
 
 ```bash
-npm install @fluxstack/live @fluxstack/live-express @fluxstack/live-client express ws
+npm install @fluxstack/live express ws
 ```
 
 ```js
@@ -35,7 +35,7 @@ import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import { LiveComponent, LiveServer } from '@fluxstack/live'
-import { ExpressTransport } from '@fluxstack/live-express'
+import { ExpressTransport } from '@fluxstack/live/express'
 
 class Counter extends LiveComponent {
   static componentName = 'Counter'
@@ -58,7 +58,7 @@ const live = new LiveServer({
 })
 await live.start()
 
-const client = fileURLToPath(import.meta.resolve('@fluxstack/live-client/browser'))
+const client = fileURLToPath(import.meta.resolve('@fluxstack/live/client/browser'))
 app.get('/live-client.js', (_req, res) => res.sendFile(client))
 app.use(express.static('public'))
 httpServer.listen(3000)
@@ -83,7 +83,7 @@ Run `node server.mjs`, open <http://localhost:3000> in two windows and click.
 ## The same counter in React
 
 ```tsx
-import { LiveComponentsProvider, useLiveComponent } from '@fluxstack/live-react'
+import { LiveComponentsProvider, useLiveComponent } from '@fluxstack/live/react'
 
 function Counter() {
   const counter = useLiveComponent('Counter', { count: 0 })
@@ -113,15 +113,15 @@ Pick the core, one server adapter and one client.
 |                      | Package                                                    | What it is                                                                  |
 | -------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------- |
 | **Core**             | [`@fluxstack/live`](./packages/core)                       | `LiveComponent`, `LiveRoom`, `LiveServer`, auth, security                    |
-| **Server**           | [`@fluxstack/live-elysia`](./packages/elysia)              | Elysia (Bun)                                                                |
-|                      | [`@fluxstack/live-express`](./packages/express)            | Express                                                                     |
-|                      | [`@fluxstack/live-fastify`](./packages/fastify)            | Fastify                                                                     |
-| **Client**           | [`@fluxstack/live-react`](./packages/react)                | React: `Live.use()`                                                         |
-|                      | [`@fluxstack/live-vue`](./packages/vue)                    | Vue 3: `useLive()`                                                          |
-|                      | [`@fluxstack/live-client`](./packages/client)              | Any other screen, or none                                                   |
-| **When you need it** | [`@fluxstack/spatial-room`](./packages/spatial-room)       | Rooms for games: events reach only who is near                              |
-|                      | [`@fluxstack/live-cli`](./packages/cli)                    | Watch the traffic and call actions from the terminal                        |
-|                      | [`@fluxstack/live-redis`](./packages/redis)                | Several servers (experimental)                                              |
+| **Server**           | [`@fluxstack/live/elysia`](./packages/elysia)              | Elysia (Bun)                                                                |
+|                      | [`@fluxstack/live/express`](./packages/express)            | Express                                                                     |
+|                      | [`@fluxstack/live/fastify`](./packages/fastify)            | Fastify                                                                     |
+| **Client**           | [`@fluxstack/live/react`](./packages/react)                | React: `Live.use()`                                                         |
+|                      | [`@fluxstack/live/vue`](./packages/vue)                    | Vue 3: `useLive()`                                                          |
+|                      | [`@fluxstack/live/client`](./packages/client)              | Any other screen, or none                                                   |
+| **When you need it** | [`@fluxstack/live/spatial`](./packages/spatial-room)       | Rooms for games: events reach only who is near                              |
+|                      | [`@fluxstack/live/cli`](./packages/cli)                    | Watch the traffic and call actions from the terminal                        |
+|                      | [`@fluxstack/live/redis`](./packages/redis)                | Several servers (experimental)                                              |
 |                      | [`@fluxstack/plugin-kit`](./packages/plugin-kit)           | The plugin system of FluxStack, usable on its own                           |
 
 ## What a component can be
@@ -209,14 +209,14 @@ TypeScript types do not exist at run time: check payloads inside the action, or 
 
 ## Several servers (experimental)
 
-`@fluxstack/live-redis` coordinates singletons between servers: one server owns the instance, and the others forward actions to it.
+`@fluxstack/live/redis` coordinates singletons between servers: one server owns the instance, and the others forward actions to it.
 
 ```ts
 import { Elysia } from 'elysia'
 import Redis from 'ioredis'
 import { LiveServer } from '@fluxstack/live'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
-import { RedisClusterAdapter } from '@fluxstack/live-redis'
+import { ElysiaTransport } from '@fluxstack/live/elysia'
+import { RedisClusterAdapter } from '@fluxstack/live/redis'
 import { Counter } from './live/Counter'
 
 const app = new Elysia()
@@ -238,7 +238,7 @@ How ownership, failover and the Redis keys work, and every option, is in [live-r
 ```bash
 bun install
 bun run build                                          # every package
-bun run build:core                                     # just one: build:client, build:react, build:adapters...
+bun run build:live                                     # only @fluxstack/live, with every part
 bunx vitest run                                        # tests
 bunx tsc -p packages/core/tsconfig.json --noEmit       # types
 bun run lint

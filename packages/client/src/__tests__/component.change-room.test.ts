@@ -2,8 +2,8 @@
 // sala nunca vai para outra, em nenhum momento da montagem, da retomada ou de uma queda.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LiveComponent } from '@fluxstack/live'
-import { LiveComponentHandle, type LiveBinding } from '../component'
-import { PendingFields } from '../pendingFields'
+import { LiveComponentHandle, type LiveBinding } from '@fluxstack/live/client'
+import { PendingFields } from '@fluxstack/live/client'
 import type { SavedState } from '../persistence'
 import { testLive, until, type TestClient, type TestLive } from '../testing'
 

@@ -1,5 +1,5 @@
 'use client'
-// @fluxstack/live-react - LiveComponentsProvider
+// @fluxstack/live/react - LiveComponentsProvider
 //
 // React context provider wrapping LiveConnection for use by hooks.
 // SSR-safe: connection is created in useEffect (client-only), not during render.
@@ -18,8 +18,8 @@ import type {
   LiveClientAuth,
   LiveOutgoingMessage,
   RoomManagerOptions,
-} from '@fluxstack/live-client'
-import { LiveError } from '@fluxstack/live-client'
+} from '@fluxstack/live/client'
+import { LiveError } from '@fluxstack/live/client'
 import type { WebSocketResponse } from '@fluxstack/live'
 import { acquire as poolAcquire, poolKey, rekey, releaseConnection } from './connectionPool'
 
@@ -85,11 +85,11 @@ export function LiveComponentsProvider({
   debug = false,
   http1TabLimit,
 }: LiveComponentsProviderProps) {
-  const connectionRef = useRef<import('@fluxstack/live-client').LiveConnection | null>(null)
+  const connectionRef = useRef<import('@fluxstack/live/client').LiveConnection | null>(null)
   // Depois do unmount, a conexão devolvida ao pool. Os componentes avisam o servidor
   // que saíram logo depois do provider, e outra página pode reaproveitar a conexão:
   // sem este envio eles ficariam lá (e nas salas) até ela fechar.
-  const releasedConnRef = useRef<import('@fluxstack/live-client').LiveConnection | null>(null)
+  const releasedConnRef = useRef<import('@fluxstack/live/client').LiveConnection | null>(null)
   // Pending registrations captured before the async LiveConnection import resolves.
   // Drained once connectionRef.current is set. Without this, any handler
   // registered synchronously in a child useEffect during the first render gets
@@ -141,11 +141,11 @@ export function LiveComponentsProvider({
     // unmount), we must not create the connection at all. Otherwise the
     // unmount's disconnect() runs against a null ref and leaks the socket.
     let cancelled = false
-    let localConn: import('@fluxstack/live-client').LiveConnection | null = null
+    let localConn: import('@fluxstack/live/client').LiveConnection | null = null
     let localUnsub: (() => void) | null = null
     let localLoadCleanup: (() => void) | null = null
 
-    import('@fluxstack/live-client').then(({ LiveConnection }) => {
+    import('@fluxstack/live/client').then(({ LiveConnection }) => {
       if (cancelled) return
       // As credenciais podem ter mudado durante o import.
       const { key } = authRef.current

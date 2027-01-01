@@ -1,23 +1,23 @@
-// @fluxstack/live-express - Express Transport Adapter
+// @fluxstack/live/express - Express Transport Adapter
 //
 // Bridges @fluxstack/live with Express HTTP + ws WebSocket library.
 //
 // Easiest (middleware):
 //   import express from 'express'
-//   import { live } from '@fluxstack/live-express'
+//   import { live } from '@fluxstack/live/express'
 //
 //   const app = express()
 //   app.use(live({ componentsPath: './components' }))
 //   app.listen(3000)
 //
 // Factory (when you need httpServer/liveServer refs):
-//   import { expressLive } from '@fluxstack/live-express'
+//   import { expressLive } from '@fluxstack/live/express'
 //   const app = express()
 //   const { httpServer, liveServer } = await expressLive(app, { componentsPath: './components' })
 //   httpServer.listen(3000)
 //
 // Advanced (manual wiring):
-//   import { ExpressTransport } from '@fluxstack/live-express'
+//   import { ExpressTransport } from '@fluxstack/live/express'
 //   const transport = new ExpressTransport(app, httpServer)
 //   const liveServer = new LiveServer({ transport, componentsPath: '...' })
 //   await liveServer.start()
@@ -257,20 +257,20 @@ export interface ExpressLiveOptions extends ExpressTransportOptions {
 }
 
 /**
- * Resolve the filesystem path to the @fluxstack/live-client IIFE browser bundle.
+ * Resolve the filesystem path to the @fluxstack/live/client IIFE browser bundle.
  */
 function resolveClientBundlePath(): string | null {
   try {
     // No dist/index.cjs o bundler troca `import.meta` por um objeto vazio; lá existe o `__filename`.
-    return createRequire(import.meta.url ?? __filename).resolve('@fluxstack/live-client/browser')
+    return createRequire(import.meta.url ?? __filename).resolve('@fluxstack/live/client/browser')
   } catch {
-    // @fluxstack/live-client not installed
+    // @fluxstack/live/client not installed
     return null
   }
 }
 
 /**
- * Register a route that serves the @fluxstack/live-client browser bundle.
+ * Register a route that serves the @fluxstack/live/client browser bundle.
  * Reads the IIFE bundle once and caches it in memory.
  */
 function registerClientBundle(app: Express, clientPath: string | false | undefined): void {
@@ -302,7 +302,7 @@ export interface ExpressLiveResult {
  * @example
  * ```ts
  * import express from 'express'
- * import { expressLive } from '@fluxstack/live-express'
+ * import { expressLive } from '@fluxstack/live/express'
  *
  * const app = express()
  * const { httpServer, liveServer } = await expressLive(app, {
@@ -379,7 +379,7 @@ export interface LiveMiddlewareResult {
  * @example
  * ```ts
  * import express from 'express'
- * import { live } from '@fluxstack/live-express'
+ * import { live } from '@fluxstack/live/express'
  *
  * const app = express()
  * app.use(live(app, { componentsPath: './components' }))

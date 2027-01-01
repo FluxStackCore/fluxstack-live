@@ -1,4 +1,4 @@
-// @fluxstack/live-cli — Message formatting
+// @fluxstack/live/cli — Message formatting
 
 import { C, color, colorForType } from './colors.js'
 

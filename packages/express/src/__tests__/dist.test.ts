@@ -17,7 +17,7 @@ beforeAll(() => {
 
 const app = `
 async function main() {
-  const { expressLive } = await load('@fluxstack/live-express')
+  const { expressLive } = await load('@fluxstack/live/express')
   const loaded = await load('express')
   const express = loaded.default ?? loaded
   const found = {}

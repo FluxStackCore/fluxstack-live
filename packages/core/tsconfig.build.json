@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM"],
+    // Os tipos das outras partes vêm do código delas: o dist ainda está sendo montado.
+    "paths": {
+      "@fluxstack/live": ["./src/index.ts"],
+      "@fluxstack/live/client": ["../client/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

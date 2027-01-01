@@ -1,5 +1,5 @@
 // O hook do React monta TODAS as mensagens pelo `clientMessages` do
-// @fluxstack/live-client, cuja forma é validada contra o servidor real em
+// @fluxstack/live/client, cuja forma é validada contra o servidor real em
 // `__tests__/integration/client-protocol.test.ts`.
 //
 // Sem infra de render (sem react-dom), travamos por estrutura:
@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { clientMessages } from '@fluxstack/live-client'
+import { clientMessages } from '@fluxstack/live/client'
 
 const HOOK_SRC = readFileSync(join(__dirname, '..', 'hooks', 'useLiveComponent.ts'), 'utf-8')
 

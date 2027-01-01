@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { Elysia } from 'elysia'
 import { LiveComponent, LiveRoom, LiveServer } from '@fluxstack/live'
-import { LiveComponentHandle, LiveConnection } from '@fluxstack/live-client'
+import { LiveComponentHandle, LiveConnection } from '@fluxstack/live/client'
 import { ElysiaTransport } from '../index'
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))

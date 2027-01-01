@@ -1,10 +1,10 @@
-// @fluxstack/live-react - useChunkedUpload Hook
+// @fluxstack/live/react - useChunkedUpload Hook
 //
-// React hook wrapping ChunkedUploader from @fluxstack/live-client.
+// React hook wrapping ChunkedUploader from @fluxstack/live/client.
 
 import { useState, useCallback, useRef } from 'react'
-import { ChunkedUploader } from '@fluxstack/live-client'
-import type { ChunkedUploadOptions, ChunkedUploadState } from '@fluxstack/live-client'
+import { ChunkedUploader } from '@fluxstack/live/client'
+import type { ChunkedUploadOptions, ChunkedUploadState } from '@fluxstack/live/client'
 
 export type { ChunkedUploadOptions, ChunkedUploadState }
 

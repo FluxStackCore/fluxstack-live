@@ -8,14 +8,14 @@ This is the core: it knows nothing about React or Express. Add one server adapte
 
 | Server                                                                                                         | Client                                                                                                       |
 | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [`@fluxstack/live-elysia`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/elysia#readme)   | [`@fluxstack/live-react`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#readme)   |
-| [`@fluxstack/live-express`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/express#readme) | [`@fluxstack/live-vue`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/vue#readme)       |
-| [`@fluxstack/live-fastify`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/fastify#readme) | [`@fluxstack/live-client`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/client#readme) |
+| [`@fluxstack/live/elysia`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/elysia#readme)   | [`@fluxstack/live/react`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/react#readme)   |
+| [`@fluxstack/live/express`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/express#readme) | [`@fluxstack/live/vue`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/vue#readme)       |
+| [`@fluxstack/live/fastify`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/fastify#readme) | [`@fluxstack/live/client`](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/client#readme) |
 
 ## Install
 
 ```bash
-bun add @fluxstack/live @fluxstack/live-elysia elysia
+bun add @fluxstack/live elysia
 ```
 
 ## A shared to-do list
@@ -23,7 +23,7 @@ bun add @fluxstack/live @fluxstack/live-elysia elysia
 ```ts
 import { Elysia } from 'elysia'
 import { LiveComponent, LiveServer } from '@fluxstack/live'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
+import { ElysiaTransport } from '@fluxstack/live/elysia'
 
 interface Todo {
   id: string
@@ -239,7 +239,7 @@ It makes no difference for states up to 1 KB, for states that change almost whol
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
 import { LiveServer } from '@fluxstack/live'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
+import { ElysiaTransport } from '@fluxstack/live/elysia'
 import { liveComponentClasses } from './live/auto-generated-components' // written by the first start()
 
 const server = new LiveServer({

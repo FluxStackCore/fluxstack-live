@@ -1,4 +1,4 @@
-// `@fluxstack/live-client/testing`: o exemplo da documentação, mais duas conexões e uma queda.
+// `@fluxstack/live/client/testing`: o exemplo da documentação, mais duas conexões e uma queda.
 import { LiveComponent, LiveRoom } from '@fluxstack/live'
 import { afterEach, describe, expect, it } from 'vitest'
 import { testLive, type TestLive } from '../testing'

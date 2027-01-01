@@ -1,4 +1,4 @@
-// @fluxstack/live-cli — Minimal msgpack decoder for binary room frames
+// @fluxstack/live/cli — Minimal msgpack decoder for binary room frames
 // Decodes the subset used by FluxStack wire protocol (no external deps)
 
 const decoder = new TextDecoder()

@@ -1,27 +1,22 @@
 {
   "name": "@fluxstack/live-elysia",
   "version": "0.14.0",
-  "description": "Elysia.js WebSocket transport adapter for @fluxstack/live (Bun runtime)",
+  "description": "Moved: use `@fluxstack/live/elysia`. This package only repeats it.",
   "type": "module",
-  "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "bun": "./src/index.ts",
       "import": "./dist/index.js"
     }
   },
   "files": [
-    "dist",
-    "src",
-    "!src/**/__tests__"
+    "dist"
   ],
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "bun ../../scripts/build-old-names.ts elysia",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit"
   },

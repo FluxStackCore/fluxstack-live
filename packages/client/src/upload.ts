@@ -1,4 +1,4 @@
-// @fluxstack/live-client - Chunked Upload Manager
+// @fluxstack/live/client - Chunked Upload Manager
 //
 // Framework-agnostic chunked file upload with adaptive sizing and binary protocol.
 

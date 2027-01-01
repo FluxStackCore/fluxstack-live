@@ -3,7 +3,7 @@
 // Extracted from the hook so the gate logic and error messages can be
 // tested in isolation without spinning up React + a WebSocket.
 
-import { LiveError } from '@fluxstack/live-client'
+import { LiveError } from '@fluxstack/live/client'
 
 export type LiveStatus = 'synced' | 'disconnected' | 'connecting' | 'reconnecting' | 'loading' | 'mounting' | 'error'
 

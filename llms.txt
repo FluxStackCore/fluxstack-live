@@ -4,7 +4,7 @@
 > Server components with reactive state, actions, rooms, auth, file uploads, and binary deltas.
 
 > ⚠️ **Tabela de pacotes incompleta (rev. 2026-06-09).** Faltam três pacotes novos:
-> `@fluxstack/live-cli` (inspector WS interativo), `@fluxstack/spatial-room`
+> `@fluxstack/live/cli` (inspector WS interativo), `@fluxstack/live/spatial`
 > (interest management p/ jogos, mitiga broadcast O(n²)) e `@fluxstack/plugin-kit`
 > (runtime de plugins). Fonte de verdade atual: `fluxstack-live/specs/`.
 
@@ -17,13 +17,13 @@ FluxStack Live lets you write **server-side components** that automatically sync
 | Package | npm | Purpose |
 |---|---|---|
 | `@fluxstack/live` | Core | Server framework: LiveComponent, LiveServer, rooms, auth, security |
-| `@fluxstack/live-elysia` | Adapter | Elysia.js transport adapter |
-| `@fluxstack/live-express` | Adapter | Express + ws transport adapter |
-| `@fluxstack/live-fastify` | Adapter | Fastify + @fastify/websocket transport adapter |
-| `@fluxstack/live-client` | Client | Framework-agnostic browser WebSocket client |
-| `@fluxstack/live-react` | React | React hooks and provider (`Live.use()`, `useLiveComponent()`) |
-| `@fluxstack/live-vue` | Vue | Vue 3 composables (`useLive()`, `provideLiveConnection()`) |
-| `@fluxstack/live-redis` | Adapter | Redis adapters for horizontal scaling (rooms + cluster) |
+| `@fluxstack/live/elysia` | Adapter | Elysia.js transport adapter |
+| `@fluxstack/live/express` | Adapter | Express + ws transport adapter |
+| `@fluxstack/live/fastify` | Adapter | Fastify + @fastify/websocket transport adapter |
+| `@fluxstack/live/client` | Client | Framework-agnostic browser WebSocket client |
+| `@fluxstack/live/react` | React | React hooks and provider (`Live.use()`, `useLiveComponent()`) |
+| `@fluxstack/live/vue` | Vue | Vue 3 composables (`useLive()`, `provideLiveConnection()`) |
+| `@fluxstack/live/redis` | Adapter | Redis adapters for horizontal scaling (rooms + cluster) |
 
 ## Quick Start (Elysia + React)
 
@@ -53,7 +53,7 @@ export class Counter extends LiveComponent<{ count: number }> {
 ```typescript
 import { Elysia } from 'elysia'
 import { LiveServer } from '@fluxstack/live'
-import ElysiaTransport from '@fluxstack/live-elysia'
+import ElysiaTransport from '@fluxstack/live/elysia'
 
 const app = new Elysia()
 const server = new LiveServer({
@@ -69,7 +69,7 @@ app.listen(3000)
 ### Client (React)
 
 ```tsx
-import { LiveComponentsProvider, Live } from '@fluxstack/live-react'
+import { LiveComponentsProvider, Live } from '@fluxstack/live/react'
 import { Counter } from '@server/live/Counter'
 
 function App() {
@@ -96,7 +96,7 @@ function CounterView() {
 ### Client (Vanilla JS)
 
 ```typescript
-import { useLive } from '@fluxstack/live-client'
+import { useLive } from '@fluxstack/live/client'
 
 const counter = useLive('Counter', { count: 0 })
 counter.on(state => {
@@ -125,7 +125,7 @@ Multi-user pub/sub channels with shared state:
 - Server: `this.$room.join()`, `this.$room.emit()`, `this.$room.on()`, `this.$room.setState()`
 - Presence: `static presence = true` on a LiveRoom; `this.$room(Room, id).presence.set({ name })` on the server; `proxy.$room<Room>('name:id').presence` in the browser.
 - Client: `proxy.$room.join()`, `proxy.$room.emit()`, `proxy.$room.on()`
-- Cross-instance: Use `@fluxstack/live-redis` for horizontal scaling.
+- Cross-instance: Use `@fluxstack/live/redis` for horizontal scaling.
 
 ### Auth System
 
@@ -160,7 +160,7 @@ Default generator uses buffered `crypto.getRandomValues` — ~5x faster than `cr
 Singleton coordination across multiple server instances via Redis:
 
 ```typescript
-import { RedisClusterAdapter } from '@fluxstack/live-redis'
+import { RedisClusterAdapter } from '@fluxstack/live/redis'
 
 const server = new LiveServer({
   transport: new ElysiaTransport(app),

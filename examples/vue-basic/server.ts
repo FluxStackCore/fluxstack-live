@@ -4,7 +4,7 @@
 // The Vue frontend connects from Vite dev server (port 5174) via WS proxy.
 
 import express from 'express'
-import { expressLive } from '@fluxstack/live-express'
+import { expressLive } from '@fluxstack/live/express'
 import path from 'path'
 
 const app = express()

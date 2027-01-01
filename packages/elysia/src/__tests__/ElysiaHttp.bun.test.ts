@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach } from 'bun:test'
 import { Elysia } from 'elysia'
 import { LiveServer, LiveComponent } from '@fluxstack/live'
-import { LiveConnection } from '@fluxstack/live-client'
+import { LiveConnection } from '@fluxstack/live/client'
 import { ElysiaTransport } from '../index'
 
 class HttpEcho extends LiveComponent<{ count: number; text: string }> {

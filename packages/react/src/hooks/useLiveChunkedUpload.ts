@@ -1,9 +1,9 @@
-// @fluxstack/live-react - useLiveChunkedUpload Hook
+// @fluxstack/live/react - useLiveChunkedUpload Hook
 
 import { useMemo } from 'react'
 import { useLiveComponents } from '../LiveComponentsProvider'
 import { useChunkedUpload } from './useChunkedUpload'
-import type { ChunkedUploadOptions } from '@fluxstack/live-client'
+import type { ChunkedUploadOptions } from '@fluxstack/live/client'
 import type { FileUploadCompleteResponse } from '@fluxstack/live'
 
 /** Actions que o componente de upload do servidor precisa expor (o retorno é ignorado). */

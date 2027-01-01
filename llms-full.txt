@@ -24,7 +24,7 @@
    - [Performance Monitoring](#performance-monitoring)
    - [Build Plugin](#build-plugin)
    - [Type Utilities](#type-utilities)
-4. [@fluxstack/live-client (Browser Client)](#client-package)
+4. [@fluxstack/live/client (Browser Client)](#client-package)
    - [LiveConnection](#liveconnection)
    - [LiveComponentHandle](#livecomponenthandle)
    - [useLive (Vanilla JS)](#uselive-vanilla-js)
@@ -32,16 +32,16 @@
    - [File Upload (Client)](#file-upload-client)
    - [State Persistence](#state-persistence)
    - [State Validator](#state-validator)
-5. [@fluxstack/live-react (React Bindings)](#react-package)
+5. [@fluxstack/live/react (React Bindings)](#react-package)
    - [LiveComponentsProvider](#livecomponentsprovider)
    - [Live.use()](#liveuse)
    - [useLiveComponent](#uselivecomponent)
    - [useChunkedUpload](#usechunkedupload)
-6. [@fluxstack/live-elysia (Elysia Adapter)](#elysia-adapter)
-7. [@fluxstack/live-express (Express Adapter)](#express-adapter)
-8. [@fluxstack/live-fastify (Fastify Adapter)](#fastify-adapter)
-9. [@fluxstack/live-redis (Redis Adapter)](#redis-adapter)
-10. [@fluxstack/live-vue (Vue Bindings)](#vue-package)
+6. [@fluxstack/live/elysia (Elysia Adapter)](#elysia-adapter)
+7. [@fluxstack/live/express (Express Adapter)](#express-adapter)
+8. [@fluxstack/live/fastify (Fastify Adapter)](#fastify-adapter)
+9. [@fluxstack/live/redis (Redis Adapter)](#redis-adapter)
+10. [@fluxstack/live/vue (Vue Bindings)](#vue-package)
 11. [ID Generation](#id-generation)
 12. [Usage Examples](#usage-examples)
 
@@ -62,12 +62,12 @@ Browser                          Server
 │   LiveConnection  │             │     └─ FileUploadManager          │
 │   LiveComponentHandle          │                                    │
 │   RoomManager     │             │ Transport Adapters:               │
-└──────────────────┘             │   @fluxstack/live-elysia           │
-                                 │   @fluxstack/live-express          │
-                                 │   @fluxstack/live-fastify          │
+└──────────────────┘             │   @fluxstack/live/elysia           │
+                                 │   @fluxstack/live/express          │
+                                 │   @fluxstack/live/fastify          │
                                  │                                    │
                                  │ Optional:                          │
-                                 │   @fluxstack/live-redis            │
+                                 │   @fluxstack/live/redis            │
                                  └─────────────────────────────────┘
 ```
 
@@ -103,20 +103,20 @@ fluxstack-live/
 │   │       ├── debug/           LiveLogger.ts
 │   │       ├── monitoring/      PerformanceMonitor.ts
 │   │       └── build/           index.ts (Vite plugin)
-│   ├── client/        # @fluxstack/live-client — browser client
+│   ├── client/        # @fluxstack/live/client — browser client
 │   │   └── src/       connection.ts, component.ts, rooms.ts, upload.ts,
 │   │                  persistence.ts, state-validator.ts, index.ts
-│   ├── react/         # @fluxstack/live-react — React hooks
+│   ├── react/         # @fluxstack/live/react — React hooks
 │   │   └── src/
 │   │       ├── hooks/           useLiveComponent.ts, useChunkedUpload.ts,
 │   │       │                    useLiveChunkedUpload.ts, readiness.ts
 │   │       ├── components/      Live.tsx
 │   │       └── LiveComponentsProvider.tsx
-│   ├── elysia/        # @fluxstack/live-elysia
-│   ├── express/       # @fluxstack/live-express
-│   ├── fastify/       # @fluxstack/live-fastify
-│   ├── vue/           # @fluxstack/live-vue — Vue 3 composables
-│   └── redis/         # @fluxstack/live-redis
+│   ├── elysia/        # @fluxstack/live/elysia
+│   ├── express/       # @fluxstack/live/express
+│   ├── fastify/       # @fluxstack/live/fastify
+│   ├── vue/           # @fluxstack/live/vue — Vue 3 composables
+│   └── redis/         # @fluxstack/live/redis
 ```
 
 ---
@@ -1587,7 +1587,7 @@ function useLiveComponents(): LiveComponentsContextValue
 
 **Usage:**
 ```tsx
-import { LiveComponentsProvider } from '@fluxstack/live-react'
+import { LiveComponentsProvider } from '@fluxstack/live/react'
 
 function App() {
   return (
@@ -1605,7 +1605,7 @@ function App() {
 Primary React API. Pass a server component class to get a fully-typed reactive proxy:
 
 ```typescript
-import { Live } from '@fluxstack/live-react'
+import { Live } from '@fluxstack/live/react'
 
 const Live = {
   use: <T extends ComponentClass, TBroadcasts extends object = Record<string, unknown>>(
@@ -1668,7 +1668,7 @@ counter.$onBroadcast(handler)                 // Listen for broadcasts
 
 **Example with type inference:**
 ```tsx
-import { Live } from '@fluxstack/live-react'
+import { Live } from '@fluxstack/live/react'
 import { Counter } from '@server/live/Counter'
 
 function CounterView() {
@@ -1740,7 +1740,7 @@ function useLiveChunkedUpload(live: LiveProxy, options?: LiveChunkedUploadOption
 ## Elysia Adapter
 
 ```typescript
-import ElysiaTransport from '@fluxstack/live-elysia'
+import ElysiaTransport from '@fluxstack/live/elysia'
 import { Elysia } from 'elysia'
 
 class ElysiaTransport implements LiveTransport {
@@ -1756,7 +1756,7 @@ class ElysiaTransport implements LiveTransport {
 ```typescript
 import { Elysia } from 'elysia'
 import { LiveServer } from '@fluxstack/live'
-import ElysiaTransport from '@fluxstack/live-elysia'
+import ElysiaTransport from '@fluxstack/live/elysia'
 
 const app = new Elysia()
 const transport = new ElysiaTransport(app)
@@ -1774,7 +1774,7 @@ app.listen(3000)
 ## Express Adapter
 
 ```typescript
-import ExpressTransport, { expressLive, live } from '@fluxstack/live-express'
+import ExpressTransport, { expressLive, live } from '@fluxstack/live/express'
 import express from 'express'
 import { createServer } from 'http'
 
@@ -1798,7 +1798,7 @@ function live(app: Express, options?: ExpressLiveOptions): LiveMiddlewareResult
 **Usage:**
 ```typescript
 import express from 'express'
-import { expressLive } from '@fluxstack/live-express'
+import { expressLive } from '@fluxstack/live/express'
 
 const app = express()
 const { httpServer, liveServer } = await expressLive(app, {
@@ -1812,7 +1812,7 @@ httpServer.listen(3000)
 ## Fastify Adapter
 
 ```typescript
-import FastifyTransport, { fastifyLive, live } from '@fluxstack/live-fastify'
+import FastifyTransport, { fastifyLive, live } from '@fluxstack/live/fastify'
 
 class FastifyTransport implements LiveTransport {
   constructor(app: FastifyInstance, options?: { maxPayload?: number; perMessageDeflate?: boolean })
@@ -1834,7 +1834,7 @@ const live: FastifyPlugin<FastifyLiveOptions>
 **Usage:**
 ```typescript
 import Fastify from 'fastify'
-import { fastifyLive } from '@fluxstack/live-fastify'
+import { fastifyLive } from '@fluxstack/live/fastify'
 
 const app = Fastify()
 const { liveServer } = await fastifyLive(app, {
@@ -1850,7 +1850,7 @@ await app.listen({ port: 3000 })
 Optional package for horizontal scaling. Shares room presence between servers, carries room events (with `relayRoomEvents: true`), makes the room state the same on all servers (with `shareRoomState: true`) and keeps the state of each room:
 
 ```typescript
-import { RedisRoomAdapter } from '@fluxstack/live-redis'
+import { RedisRoomAdapter } from '@fluxstack/live/redis'
 import Redis from 'ioredis'
 
 interface RedisRoomAdapterOptions {
@@ -1889,9 +1889,9 @@ class RedisRoomAdapter implements IRoomPubSubAdapter {
 **Usage:**
 ```typescript
 import Redis from 'ioredis'
-import { RedisRoomAdapter } from '@fluxstack/live-redis'
+import { RedisRoomAdapter } from '@fluxstack/live/redis'
 import { LiveServer } from '@fluxstack/live'
-import ElysiaTransport from '@fluxstack/live-elysia'
+import ElysiaTransport from '@fluxstack/live/elysia'
 
 const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
 const adapter = new RedisRoomAdapter({ redis, stateTtl: 3600 })
@@ -2093,7 +2093,7 @@ export class GameEntity extends LiveComponent<GameState> {
 
 ```tsx
 import { useState } from 'react'
-import { LiveComponentsProvider, Live } from '@fluxstack/live-react'
+import { LiveComponentsProvider, Live } from '@fluxstack/live/react'
 import { ChatRoom } from '@server/live/ChatRoom'
 
 function App() {
@@ -2131,7 +2131,7 @@ function Chat() {
 ### Vanilla JS Client
 
 ```typescript
-import { useLive, onConnectionChange } from '@fluxstack/live-client'
+import { useLive, onConnectionChange } from '@fluxstack/live/client'
 
 // Connection status indicator
 onConnectionChange(connected => {
@@ -2153,8 +2153,8 @@ document.querySelector<HTMLElement>('.dec')!.onclick = () => counter.call('decre
 import { Elysia } from 'elysia'
 import Redis from 'ioredis'
 import { LiveServer } from '@fluxstack/live'
-import ElysiaTransport from '@fluxstack/live-elysia'
-import { RedisRoomAdapter } from '@fluxstack/live-redis'
+import ElysiaTransport from '@fluxstack/live/elysia'
+import { RedisRoomAdapter } from '@fluxstack/live/redis'
 
 const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379')
 const roomAdapter = new RedisRoomAdapter({
@@ -2190,7 +2190,7 @@ app.listen(3000)
 Vue 3 composables for Live Components.
 
 ```typescript
-import { provideLiveConnection, useLive } from '@fluxstack/live-vue'
+import { provideLiveConnection, useLive } from '@fluxstack/live/vue'
 
 // In root component (setup)
 provideLiveConnection({ url: 'ws://localhost:3000/api/live/ws' })
@@ -2223,7 +2223,7 @@ generateId() // → "xK9_m2Lp" (8 chars, URL-safe)
 
 **Customization:** Pass `generateId` in `LiveServerOptions` to override for all IDs (component, connection, cluster singleton, request).
 
-**Implementation:** Buffered `crypto.getRandomValues` with pre-computed char code lookup table. ~5x faster than `crypto.randomUUID()`, 78% smaller output. Browser-safe (also exported from `@fluxstack/live-client`).
+**Implementation:** Buffered `crypto.getRandomValues` with pre-computed char code lookup table. ~5x faster than `crypto.randomUUID()`, 78% smaller output. Browser-safe (also exported from `@fluxstack/live/client`).
 
 ---
 

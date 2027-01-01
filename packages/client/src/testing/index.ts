@@ -1,4 +1,4 @@
-// @fluxstack/live-client/testing
+// @fluxstack/live/client/testing
 //
 // A real LiveServer in memory, with real clients connected to it: every check a
 // connection goes through in production (auth, publicActions, schemas, rooms,
@@ -19,11 +19,22 @@ import type {
   LiveTransport,
   WebSocketConfig,
 } from '@fluxstack/live'
-import { LiveComponentHandle } from '../component'
-import { LiveConnection, type LiveAuthOptions, type LiveConnectionOptions } from '../connection'
+// Pelo nome publicado, e não pelo arquivo: com uma segunda cópia da conexão aqui dentro, um LiveError do teste não
+// seria o LiveError do app.
+import {
+  type ClientTransport,
+  type ClientTransportEndpoints,
+  type ClientTransportHandlers,
+  type InferRoomEvents,
+  type InferRoomPresence,
+  type InferRoomState,
+  type LiveAuthOptions,
+  LiveComponentHandle,
+  LiveConnection,
+  type LiveConnectionOptions,
+  type RoomHandle,
+} from '@fluxstack/live/client'
 import { clientMessages } from '../protocol'
-import type { InferRoomEvents, InferRoomPresence, InferRoomState, RoomHandle } from '../rooms'
-import type { ClientTransport, ClientTransportEndpoints, ClientTransportHandlers } from '../transports'
 
 type ComponentClass = NonNullable<LiveServerOptions['components']>[number]
 
@@ -154,7 +165,7 @@ export interface TestComponent<TState extends object> {
   readonly error: string | null
   /** Room events that reached this component, oldest first. */
   readonly events: TestRoomEvent[]
-  /** The underlying handle of `@fluxstack/live-client`. */
+  /** The underlying handle of `@fluxstack/live/client`. */
   readonly handle: LiveComponentHandle<TState>
   /**
    * Calls an action and resolves with its return value. The state changes the action made have
@@ -175,7 +186,7 @@ export interface TestComponent<TState extends object> {
 }
 
 export interface TestClient {
-  /** The underlying connection of `@fluxstack/live-client`. */
+  /** The underlying connection of `@fluxstack/live/client`. */
   readonly connection: LiveConnection
   readonly connected: boolean
   /** Mounts a component, by class or by name, and resolves when it is mounted. */

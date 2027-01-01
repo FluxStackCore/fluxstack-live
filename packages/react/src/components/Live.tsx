@@ -1,7 +1,7 @@
-// @fluxstack/live-react - Live.use() API
+// @fluxstack/live/react - Live.use() API
 //
 // Usage:
-//   import { Live } from '@fluxstack/live-react'
+//   import { Live } from '@fluxstack/live/react'
 //   import { LiveForm } from '@server/live/LiveForm'
 //
 //   const form = Live.use(LiveForm)

@@ -104,7 +104,7 @@ eles o que o handle mostra (`onChange`) e liga o handle ao ciclo de vida do Vue:
 
 ### 1.4 CLI inspector (NOVO) — `packages/cli/src`
 
-Ferramenta standalone (`bunx @fluxstack/live-cli`) que conecta no WS e **introspecta**
+Ferramenta standalone (`bunx @fluxstack/live/cli`) que conecta no WS e **introspecta**
 LiveComponents/Rooms ao vivo:
 - Comandos interativos: `mount`/`unmount`/`action`, ver state, room `join`/`leave`,
   `auth`, enviar JSON cru — `inspector.ts:1-496`.
@@ -156,7 +156,7 @@ Era: decoder recursivo sem limite → frame com aninhamento profundo estourava a
 
 ### ⚪ FP-4 — Vue `useLiveComponent` sem auto-reconnect  ✅ NÃO PROCEDE (rev. 2026-06-10)
 > **Verificado:** o Vue **já reconecta automaticamente**. `provideLiveConnection` usa
-> `LiveConnection` de `@fluxstack/live-client` (`vue/src/index.ts:29,116`) — a **mesma**
+> `LiveConnection` de `@fluxstack/live/client` (`vue/src/index.ts:29,116`) — a **mesma**
 > conexão resiliente do React (auto-reconnect infinito + listeners `online`/
 > `visibilitychange` + backoff, `client/connection.ts:117,150-161`). O `reconnect()`
 > exposto (`:147`) é só o gatilho manual. A afirmação original estava desatualizada

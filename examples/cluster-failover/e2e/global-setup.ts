@@ -17,7 +17,7 @@ export default async function globalSetup() {
   if (!existsSync(bundlePath)) {
     throw new Error(
       'Client bundle not found.\n' +
-      'Run: cd fluxstack-live && bun run build:client'
+      'Run: cd fluxstack-live && bun run build:live'
     )
   }
 

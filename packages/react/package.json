@@ -1,7 +1,7 @@
 {
   "name": "@fluxstack/live-react",
   "version": "0.14.1",
-  "description": "React hooks and providers for @fluxstack/live — Live.use(), $field(), LiveComponentsProvider",
+  "description": "Moved: use `@fluxstack/live/react`. This package only repeats it.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -10,29 +10,23 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "bun": "./src/index.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     }
   },
   "files": [
-    "dist",
-    "src",
-    "!src/**/__tests__"
+    "dist"
   ],
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "bun ../../scripts/build-old-names.ts react",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fluxstack/live": "^0.14.0",
-    "@fluxstack/live-client": "^0.14.0"
+    "@fluxstack/live": "^0.14.0"
   },
   "peerDependencies": {
-    "react": ">=18.0.0",
-    "zustand": ">=4.0.0"
+    "react": ">=18.0.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

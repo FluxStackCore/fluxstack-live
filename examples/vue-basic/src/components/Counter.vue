@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useLive } from '@fluxstack/live-vue'
+import { useLive } from '@fluxstack/live/vue'
 
 const { state, call, error } = useLive('Counter', {
   count: 0,

@@ -5,7 +5,7 @@
 //       open a second tab to test real-time rooms
 
 import express from 'express'
-import { live } from '@fluxstack/live-express'
+import { live } from '@fluxstack/live/express'
 import path from 'path'
 
 const app = express()

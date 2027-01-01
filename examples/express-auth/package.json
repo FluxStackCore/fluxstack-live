@@ -9,8 +9,6 @@
   },
   "dependencies": {
     "@fluxstack/live": "workspace:*",
-    "@fluxstack/live-client": "workspace:*",
-    "@fluxstack/live-express": "workspace:*",
     "express": "^5.3.0",
     "ws": "^8.23.4"
   },

@@ -1,7 +1,7 @@
 {
   "name": "@fluxstack/live-fastify",
   "version": "0.14.0",
-  "description": "Fastify WebSocket transport adapter for @fluxstack/live (@fastify/websocket)",
+  "description": "Moved: use `@fluxstack/live/fastify`. This package only repeats it.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -18,16 +18,12 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "bun ../../scripts/build-old-names.ts fastify",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fluxstack/live": "^0.14.0",
-    "@fluxstack/live-client": "^0.14.0",
-    "fastify-plugin": "^6.0.1",
-    "ws": "^8.23.4"
+    "@fluxstack/live": "^0.14.0"
   },
   "peerDependencies": {
     "fastify": ">=4.16.0",
@@ -39,7 +35,8 @@
     "@fastify/static": "^11.0.0",
     "@types/ws": "^8.18.2",
     "tsup": "^9.0.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "ws": "^8.23.4"
   },
   "publishConfig": {
     "access": "public"

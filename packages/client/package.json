@@ -1,7 +1,7 @@
 {
   "name": "@fluxstack/live-client",
   "version": "0.14.0",
-  "description": "Browser WebSocket client for @fluxstack/live — connection, state sync, rooms, and file upload (framework-agnostic)",
+  "description": "Moved: use `@fluxstack/live/client`. This package only repeats it.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -10,26 +10,21 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "bun": "./src/index.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
-      "bun": "./src/testing/index.ts",
       "import": "./dist/testing/index.js",
       "require": "./dist/testing/index.cjs"
     },
     "./browser": "./dist/live-client.browser.global.js"
   },
   "files": [
-    "dist",
-    "src",
-    "!src/**/__tests__"
+    "dist"
   ],
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "bun ../../scripts/build-old-names.ts client",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit"
   },

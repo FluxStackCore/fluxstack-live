@@ -2,7 +2,7 @@
 // fake: mount, sincronização de estado (STATE_UPDATE / STATE_DELTA), actions,
 // erros, remount após queda e limpeza no unmount.
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { persistenceKey } from '@fluxstack/live-client'
+import { persistenceKey } from '@fluxstack/live/client'
 import { useLive, type UseLiveComponentOptions, type UseLiveComponentReturn } from '../index'
 import { mountWithLive, fakeTransportFactory, flush, type FakeTransport, type Mounted } from './harness'
 

@@ -1,4 +1,6 @@
-# @fluxstack/live-fastify
+# @fluxstack/live/fastify
+
+> Part of [`@fluxstack/live`](https://www.npmjs.com/package/@fluxstack/live) since 0.15. The old package, `@fluxstack/live-fastify`, only repeats `@fluxstack/live/fastify` and gets no more versions.
 
 **Real-time components on your [Fastify](https://fastify.dev) server.**
 
@@ -7,7 +9,7 @@ The adapter that connects [`@fluxstack/live`](https://github.com/FluxStackCore/f
 ## Install
 
 ```bash
-npm install @fluxstack/live @fluxstack/live-fastify fastify @fastify/websocket
+npm install @fluxstack/live fastify @fastify/websocket
 ```
 
 Fastify 4.16 or newer, `@fastify/websocket` 10 or newer.
@@ -18,7 +20,7 @@ Fastify 4.16 or newer, `@fastify/websocket` 10 or newer.
 import websocket from '@fastify/websocket'
 import Fastify from 'fastify'
 import { LiveComponent, LiveServer } from '@fluxstack/live'
-import { FastifyTransport } from '@fluxstack/live-fastify'
+import { FastifyTransport } from '@fluxstack/live/fastify'
 
 class Counter extends LiveComponent<typeof Counter.defaultState> {
   static componentName = 'Counter'
@@ -62,7 +64,7 @@ As a Fastify plugin, which loads the components from a folder and serves the bro
 ```ts
 import { join } from 'node:path'
 import Fastify from 'fastify'
-import { live } from '@fluxstack/live-fastify'
+import { live } from '@fluxstack/live/fastify'
 
 const app = Fastify()
 await app.register(live, { componentsPath: join(import.meta.dirname, 'components') })

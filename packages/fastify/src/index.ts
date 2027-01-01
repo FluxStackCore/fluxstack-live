@@ -1,29 +1,29 @@
-// @fluxstack/live-fastify - Fastify Transport Adapter
+// @fluxstack/live/fastify - Fastify Transport Adapter
 //
 // Bridges @fluxstack/live with Fastify + @fastify/websocket.
 //
 // Plugin (recommended):
 //   import Fastify from 'fastify'
-//   import { live } from '@fluxstack/live-fastify'
+//   import { live } from '@fluxstack/live/fastify'
 //
 //   const app = Fastify()
 //   await app.register(live, { componentsPath: './components' })
 //   await app.listen({ port: 3000 })
 //
 // Factory (when you need liveServer ref):
-//   import { fastifyLive } from '@fluxstack/live-fastify'
+//   import { fastifyLive } from '@fluxstack/live/fastify'
 //   const app = Fastify()
 //   const { liveServer } = await fastifyLive(app, { componentsPath: './components' })
 //   await app.listen({ port: 3000 })
 //
 // Advanced (manual wiring):
-//   import { FastifyTransport } from '@fluxstack/live-fastify'
+//   import { FastifyTransport } from '@fluxstack/live/fastify'
 //   const transport = new FastifyTransport(app)
 //   const liveServer = new LiveServer({ transport, componentsPath: '...' })
 //   await liveServer.start()
 
-import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
-import { WebSocket as WsWebSocket } from 'ws'
+import type { FastifyInstance, FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify'
+import type { WebSocket as WsWebSocket } from 'ws'
 import { nodeToFetchRequest, MAX_WS_BUFFERED_BYTES } from '@fluxstack/live'
 import { readFileSync, existsSync } from 'fs'
 import { Readable } from 'stream'
@@ -251,7 +251,7 @@ function wrapFastifyWs(rawWs: WsWebSocket, req?: FastifyRequest): GenericWebSock
 
   const ws: GenericWebSocket = {
     send(data: string | ArrayBuffer | Uint8Array, compress?: boolean) {
-      if (rawWs.readyState !== WsWebSocket.OPEN) return
+      if (rawWs.readyState !== rawWs.OPEN) return
       if (rawWs.bufferedAmount > MAX_WS_BUFFERED_BYTES) {
         rawWs.close(1008, 'WebSocket backpressure: client too slow')
         return
@@ -310,20 +310,20 @@ export interface FastifyLiveOptions extends FastifyTransportOptions {
 }
 
 /**
- * Resolve the filesystem path to the @fluxstack/live-client IIFE browser bundle.
+ * Resolve the filesystem path to the @fluxstack/live/client IIFE browser bundle.
  */
 function resolveClientBundlePath(): string | null {
   try {
     // No dist/index.cjs o bundler troca `import.meta` por um objeto vazio; lá existe o `__filename`.
-    return createRequire(import.meta.url ?? __filename).resolve('@fluxstack/live-client/browser')
+    return createRequire(import.meta.url ?? __filename).resolve('@fluxstack/live/client/browser')
   } catch {
-    // @fluxstack/live-client not installed
+    // @fluxstack/live/client not installed
     return null
   }
 }
 
 /**
- * Register a route that serves the @fluxstack/live-client browser bundle.
+ * Register a route that serves the @fluxstack/live/client browser bundle.
  */
 function registerClientBundle(app: FastifyInstance, clientPath: string | false | undefined): void {
   if (clientPath === false) return
@@ -350,7 +350,7 @@ export interface FastifyLiveResult {
  * @example
  * ```ts
  * import Fastify from 'fastify'
- * import { fastifyLive } from '@fluxstack/live-fastify'
+ * import { fastifyLive } from '@fluxstack/live/fastify'
  *
  * const app = Fastify()
  * const { liveServer } = await fastifyLive(app, {
@@ -424,31 +424,31 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
 
 // -- Fastify Plugin (.register) helper --
 
-import fp from 'fastify-plugin'
-
 /**
  * Fastify plugin that wires up @fluxstack/live automatically.
  *
  * @example
  * ```ts
  * import Fastify from 'fastify'
- * import { live } from '@fluxstack/live-fastify'
+ * import { live } from '@fluxstack/live/fastify'
  *
  * const app = Fastify()
  * await app.register(live, { componentsPath: './components', debug: true })
  * await app.listen({ port: 3000 })
  * ```
  */
-export const live = fp<FastifyLiveOptions>(
-  async (app, options) => {
+export const live: FastifyPluginAsync<FastifyLiveOptions> = Object.assign(
+  async (app: FastifyInstance, options: FastifyLiveOptions) => {
     const result = await fastifyLive(app, options)
 
     // Decorate the Fastify instance with the liveServer reference
     app.decorate('liveServer', result.liveServer)
   },
+  // What `fastify-plugin` writes. Without the first one, `app.liveServer` would exist only inside the plugin.
   {
-    name: '@fluxstack/live-fastify',
-    fastify: '>=4.16.0',
+    [Symbol.for('skip-override')]: true,
+    [Symbol.for('fastify.display-name')]: '@fluxstack/live/fastify',
+    [Symbol.for('plugin-meta')]: { name: '@fluxstack/live/fastify', fastify: '>=4.16.0' },
   },
 )
 

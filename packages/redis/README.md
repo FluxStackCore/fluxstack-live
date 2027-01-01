@@ -1,4 +1,6 @@
-# @fluxstack/live-redis
+# @fluxstack/live/redis
+
+> Part of [`@fluxstack/live`](https://www.npmjs.com/package/@fluxstack/live) since 0.15. The old package, `@fluxstack/live-redis`, only repeats `@fluxstack/live/redis` and gets no more versions.
 
 **Several [`@fluxstack/live`](https://github.com/FluxStackCore/fluxstack-live) servers, one singleton.**
 
@@ -9,7 +11,7 @@ One server owns the instance. The others forward actions to it through Redis and
 ## Install
 
 ```bash
-bun add @fluxstack/live @fluxstack/live-redis ioredis
+bun add @fluxstack/live ioredis
 ```
 
 ## Start
@@ -18,8 +20,8 @@ bun add @fluxstack/live @fluxstack/live-redis ioredis
 import { Elysia } from 'elysia'
 import Redis from 'ioredis'
 import { LiveComponent, LiveServer } from '@fluxstack/live'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
-import { RedisClusterAdapter } from '@fluxstack/live-redis'
+import { ElysiaTransport } from '@fluxstack/live/elysia'
+import { RedisClusterAdapter } from '@fluxstack/live/redis'
 
 class Counter extends LiveComponent<typeof Counter.defaultState> {
   static componentName = 'Counter'

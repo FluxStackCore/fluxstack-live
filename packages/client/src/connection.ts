@@ -1,4 +1,4 @@
-// @fluxstack/live-client - Connection Manager
+// @fluxstack/live/client - Connection Manager
 //
 // Conexão agnóstica de framework E de transporte: auto-reconnect, heartbeat,
 // request-response e roteamento por componente. O transporte (WebSocket, SSE

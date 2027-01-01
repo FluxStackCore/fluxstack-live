@@ -1,4 +1,4 @@
-// @fluxstack/live-client - Framework-agnostic browser client
+// @fluxstack/live/client - Framework-agnostic browser client
 //
 // This package provides the core WebSocket connection, room management,
 // file upload, state persistence, and validation utilities.
@@ -232,7 +232,7 @@ export interface UseLiveHandle<TState extends object = Record<string, unknown>> 
  *
  * @example ES modules
  * ```ts
- * import { useLive } from '@fluxstack/live-client'
+ * import { useLive } from '@fluxstack/live/client'
  * const counter = useLive('Counter', { count: 0 }, { url: 'ws://localhost:3000/api/live/ws' })
  * counter.on(state => console.log(state.count))
  * counter.call('increment')

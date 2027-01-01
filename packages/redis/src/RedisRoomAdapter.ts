@@ -1,11 +1,11 @@
-// @fluxstack/live-redis - Redis Room Adapter
+// @fluxstack/live/redis - Redis Room Adapter
 //
 // Implements IRoomPubSubAdapter for cross-instance room event propagation.
 // Uses ioredis for Redis pub/sub and state storage.
 //
 // Usage:
 //   import Redis from 'ioredis'
-//   import { RedisRoomAdapter } from '@fluxstack/live-redis'
+//   import { RedisRoomAdapter } from '@fluxstack/live/redis'
 //
 //   const redis = new Redis()
 //   const adapter = new RedisRoomAdapter({ redis })

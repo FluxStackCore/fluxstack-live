@@ -1,4 +1,4 @@
-// @fluxstack/live-client - Room Manager (Client-side)
+// @fluxstack/live/client - Room Manager (Client-side)
 //
 // Framework-agnostic room system for managing multi-room WebSocket communication.
 // Used by framework-specific adapters (React, Vue, etc.).

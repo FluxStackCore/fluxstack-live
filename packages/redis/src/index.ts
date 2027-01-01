@@ -1,11 +1,11 @@
-// @fluxstack/live-redis - Redis Adapter for FluxStack Live
+// @fluxstack/live/redis - Redis Adapter for FluxStack Live
 //
 // Provides cross-instance room pub/sub and state persistence via Redis.
 // Use this package when you need horizontal scaling (multiple server instances).
 //
 // Usage:
 //   import Redis from 'ioredis'
-//   import { RedisRoomAdapter } from '@fluxstack/live-redis'
+//   import { RedisRoomAdapter } from '@fluxstack/live/redis'
 //   import { LiveServer } from '@fluxstack/live'
 //
 //   const redis = new Redis(process.env.REDIS_URL)

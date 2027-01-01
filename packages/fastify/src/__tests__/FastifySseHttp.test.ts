@@ -11,7 +11,7 @@ import websocket from '@fastify/websocket'
 import net, { type AddressInfo } from 'net'
 import { LiveServer, LiveComponent, SseConnectionHub, HttpPollingHub } from '@fluxstack/live'
 import type { GenericWebSocket, WebSocketConfig } from '@fluxstack/live'
-import { LiveConnection } from '@fluxstack/live-client'
+import { LiveConnection } from '@fluxstack/live/client'
 import { FastifyTransport } from '../index'
 
 class NetCounter extends LiveComponent<{ count: number; text: string }> {

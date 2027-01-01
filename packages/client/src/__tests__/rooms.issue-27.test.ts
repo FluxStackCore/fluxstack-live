@@ -1,5 +1,5 @@
 // Regression tests for issue #27:
-// "room.on() e room.onSystem() não disparam no @fluxstack/live-client
+// "room.on() e room.onSystem() não disparam no @fluxstack/live/client
 //  (state é atualizado corretamente)"
 //
 // Hypothesis (per the issue report):

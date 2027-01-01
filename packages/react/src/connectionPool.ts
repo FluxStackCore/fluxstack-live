@@ -17,8 +17,8 @@
 // This module is intentionally framework-agnostic: it does not import React
 // and has no UI side effects, which makes it trivial to test.
 
-import { generateId } from '@fluxstack/live-client'
-import type { LiveConnection, LiveConnectionOptions } from '@fluxstack/live-client'
+import { generateId } from '@fluxstack/live/client'
+import type { LiveConnection, LiveConnectionOptions } from '@fluxstack/live/client'
 
 interface PoolEntry {
   conn: LiveConnection
@@ -74,7 +74,7 @@ export function poolKey(
  * @param factory - Called only when no live entry exists for `key`. Must
  *   return a brand new `LiveConnection`. The factory is what binds the
  *   connection to the specific LiveConnection class — keeping this module
- *   free of a direct dependency on @fluxstack/live-client (which is a
+ *   free of a direct dependency on @fluxstack/live/client (which is a
  *   dynamic import in the Provider for SSR-safety).
  */
 export function acquire(key: string, factory: () => LiveConnection): LiveConnection {

@@ -1,4 +1,4 @@
-// @fluxstack/live-client - Protocolo cliente → servidor (tipado)
+// @fluxstack/live/client - Protocolo cliente → servidor (tipado)
 //
 // O servidor valida CADA mensagem do cliente (`parseClientMessage` em
 // `@fluxstack/live/protocol/validation`) e responde `ERROR 'Invalid message: ...'`

@@ -1,7 +1,7 @@
 {
   "name": "@fluxstack/live-vue",
   "version": "0.14.0",
-  "description": "Vue 3 composables for @fluxstack/live — useLive(), provideLiveConnection(), reactive state sync",
+  "description": "Moved: use `@fluxstack/live/vue`. This package only repeats it.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -18,14 +18,12 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "bun ../../scripts/build-old-names.ts vue",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fluxstack/live": "^0.14.0",
-    "@fluxstack/live-client": "^0.14.0"
+    "@fluxstack/live": "^0.14.0"
   },
   "peerDependencies": {
     "vue": ">=3.3.0"

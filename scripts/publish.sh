@@ -6,9 +6,7 @@
 #   ./scripts/publish.sh --publish    # actually publish
 #   ./scripts/publish.sh --publish --otp 123456
 #   ./scripts/publish.sh --publish --otp 123456 --skip-checks  # skip tests/typecheck
-#   ./scripts/publish.sh --publish --otp 123456 --force-build  # rebuild even if up-to-date
 #
-# Order matters: core → client → adapters → react/vue/redis
 
 set -euo pipefail
 
@@ -16,14 +14,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DRY_RUN=true
 OTP_FLAG=""
 SKIP_CHECKS=false
-FORCE_BUILD=false
 
 # Parse args
 for arg in "$@"; do
   case $arg in
     --publish) DRY_RUN=false ;;
     --skip-checks) SKIP_CHECKS=true ;;
-    --force-build) FORCE_BUILD=true ;;
     --otp) ;; # next arg is the code
     [0-9][0-9][0-9][0-9][0-9][0-9]) OTP_FLAG="--otp $arg" ;;
   esac
@@ -41,7 +37,8 @@ ok()   { echo -e "${GREEN}[✓]${NC} $1"; }
 warn() { echo -e "${YELLOW}[!]${NC} $1"; }
 fail() { echo -e "${RED}[✗]${NC} $1"; exit 1; }
 
-# Publish order: dependencies first
+# `core` is the package. The others are the names from before 0.15, which only repeat it: drop them from this list once
+# they were published for the last time.
 PACKAGES=(
   "core"
   "client"
@@ -126,70 +123,12 @@ else
   warn "Skipping tests and type checks (--skip-checks)"
 fi
 
-# ── Step 5: Smart build — only rebuild packages with source changes ──
-log "Building packages (smart mode)..."
-
-needs_build() {
-  local pkg="$1"
-  local pkg_dir="packages/$pkg"
-
-  # Force build if requested
-  if [ "$FORCE_BUILD" = true ]; then
-    return 0
-  fi
-
-  # No dist → needs build
-  if [ ! -d "$pkg_dir/dist" ]; then
-    return 0
-  fi
-
-  # Find the newest file in dist/
-  local newest_dist
-  newest_dist=$(find "$pkg_dir/dist" -type f -printf '%T@\n' 2>/dev/null | sort -rn | head -1)
-  if [ -z "$newest_dist" ]; then
-    return 0
-  fi
-
-  # Find the newest source file in src/
-  local newest_src
-  newest_src=$(find "$pkg_dir/src" -type f -not -path '*/__tests__/*' -not -path '*/*.test.*' -not -path '*/*.bench.*' -printf '%T@\n' 2>/dev/null | sort -rn | head -1)
-  if [ -z "$newest_src" ]; then
-    return 1 # no source files means nothing to build
-  fi
-
-  # Also check tsup.config.ts and package.json (config changes trigger rebuild)
-  local newest_config
-  newest_config=$(find "$pkg_dir" -maxdepth 1 \( -name 'tsup.config.ts' -o -name 'package.json' \) -printf '%T@\n' 2>/dev/null | sort -rn | head -1)
-
-  # Compare: if source or config is newer than dist, rebuild
-  local compare_ts="$newest_src"
-  if [ -n "$newest_config" ] && [ "$(echo "$newest_config > $newest_src" | bc 2>/dev/null || echo 0)" = "1" ]; then
-    compare_ts="$newest_config"
-  fi
-
-  # Use awk for float comparison (bc may not be available on all systems)
-  if awk "BEGIN { exit !($compare_ts > $newest_dist) }"; then
-    return 0
-  fi
-
-  return 1
-}
-
-BUILT=0
-SKIPPED=0
-
-for pkg in "${PACKAGES[@]}"; do
-  if needs_build "$pkg"; then
-    log "  Building $pkg..."
-    cd "packages/$pkg" && bunx tsup && cd "$ROOT"
-    BUILT=$((BUILT + 1))
-  else
-    echo -e "  ${GREEN}↳${NC} $pkg — up-to-date, skipping build"
-    SKIPPED=$((SKIPPED + 1))
-  fi
-done
-
-ok "Build complete ($BUILT built, $SKIPPED skipped)"
+# ── Step 5: Build, and use the packages as an installed project does ──
+log "Building..."
+bun run build
+ok "Build complete"
+log "Checking the packed packages..."
+bun run check:package
 
 # ── Step 6: Publish ──
 if [ "$DRY_RUN" = true ]; then

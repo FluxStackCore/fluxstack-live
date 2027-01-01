@@ -1,11 +1,11 @@
-// @fluxstack/live-elysia - Elysia Transport Adapter
+// @fluxstack/live/elysia - Elysia Transport Adapter
 //
 // Bridges @fluxstack/live with Elysia's WebSocket and HTTP routing.
 //
 // Usage:
 //   import Elysia from 'elysia'
 //   import { LiveServer } from '@fluxstack/live'
-//   import { ElysiaTransport } from '@fluxstack/live-elysia'
+//   import { ElysiaTransport } from '@fluxstack/live/elysia'
 //
 //   const app = new Elysia()
 //   const liveServer = new LiveServer({ transport: new ElysiaTransport(app) })
@@ -167,7 +167,7 @@ export class ElysiaTransport implements LiveTransport {
   }
 
   /**
-   * Serve the @fluxstack/live-client IIFE browser bundle.
+   * Serve the @fluxstack/live/client IIFE browser bundle.
    * Defaults to `/live-client.js`. Pass `false` to disable.
    */
   registerClientBundle(clientPath?: string | false): void {
@@ -240,9 +240,9 @@ export class ElysiaTransport implements LiveTransport {
 
 function resolveClientBundlePath(): string | null {
   try {
-    return fileURLToPath(import.meta.resolve('@fluxstack/live-client/browser'))
+    return fileURLToPath(import.meta.resolve('@fluxstack/live/client/browser'))
   } catch {
-    // @fluxstack/live-client not installed
+    // @fluxstack/live/client not installed
     return null
   }
 }

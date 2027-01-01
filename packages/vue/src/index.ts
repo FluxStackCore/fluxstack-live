@@ -1,12 +1,12 @@
-// @fluxstack/live-vue - Vue 3 bindings for Live Components
+// @fluxstack/live/vue - Vue 3 bindings for Live Components
 //
 // Usage:
 //   // In App.vue (setup)
-//   import { provideLiveConnection } from '@fluxstack/live-vue'
+//   import { provideLiveConnection } from '@fluxstack/live/vue'
 //   provideLiveConnection({ url: 'ws://localhost:3000/api/live/ws' })
 //
 //   // In any child component
-//   import { useLive } from '@fluxstack/live-vue'
+//   import { useLive } from '@fluxstack/live/vue'
 //   const { state, call, connected, error } = useLive('Counter', { count: 0 })
 //   // state.count is reactive
 //   // call('increment') triggers a server action
@@ -28,7 +28,7 @@ import {
   type DeepReadonly,
 } from 'vue'
 
-import { LiveComponentHandle, LiveConnection, savedState } from '@fluxstack/live-client'
+import { LiveComponentHandle, LiveConnection, savedState } from '@fluxstack/live/client'
 import type {
   LiveConnectionOptions,
   LiveConnectionState,
@@ -38,7 +38,7 @@ import type {
   InferRoomPresence,
   InferRoomState,
   RoomHandle,
-} from '@fluxstack/live-client'
+} from '@fluxstack/live/client'
 
 import type { ActionCallArgs, ActionCallResult, AnyLiveErrorCode, ClientActions, SignedState } from '@fluxstack/live'
 
@@ -74,7 +74,7 @@ export interface ProvideLiveConnectionOptions extends Omit<LiveConnectionOptions
  * @example
  * ```vue
  * <script setup>
- * import { provideLiveConnection } from '@fluxstack/live-vue'
+ * import { provideLiveConnection } from '@fluxstack/live/vue'
  * provideLiveConnection({ url: 'ws://localhost:3000/api/live/ws' })
  * </script>
  * ```
@@ -143,7 +143,7 @@ export function provideLiveConnection(options: ProvideLiveConnectionOptions = {}
  * @example
  * ```vue
  * <script setup>
- * import { useLiveConnection } from '@fluxstack/live-vue'
+ * import { useLiveConnection } from '@fluxstack/live/vue'
  * const { connected, error, reconnect } = useLiveConnection()
  * </script>
  * ```
@@ -236,7 +236,7 @@ export interface UseLiveComponentReturn<TState extends object, TClass = unknown>
  * @example
  * ```vue
  * <script setup>
- * import { useLive } from '@fluxstack/live-vue'
+ * import { useLive } from '@fluxstack/live/vue'
  *
  * const { state, call, connected, error } = useLive('Counter', {
  *   count: 0,
@@ -330,9 +330,9 @@ export type {
   LiveAuthSource,
   LiveErrorCode,
   AnyLiveErrorCode,
-} from '@fluxstack/live-client'
+} from '@fluxstack/live/client'
 
-export type { RoomHandle, RoomPerson } from '@fluxstack/live-client'
+export type { RoomHandle, RoomPerson } from '@fluxstack/live/client'
 
 // Erros com código
-export { LiveError, isLiveError } from '@fluxstack/live-client'
+export { LiveError, isLiveError } from '@fluxstack/live/client'

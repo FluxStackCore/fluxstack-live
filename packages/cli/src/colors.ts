@@ -1,4 +1,4 @@
-// @fluxstack/live-cli — ANSI color helpers
+// @fluxstack/live/cli — ANSI color helpers
 
 export const C = {
   reset: '\x1b[0m',

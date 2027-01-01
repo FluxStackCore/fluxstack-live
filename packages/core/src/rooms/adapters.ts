@@ -2,7 +2,7 @@
 //
 // Pluggable interfaces for room storage and cross-instance pub/sub.
 // Default: InMemoryRoomAdapter (single-instance, no external dependencies).
-// Optional: RedisRoomAdapter via @fluxstack/live-redis (horizontal scaling).
+// Optional: RedisRoomAdapter via @fluxstack/live/redis (horizontal scaling).
 
 /**
  * Adapter for room state storage.

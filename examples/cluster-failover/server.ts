@@ -11,8 +11,8 @@ import { readFileSync } from 'fs'
 import { resolve, dirname } from 'path'
 import Redis from 'ioredis'
 import { LiveServer } from '@fluxstack/live'
-import { ElysiaTransport } from '@fluxstack/live-elysia'
-import { RedisClusterAdapter } from '@fluxstack/live-redis'
+import { ElysiaTransport } from '@fluxstack/live/elysia'
+import { RedisClusterAdapter } from '@fluxstack/live/redis'
 import { SharedCounter } from './components/SharedCounter'
 
 const PORT = parseInt(process.env.SERVER_PORT || '3001', 10)
