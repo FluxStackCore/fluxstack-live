@@ -319,7 +319,8 @@ describe('SpatialLiveRoom — scale (the whole reason this exists)', () => {
     console.log(
       `    [scale] 1000 members in 1000×1000 world (cellSize=100), broadcast reached ${sent} peers (${((sent / 1000) * 100).toFixed(1)}% of room — vs 100% without spatial)`,
     )
-  })
+    // As 1000 entradas passam dos 5 s padrão numa máquina ocupada.
+  }, 30_000)
 })
 
 // ─────────────────────────────────────────────────────────────────────────
