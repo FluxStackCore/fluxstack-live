@@ -190,10 +190,17 @@ export interface LiveServerOptions {
    *  When set, connections from unlisted origins are rejected.
    *  Example: ['https://myapp.com', 'http://localhost:3000'] */
   allowedOrigins?: string[] | undefined
-  /** Optional cross-instance pub/sub adapter for horizontal scaling (e.g. Redis).
-   *  When provided, room events, state changes, and membership are propagated
-   *  across server instances. Without this, rooms are local to the current instance. */
+  /** Optional cross-instance pub/sub adapter (e.g. Redis). When provided, servers share who is in each room
+   *  (`static presence`). Room events, state changes and membership are published, but by themselves do not
+   *  reach the members on other instances: see `relayRoomEvents`. */
   roomPubSub?: IRoomPubSubAdapter | undefined
+  /** With `roomPubSub`: `emit()` in a room also reaches the browsers and the `.on()` handlers on the other servers that
+   *  have this option on. Default: false.
+   *
+   *  `onEvent` runs only where the event was emitted. Each component runs its own `.on()` handlers, on every server.
+   *  Only events cross: the room state, `memberCount` and `maxMembers` remain of each server. There is no order between
+   *  events of different servers, and what is sent while the adapter reconnects may be lost. */
+  relayRoomEvents?: boolean | undefined
   /** Optional cluster adapter for cross-instance component synchronization.
    *  When provided, singleton components are coordinated across instances,
    *  component state is mirrored to a shared store (Redis), and actions on
@@ -262,7 +269,12 @@ export class LiveServer {
 
     // Create all singletons
     this.roomEvents = new RoomEventBus()
-    this.roomManager = new LiveRoomManager(this.roomEvents, options.roomPubSub)
+    this.roomManager = new LiveRoomManager(this.roomEvents, options.roomPubSub, {
+      relayEvents: options.relayRoomEvents,
+    })
+    if (options.relayRoomEvents && !options.roomPubSub) {
+      logWarn('[live] relayRoomEvents does nothing without roomPubSub: pass an adapter, like RedisRoomAdapter.')
+    }
     this.authManager = new LiveAuthManager()
     this.stateSignature = new StateSignatureManager(options.stateSignature)
     this.performanceMonitor = new PerformanceMonitor(options.performance)

@@ -230,6 +230,8 @@ export interface ExpressLiveOptions extends ExpressTransportOptions {
   clientPath?: string | false
   /** Optional cross-instance pub/sub adapter for horizontal room scaling (e.g. RedisRoomAdapter). */
   roomPubSub?: import('@fluxstack/live').LiveServerOptions['roomPubSub']
+  /** With `roomPubSub`: room events reach the members on other servers. Defaults to false. */
+  relayRoomEvents?: import('@fluxstack/live').LiveServerOptions['relayRoomEvents']
   /** Optional cluster adapter for cross-instance singleton coordination (e.g. RedisClusterAdapter). */
   cluster?: import('@fluxstack/live').LiveServerOptions['cluster']
 }
@@ -305,6 +307,7 @@ export async function expressLive(app: Express, options: ExpressLiveOptions = {}
     debug,
     clientPath,
     roomPubSub,
+    relayRoomEvents,
     cluster,
     ...transportOpts
   } = options
@@ -325,6 +328,7 @@ export async function expressLive(app: Express, options: ExpressLiveOptions = {}
     fileUpload,
     debug,
     roomPubSub,
+    relayRoomEvents,
     cluster,
   })
 
@@ -388,6 +392,7 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
       debug,
       clientPath: _,
       roomPubSub,
+      relayRoomEvents,
       cluster,
       ...transportOpts
     } = options
@@ -405,6 +410,7 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
         fileUpload,
         debug,
         roomPubSub,
+        relayRoomEvents,
         cluster,
       })
       middleware.liveServer = liveServer

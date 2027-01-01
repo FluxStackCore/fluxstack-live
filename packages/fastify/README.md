@@ -66,7 +66,7 @@ await app.listen({ port: 3000 })
 
 The `LiveServer` is in `app.liveServer`. If you prefer a function, `const { liveServer } = await fastifyLive(app, options)` does the same.
 
-Both accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `cluster` and `debug`. For a list of classes, wire it by hand as in the first example.
+Both accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `relayRoomEvents`, `cluster` and `debug`. For a list of classes, wire it by hand as in the first example.
 
 ## Links
 

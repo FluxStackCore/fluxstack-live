@@ -95,8 +95,11 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
   private prefix: string
   private stateTtl: number
   private instanceId: string
-  private handlers = new Map<string, Set<(event: string, data: unknown) => void>>()
-  private subscribed = new Set<string>()
+  /** By room. `ready` is the answer of Redis to the subscription. */
+  private listening = new Map<
+    string,
+    { handlers: Set<(event: string, data: unknown) => void>; ready: Promise<unknown> }
+  >()
   private started = false
   /** Rooms of this server that have something saved. `saved` is false when a write failed. */
   private openRooms = new Map<string, { life: string; saved: boolean }>()
@@ -125,7 +128,7 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
         if (msg.origin === this.instanceId) return
 
         const roomId = msg.roomId
-        const roomHandlers = this.handlers.get(roomId)
+        const roomHandlers = this.listening.get(roomId)?.handlers
         if (!roomHandlers || roomHandlers.size === 0) return
 
         switch (msg.type) {
@@ -196,29 +199,30 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
   }
 
   async subscribe(roomId: string, handler: (event: string, data: unknown) => void): Promise<() => void> {
-    // Track handler
-    let roomHandlers = this.handlers.get(roomId)
-    if (!roomHandlers) {
-      roomHandlers = new Set()
-      this.handlers.set(roomId, roomHandlers)
-    }
-    roomHandlers.add(handler)
-
-    // Subscribe to Redis channel if first handler for this room
     const ch = this.channel(roomId)
-    if (!this.subscribed.has(ch)) {
-      this.subscribed.add(ch)
-      await this.subscriber.subscribe(ch)
+    let room = this.listening.get(roomId)
+    if (!room) {
+      room = { handlers: new Set(), ready: this.subscriber.subscribe(ch) }
+      this.listening.set(roomId, room)
     }
+    const { handlers, ready } = room
+    handlers.add(handler)
 
-    // Return unsubscribe function
+    // Forget the room with its last handler. Another `subscribe()` may already have replaced it.
+    const remove = (): boolean => {
+      handlers.delete(handler)
+      if (handlers.size > 0 || this.listening.get(roomId)?.handlers !== handlers) return false
+      return this.listening.delete(roomId)
+    }
+    try {
+      await ready
+    } catch (err) {
+      // The next call tries again.
+      remove()
+      throw err
+    }
     return () => {
-      roomHandlers!.delete(handler)
-      if (roomHandlers!.size === 0) {
-        this.handlers.delete(roomId)
-        this.subscribed.delete(ch)
-        this.subscriber.unsubscribe(ch).catch(() => {})
-      }
+      if (remove()) this.subscriber.unsubscribe(ch).catch(() => {})
     }
   }
 
@@ -344,11 +348,9 @@ export class RedisRoomAdapter implements IRoomPubSubAdapter {
    * Graceful shutdown: unsubscribe from all channels and disconnect subscriber.
    */
   async shutdown(): Promise<void> {
-    if (this.subscribed.size > 0) {
-      await this.subscriber.unsubscribe(...this.subscribed).catch(() => {})
-    }
-    this.handlers.clear()
-    this.subscribed.clear()
+    const channels = [...this.listening.keys()].map((roomId) => this.channel(roomId))
+    this.listening.clear()
+    if (channels.length > 0) await this.subscriber.unsubscribe(...channels).catch(() => {})
     this.subscriber.disconnect()
   }
 }

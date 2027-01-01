@@ -122,6 +122,22 @@ limite de tamanho, no Redis nem no que um `onDestroy` salve.
   por membro (31 KB na sala toda); 50 digitando juntos, um quadro de 0,8 KB por membro. Como lista no estado da sala, cada
   uma dessas mudanças mandaria a lista inteira a cada membro: 19 KB em msgpack, 9 MB na sala.
 
+### 1.6.3 Eventos entre servidores — `RoomEventRelay.ts` (#59, primeiro passo)
+
+`relayRoomEvents: true` com `roomPubSub`; desligado por padrão. Um `emit()` chega aos navegadores e aos `.on()` dos membros
+nos outros servidores com a opção ligada, uma vez, na ordem de quem emitiu.
+
+- **Canal próprio:** `$events:class:<sala>` ou `$events:plain:<sala>`, só com `publish`/`subscribe` do adapter. O canal da
+  sala continua igual; nele, um evento chamado `$state:update` se confunde com uma mudança de estado. Nome iniciado por `$`
+  não sai nem é aceito.
+- **`class`/`plain`:** um servidor sem a classe registrada abre o mesmo id como sala comum, onde qualquer um entra e emite.
+  Elas não se ouvem.
+- **`onEvent`** roda só onde o evento foi emitido. Os `.on()` rodam em todos: cada um é de um componente.
+- **Entrada:** espera a assinatura, no máximo 2 s. Recusada, é tentada a cada 5 s enquanto a sala está aberta.
+- **Não faz:** estado, `$sub:join`/`$sub:leave`, `memberCount` e `maxMembers` (por servidor); ordem entre servidores; entrega
+  do que foi emitido enquanto o Redis reconecta; `emitToRoomMembers` (salas espaciais). Quem é dono do estado segue em
+  aberto.
+
 ### 1.7 `WsSendBatcher` — `WsSendBatcher.ts`
 
 Acumula por-WS em `queueMicrotask`. `flushAll` envia JSON array `[msg1,...]` por WS.

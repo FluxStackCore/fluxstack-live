@@ -166,9 +166,10 @@ const server = new LiveServer({
   transport: new ElysiaTransport(app),
   cluster: new RedisClusterAdapter({ redis }),
   roomPubSub: new RedisRoomAdapter({ redis }),
+  relayRoomEvents: true, // room events reach members on other servers; default false
 })
 ```
 
-Handles singleton ownership (atomic claim), action forwarding, state delta broadcasting, and failover recovery. No changes to components or client code.
+Handles singleton ownership (atomic claim), action forwarding, state delta broadcasting, and failover recovery. No changes to components or client code. Room presence crosses servers with `roomPubSub`, and room events with `relayRoomEvents`; room state does not: each server has its own.
 
 ## For complete API reference, see llms-full.txt

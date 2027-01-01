@@ -4,7 +4,7 @@
 
 One server owns the instance. The others forward actions to it through Redis and pass the state changes on to their own clients.
 
-> **Experimental.** Known limit: **room events and state do not cross instances.** They are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server. Presence (`static presence` on a room) does cross. A single server is not affected by this.
+> **Experimental.** Known limit: **room state does not cross instances**, each server has its own. If a room uses its state, route all its members to the same server. Presence (`static presence` on a room) does cross, and events do [if you ask for it](#room-events-between-servers). A single server is not affected by this.
 
 ## Install
 
@@ -50,12 +50,40 @@ Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 
 ## The two adapters
 
-| Adapter               | `LiveServer` option | Purpose                                                    |
-| --------------------- | ------------------- | ---------------------------------------------------------- |
-| `RedisClusterAdapter` | `cluster`           | Singleton coordination, state mirroring, action forwarding |
-| `RedisRoomAdapter`    | `roomPubSub`        | Shares room presence; publishes events, membership, state  |
+| Adapter               | `LiveServer` option | Purpose                                                     |
+| --------------------- | ------------------- | ----------------------------------------------------------- |
+| `RedisClusterAdapter` | `cluster`           | Singleton coordination, state mirroring, action forwarding  |
+| `RedisRoomAdapter`    | `roomPubSub`        | Shares room presence and, if asked, events; keeps the state |
 
-`RedisRoomAdapter` shares who is in each room between servers. Events, membership and state are only published: members on other instances are not notified. If another process needs the events, call `adapter.subscribe()` there yourself. The two adapters can be used together, each created with `{ redis }`.
+`RedisRoomAdapter` shares who is in each room between servers. Events, membership and state are published, but by themselves do not reach the members on other instances. If another process needs them, call `adapter.subscribe()` there yourself. The two adapters can be used together, each created with `{ redis }`.
+
+## Room events between servers
+
+Off by default. Turn it on in every server:
+
+```ts
+const live = new LiveServer({
+  transport: new ElysiaTransport(app),
+  rooms: [ChatRoom],
+  roomPubSub: new RedisRoomAdapter({ redis }),
+  relayRoomEvents: true,
+})
+```
+
+`emit()` in a room then reaches the browsers and the `.on()` handlers of its members on the other servers, once each, in the order of the server that sent it, from the moment `join()` finishes.
+
+- **`onEvent` runs only on the server that emitted**, so what it saves is saved once. `.on()` handlers belong to a component and run on every server: one that writes to a database writes once per component.
+- **The room must be open on the server that emits**, as before: `emit()` in a room with no members there goes nowhere.
+- **Events travel as JSON**: a `Date` arrives as text, and a `Uint8Array` does not arrive as one.
+- Names that start with `$` belong to the framework and do not cross. Neither does `emitNearby()` of spatial rooms, except for a member without a position, whose event goes to everyone.
+- A room with a `LiveRoom` class on one server and without it on another, with the same id, do not hear each other. Register the same classes everywhere.
+
+What it does **not** do:
+
+- **State.** `setState()` stays on its server, also in `emitWithState()`: put in the event what the others need, instead of pointing to `room.state`.
+- **Counting.** `memberCount`, `maxMembers` and the join and leave notices are of one server. For who is in the room, use `static presence`.
+- **One order for everybody.** Two servers that emit at the same time may be seen in a different order by each member.
+- **Delivery while Redis reconnects.** What is sent in the meantime is lost or arrives late, and is not sent again. If Redis does not answer, joining a room waits up to 2 seconds and goes on without the events of the other servers, which start to arrive when Redis is back.
 
 ## Room state kept in Redis
 
@@ -135,11 +163,12 @@ The new owner is a new instance with the saved state: `onMount()` runs again, an
 
 `RedisRoomAdapter`:
 
-| Key                                     | Expiry     | Content                                                                                       |
-| --------------------------------------- | ---------- | --------------------------------------------------------------------------------------------- |
-| `{prefix}fields:{roomId}`               | `stateTtl` | Hash: `f:{field}` is a field of the state, as JSON; `w:{instanceId}` a server that changes it |
-| `{prefix}ch:{roomId}` (pub/sub)         |            | Channel of the events, membership and state changes of a room                                 |
-| `{prefix}server:{instanceId}` (pub/sub) |            | Nothing is sent: being subscribed tells the others that the server is running                 |
+| Key                                                    | Expiry     | Content                                                                                       |
+| ------------------------------------------------------ | ---------- | --------------------------------------------------------------------------------------------- |
+| `{prefix}fields:{roomId}`                              | `stateTtl` | Hash: `f:{field}` is a field of the state, as JSON; `w:{instanceId}` a server that changes it |
+| `{prefix}ch:{roomId}` (pub/sub)                        |            | Channel of the events, membership and state changes of a room                                 |
+| `{prefix}ch:$events:{class\|plain}:{roomId}` (pub/sub) |            | Channel of `relayRoomEvents`                                                                  |
+| `{prefix}server:{instanceId}` (pub/sub)                |            | Nothing is sent: being subscribed tells the others that the server is running                 |
 
 ## Another backend
 

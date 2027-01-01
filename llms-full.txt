@@ -167,9 +167,13 @@ interface LiveServerOptions {
    *  When set, connections from unlisted origins are rejected.
    *  Example: ['https://myapp.com', 'http://localhost:3000'] */
   allowedOrigins?: string[]
-  /** Cross-instance pub/sub adapter for horizontal scaling (e.g. Redis).
-   *  Without this, rooms are local to the current instance. */
+  /** Cross-instance pub/sub adapter (e.g. Redis). Servers share who is in each room (`static presence`).
+   *  Room state does not cross instances; events do with `relayRoomEvents`. */
   roomPubSub?: IRoomPubSubAdapter
+  /** With `roomPubSub`: `emit()` in a room also reaches the browsers and `.on()` handlers on other servers that have
+   *  it on. Default: false. `onEvent` runs only on the emitting server. Does not cover state, memberCount, maxMembers,
+   *  order between servers, or delivery while Redis reconnects. */
+  relayRoomEvents?: boolean
   /** Cluster adapter for cross-instance singleton coordination (e.g. Redis).
    *  When provided, singleton components are coordinated across instances. */
   cluster?: IClusterAdapter
@@ -727,7 +731,7 @@ High-level room manager used by LiveServer. Manages room membership, state, and 
 
 ```typescript
 class LiveRoomManager {
-  constructor(roomEvents: RoomEventBus, pubsub?: IRoomPubSubAdapter)
+  constructor(roomEvents: RoomEventBus, pubsub?: IRoomPubSubAdapter, options?: { relayEvents?: boolean })
 
   /** Component joins a room. Creates room if it doesn't exist. */
   async joinRoom<TState = Record<string, unknown>>(componentId: string, roomId: string, ws: GenericWebSocket, initialState?: TState, options?: RoomJoinOptions, joinContext?: RoomJoinExtra): Promise<RoomJoinOutcome<TState>>
@@ -1800,7 +1804,7 @@ await app.listen({ port: 3000 })
 
 ## Redis Adapter
 
-Optional package for horizontal scaling. Provides cross-instance room event propagation and state persistence via Redis pub/sub:
+Optional package for horizontal scaling. Shares room presence between servers, carries room events (with `relayRoomEvents: true`) and keeps the state of each room:
 
 ```typescript
 import { RedisRoomAdapter } from '@fluxstack/live-redis'
@@ -1856,7 +1860,9 @@ await server.start()
 
 **How it works:**
 - Each server instance gets a unique `instanceId`
-- Room events, state changes, and membership changes are published to Redis channels
+- Room events, state changes, and membership changes are published to Redis channels. Presence crosses servers; events
+  reach the members on other servers only with `relayRoomEvents: true` in `LiveServer`
+- Room state, `memberCount` and `maxMembers` are of each server: if a room uses its state, route its members to one server
 - Messages from the same instance are filtered out (echo prevention)
 - Room state is persisted in Redis with configurable TTL, each top-level field whole. Nothing reads it by itself: call
   `getPersistedState(this.id)` in `onCreate` and pass the result to `setState()` to restore a room

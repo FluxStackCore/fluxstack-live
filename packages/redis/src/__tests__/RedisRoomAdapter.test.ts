@@ -4,7 +4,7 @@
 // Requires Docker Redis on port 16379:
 //   docker run -d --name fluxstack-test-redis -p 16379:6379 redis:7-alpine
 
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import Redis from 'ioredis'
 import { RedisRoomAdapter } from '../RedisRoomAdapter'
 import { REDIS_TEST_PORT, redisAvailable } from './redis-available'
@@ -141,6 +141,45 @@ describe.skipIf(!REDIS_UP)('RedisRoomAdapter', () => {
       expect(received1.length).toBe(1)
       expect(received2.length).toBe(1)
 
+      await adapter2.shutdown()
+      redis2.disconnect()
+    })
+  })
+
+  describe('subscribe: failures and overlapping calls', () => {
+    it('should make every caller wait for the subscription, and try again after a failure', async () => {
+      const { subscriber } = adapter as unknown as { subscriber: Redis }
+      const real = subscriber.subscribe.bind(subscriber)
+      let fail = (_: Error) => {}
+      const spy = vi.spyOn(subscriber, 'subscribe').mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      const received: unknown[] = []
+      const first = adapter.subscribe('room-1', (_event, data) => received.push(data))
+      const second = adapter.subscribe('room-1', (_event, data) => received.push(data))
+      fail(new Error('down'))
+      await expect(first).rejects.toThrow('down')
+      await expect(second).rejects.toThrow('down')
+
+      spy.mockImplementation(real as typeof subscriber.subscribe)
+      await adapter.subscribe('room-1', (_event, data) => received.push(data))
+      const redis2 = redis.duplicate()
+      const adapter2 = new RedisRoomAdapter({ redis: redis2, prefix: 'test:room:' })
+      await adapter2.publish('room-1', 'test', 1)
+      await vi.waitFor(() => expect(received).toEqual([1]))
+      await adapter2.shutdown()
+      redis2.disconnect()
+    })
+
+    it('should not remove a newer listener when unsubscribe is called twice', async () => {
+      const received: unknown[] = []
+      const unsubscribe = await adapter.subscribe('room-1', () => {})
+      unsubscribe()
+      await adapter.subscribe('room-1', (_event, data) => received.push(data))
+      unsubscribe()
+
+      const redis2 = redis.duplicate()
+      const adapter2 = new RedisRoomAdapter({ redis: redis2, prefix: 'test:room:' })
+      await adapter2.publish('room-1', 'test', 1)
+      await vi.waitFor(() => expect(received).toEqual([1]))
       await adapter2.shutdown()
       redis2.disconnect()
     })

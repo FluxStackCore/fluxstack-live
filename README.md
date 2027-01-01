@@ -229,7 +229,7 @@ const server = new LiveServer({
 })
 ```
 
-> **Known limit:** rooms do not cross instances. Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server. A single server is not affected by this.
+> **Known limit:** the state of a room does not cross instances: each server has its own. Events do, if you ask for it, with `roomPubSub` and `relayRoomEvents: true`; the list of who is in the room does with `roomPubSub`. If a room uses its state, route all its members to the same server. A single server is not affected by this.
 
 How ownership, failover and the Redis keys work, and every option, is in [live-redis](./packages/redis/README.md). For another backend, implement `IClusterAdapter`.
 

@@ -14,6 +14,7 @@ import type { AnyLiveRoom, LiveRoom, LiveRoomClass, LiveRoomOptions, RoomLeaveCo
 import type { LiveRoomManagerInterface, RoomJoinExtra, RoomJoinOptions, RoomJoinOutcome } from '../component/context'
 import { RoomRegistry } from './RoomRegistry'
 import { RoomPresence, type PresencePerson } from './RoomPresence'
+import { RoomEventRelay } from './RoomEventRelay'
 import type { LiveAuthSession } from '../auth/types'
 import {
   resolveCodec,
@@ -149,6 +150,8 @@ interface Room {
   entering: Map<string, PendingEntry>
   /** Quem está na sala, quando a classe tem `static presence`. */
   presence?: RoomPresence
+  /** Eventos de e para os outros servidores, com `relayEvents`. */
+  relay?: RoomEventRelay
   /** Já teve algum membro (senão, some assim que a última entrada é recusada). */
   used?: boolean
   /** O estado atual tem dados gravados pelo cliente. */
@@ -217,10 +220,12 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * @param pubsub - Optional cross-instance pub/sub adapter (e.g. Redis).
    *                 When provided, room events/state/membership are propagated
    *                 to other server instances in the background.
+   * @param options.relayEvents - Deliver here the events emitted in the same room on other servers.
    */
   constructor(
     private roomEvents: RoomEventBus,
     private pubsub?: IRoomPubSubAdapter,
+    private options: { relayEvents?: boolean | undefined } = {},
   ) {}
 
   /**
@@ -308,6 +313,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     }
 
     this.rooms.set(roomId, room)
+    if (this.pubsub && this.options.relayEvents) room.relay = this.createRelay(room, this.pubsub)
     liveLog('rooms', componentId, `Room '${roomId}' created`)
 
     // onCreate runs BEFORE the first onJoin so the first member sees any state
@@ -351,6 +357,35 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     )
   }
 
+  /**
+   * O que foi emitido em outro servidor chega aos navegadores e aos `.on()` daqui. `onEvent` não roda de novo: costuma
+   * gravar alguma coisa, e já rodou onde o evento foi emitido.
+   */
+  private createRelay(room: Room, pubsub: IRoomPubSubAdapter): RoomEventRelay {
+    const roomId = room.id
+    const deliver = (event: string, data: unknown) => {
+      const now = Date.now()
+      room.lastActivity = now
+      this.roomEvents.emit('room', roomId, event, data)
+      this.broadcastToRoom(roomId, { type: 'ROOM_EVENT', componentId: '', roomId, event, data, timestamp: now })
+    }
+    return new RoomEventRelay(
+      roomId,
+      room.instance !== undefined,
+      pubsub,
+      // A conexão do adapter pode ter sido aberta no pedido de alguém.
+      (event, data) => outsideRequests(() => deliver(event, data)),
+      (problem) => {
+        // Com o Redis fora do ar, todas as salas falham juntas: um aviso só.
+        if (problem && !this.relayDown) {
+          warnRoom(`Room '${roomId}' gets no events from other servers for now: ${problem}. It will keep trying.`)
+        }
+        this.relayDown = problem !== undefined
+      },
+    )
+  }
+  private relayDown = false
+
   /** O que um membro recebe ao entrar: o estado e, se a sala tem, quem está nela. */
   joinedState(componentId: string, roomId: string): Record<string, unknown> {
     const room = this.rooms.get(roomId)
@@ -371,9 +406,12 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     })
   }
 
-  /** O servidor vai desligar: avisa os outros, que esperam a volta de quem estava aqui. */
+  /** O servidor vai desligar: avisa os outros, que esperam a volta de quem estava aqui, e para de escutá-los. */
   closePresence(): void {
-    for (const room of this.rooms.values()) room.presence?.close()
+    for (const room of this.rooms.values()) {
+      room.presence?.close()
+      room.relay?.close()
+    }
   }
 
   /**
@@ -442,6 +480,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       room.failure = 'Room initialization timed out'
       this.dropRoom(room)
     }
+    if (waits && room.relay?.ready) await room.relay.ready
     if (room.failure) return reject(room.failure)
 
     // Membership bag: threaded into onJoin and attached to the RoomMember, so
@@ -599,6 +638,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
   private dropRoom(room: Room): void {
     clearTimeout(room.emptyTimer)
     room.presence?.close()
+    room.relay?.close()
     if (this.rooms.get(room.id) === room) this.rooms.delete(room.id)
     this.pubsub?.closeRoom?.(room.id, room.life)?.catch(() => {})
   }
@@ -807,6 +847,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
     // 2. Propagate to other instances (fire-and-forget)
     this.pubsub?.publish(roomId, event, data)?.catch(() => {})
+    room.relay?.publish(event, data)
 
     // 3. Broadcast via WebSocket to frontends
     return this.broadcastToRoom(

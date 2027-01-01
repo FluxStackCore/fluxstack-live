@@ -212,6 +212,7 @@ Every member receives the whole list, with the ids of the logged-in users. Keep 
 | `allowedOrigins`                            |                | Sites allowed to connect                                                                                         |
 | `rateLimitMaxTokens`, `rateLimitRefillRate` | `100`, `10`    | Messages per connection: burst, and refill per second                                                            |
 | `cluster`, `roomPubSub`                     |                | [Redis adapters](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/redis#readme) (experimental) |
+| `relayRoomEvents`                           | `false`        | Room events also reach the members on other servers. Needs `roomPubSub`                                          |
 | `debug`                                     | `false`        | Logs                                                                                                             |
 
 ### Finding components by folder

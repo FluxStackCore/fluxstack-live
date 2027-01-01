@@ -134,6 +134,7 @@ const server = new LiveServer({
   rooms: [ChatRoom, CounterRoom],  // fora daqui, a classe só vale a partir do primeiro $room(Classe, id)
   cluster: redisClusterAdapter,    // opcional
   roomPubSub: redisPubSubAdapter,  // opcional
+  relayRoomEvents: true,           // opcional, com roomPubSub: eventos de sala entre servidores (02 §1.6.3)
   allowedOrigins: [...], debug: true,
 })
 server.useAuth(myAuthProvider)

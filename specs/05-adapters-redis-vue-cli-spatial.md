@@ -46,8 +46,9 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
   - A chave venceu, foi apagada ou uma gravação falhou: a mudança seguinte salva o estado inteiro. Se outro servidor
     também grava na sala, só a mudança: o que falhou espera o campo mudar de novo.
   - A chave antiga (`state:{roomId}`, até 0.13.0) não é lida: podia estar com partes faltando (#65).
-- O core só escuta o canal da presença (`$presence:<sala>`, ver `02` §1.6.2). Eventos e estado são publicados e nenhum
-  servidor os lê.
+- O core só escuta os canais da presença (`$presence:<sala>`, ver `02` §1.6.2) e, com `relayRoomEvents`, dos eventos
+  (`$events:…`, `02` §1.6.3). No canal da sala, eventos, membership e estado são publicados e nenhum servidor os lê.
+- `subscribe()`: todos esperam a resposta do Redis; recusada, a próxima chamada tenta de novo.
 
 ### 1.3 Vue 3 — `packages/vue/src/index.ts`
 
