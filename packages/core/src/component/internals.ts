@@ -5,6 +5,7 @@
 // precisa chamá-los; em vez de espalhar `(component as any).onX()`, todo acesso
 // passa por esta interface. NÃO é exportada pelo index do pacote.
 
+import type { GenericWebSocket } from '../transport/types'
 import type { AnyLiveComponent } from './LiveComponent'
 import { EMIT_OVERRIDE_KEY, STATE_DELTA_HOOK_KEY } from './managers/ComponentMessaging'
 import type { ComponentStateManager } from './managers/ComponentStateManager'
@@ -14,6 +15,7 @@ export interface LiveComponentInternals {
   /** Gravável só pelo registry (o id do claim, em quem tem a forma sem estender `LiveComponent`). */
   id: string
   /** Ausente num componente que não estende `LiveComponent` (o registry aceita quem tem a mesma forma). */
+  _showRoomsTo?(ws: GenericWebSocket): void
   _stateManager?: Pick<ComponentStateManager, 'trackLists' | 'forgetSentList' | 'forgetSentLists' | 'checkSentLists'>
   emit(type: string, payload: unknown): void
   onConnect(): void

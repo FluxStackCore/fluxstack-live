@@ -227,6 +227,8 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
   /** Room registry for LiveRoom class lookup. Set by LiveServer. */
   public roomRegistry?: RoomRegistry
   /** Avisa o componente tirado de uma sala: a comum que passou a ter classe, ou a que o recusou depois. Set by LiveServer. */
+  /** As conexões que dividem um componente (singleton). `undefined`: o membro é de uma conexão só. */
+  public connectionsOf?: (componentId: string) => ReadonlyMap<string, GenericWebSocket> | undefined
   public onEvicted?: (componentId: string, roomId: string, reason?: string) => void
 
   /**
@@ -529,7 +531,13 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     this.broadcastState(room, changes)
   }
 
-  private broadcastState(room: Room, state: Record<string, unknown>, exclude?: string, only?: string): void {
+  private broadcastState(
+    room: Room,
+    state: Record<string, unknown>,
+    exclude?: string,
+    only?: string,
+    from?: GenericWebSocket,
+  ): void {
     this.broadcastToRoom(
       room.id,
       {
@@ -542,7 +550,23 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       },
       exclude,
       only,
+      from,
     )
+  }
+
+  /**
+   * Entrega a quem está atrás de um membro: a conexão dele ou, num singleton, todas as que o dividem, menos `except`.
+   * Devolve se chegou a alguém.
+   */
+  private deliver(member: RoomMember, send: (ws: GenericWebSocket) => void, except?: GenericWebSocket): boolean {
+    const shared = this.connectionsOf?.(member.componentId)
+    let reached = false
+    for (const ws of shared?.size ? shared.values() : [member.ws]) {
+      if (ws === except || ws.readyState !== 1) continue
+      send(ws)
+      reached = true
+    }
+    return reached
   }
 
   /**
@@ -1103,7 +1127,14 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * Emit event to all members in a room.
    * For LiveRoom-backed rooms, calls onEvent() hook before broadcasting.
    */
-  emitToRoom(roomId: string, event: string, data: unknown, excludeComponentId?: string): number {
+  emitToRoom(
+    roomId: string,
+    event: string,
+    data: unknown,
+    excludeComponentId?: string,
+    /** O navegador que mandou: num singleton, as outras telas do mesmo componente recebem. */
+    from?: GenericWebSocket,
+  ): number {
     const room = this.rooms.get(roomId)
     if (!room) return 0
 
@@ -1160,6 +1191,8 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         timestamp: now,
       },
       excludeComponentId,
+      undefined,
+      from,
     )
   }
 
@@ -1198,10 +1231,9 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       const tail = buildRoomFrameTail(roomId, event, payload)
       for (const cid of members) {
         const member = room.members.get(cid)
-        if (member?.ws.readyState !== 1) continue
+        if (!member) continue
         const frame = prependMemberHeader(BINARY_ROOM_EVENT, cid, tail)
-        sendBinaryImmediate(member.ws, frame)
-        sent++
+        if (this.deliver(member, (ws) => sendBinaryImmediate(ws, frame))) sent++
       }
     } else {
       // JSON path: build template once, splice componentId per member.
@@ -1212,9 +1244,9 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       const suffix = '",' + jsonBody.slice(1)
       for (const cid of members) {
         const member = room.members.get(cid)
-        if (member?.ws.readyState !== 1) continue
-        queuePreSerialized(member.ws, prefix + cid + suffix)
-        sent++
+        if (!member) continue
+        const text = prefix + cid + suffix
+        if (this.deliver(member, (ws) => queuePreSerialized(ws, text))) sent++
       }
     }
     return sent
@@ -1252,12 +1284,13 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     roomId: string,
     updates: unknown,
     excludeComponentId?: string,
+    from?: GenericWebSocket,
   ): Record<string, unknown> | null {
     const safe = this.filterClientRoomStateKeys(updates)
     const room = this.rooms.get(roomId)
     if (room) room.clientState = true
-    if (room?.shared) return this.writeShared(room, room.shared, safe, excludeComponentId, true)
-    return this.setRoomState(roomId, safe, excludeComponentId)
+    if (room?.shared) return this.writeShared(room, room.shared, safe, excludeComponentId, true, from)
+    return this.setRoomState(roomId, safe, excludeComponentId, from)
   }
 
   /** A cópia visível muda já; o lugar desta escrita entre as dos outros servidores vem depois, do Redis. */
@@ -1267,6 +1300,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     updates: object,
     excludeComponentId?: string,
     client = false,
+    from?: GenericWebSocket,
   ): Record<string, unknown> | null {
     if (this.isMuted(room.id)) return null
     // No `onCreate`: o estado é semeado uma vez só, pelo servidor que abriu a sala primeiro.
@@ -1275,7 +1309,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     const changes = shared.write(updates, { client, seed }, (delta) => this.assertStateFits(room, delta))
     if (!changes) return null
     room.lastActivity = Date.now()
-    this.broadcastState(room, changes, excludeComponentId)
+    this.broadcastState(room, changes, excludeComponentId, undefined, from)
     return changes
   }
 
@@ -1313,7 +1347,12 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * When disabled, uses shallow diff (reference equality) like classic behavior.
    * Returns what changed, as sent to the members, or `null`.
    */
-  setRoomState(roomId: string, updates: object, excludeComponentId?: string): Record<string, unknown> | null {
+  setRoomState(
+    roomId: string,
+    updates: object,
+    excludeComponentId?: string,
+    from?: GenericWebSocket,
+  ): Record<string, unknown> | null {
     const room = this.rooms.get(roomId)
     if (!room) return null
     if (room.shared) return this.writeShared(room, room.shared, updates, excludeComponentId)
@@ -1360,6 +1399,8 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         timestamp: now,
       },
       excludeComponentId,
+      undefined,
+      from,
     )
     return actualChanges
   }
@@ -1395,6 +1436,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     message: RoomBroadcastFrame,
     excludeComponentId?: string,
     onlyComponentId?: string,
+    from?: GenericWebSocket,
   ): number {
     const room = this.rooms.get(roomId)
     if (!room || room.members.size === 0) return 0
@@ -1410,12 +1452,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       const tail = buildRoomFrameTail(roomId, event, payload)
 
       for (const [memberComponentId, member] of room.members) {
-        if (memberComponentId === excludeComponentId) continue
+        const isSender = memberComponentId === excludeComponentId
+        if (isSender && !from) continue
         if (onlyComponentId !== undefined && memberComponentId !== onlyComponentId) continue
-        if (member.ws.readyState !== 1) continue
         const frame = prependMemberHeader(frameType, memberComponentId, tail)
-        sendBinaryImmediate(member.ws, frame)
-        sent++
+        if (this.deliver(member, (ws) => sendBinaryImmediate(ws, frame), isSender ? from : undefined)) sent++
       }
     } else {
       // JSON text path: serialize once without componentId, then splice per member
@@ -1428,11 +1469,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       const suffix = '",' + jsonBody.slice(1) // skip the opening brace of rest
 
       for (const [memberComponentId, member] of room.members) {
-        if (memberComponentId === excludeComponentId) continue
+        const isSender = memberComponentId === excludeComponentId
+        if (isSender && !from) continue
         if (onlyComponentId !== undefined && memberComponentId !== onlyComponentId) continue
-        if (member.ws.readyState !== 1) continue
-        queuePreSerialized(member.ws, prefix + memberComponentId + suffix)
-        sent++
+        const text = prefix + memberComponentId + suffix
+        if (this.deliver(member, (ws) => queuePreSerialized(ws, text), isSender ? from : undefined)) sent++
       }
     }
 

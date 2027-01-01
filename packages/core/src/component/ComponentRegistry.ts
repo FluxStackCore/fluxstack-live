@@ -220,6 +220,8 @@ export class ComponentRegistry {
   private autoDiscoveredComponents = new Map<string, LiveComponentClass>()
   private healthCheckInterval?: ReturnType<typeof setInterval>
   private singletons = new Map<string, LocalSingletonEntry>()
+  /** As conexões de cada singleton daqui, pelo id dele: consultado a cada envio de uma sala. */
+  private readonly connectionsById = new Map<string, LocalSingletonEntry['connections']>()
   private remoteSingletons = new Map<string, RemoteSingletonEntry>()
   /** Com cluster, criar um singleton espera a rede: quem chega no meio aguarda o primeiro. */
   private creatingSingletons = new Map<string, Promise<void>>()
@@ -337,6 +339,7 @@ export class ComponentRegistry {
       for (const ws of connections.values()) ws.data?.components?.delete(instance.id)
       this.cleanupComponent(instance.id)
       this.singletons.delete(componentName)
+      this.connectionsById.delete(instance.id)
       // Para os clientes daqui, a mudança pendente já está em `lastState`. No cluster ela não entra mais.
       singleton.outgoing?.seal()
       this.remoteSingletons.set(componentName, {
@@ -593,6 +596,7 @@ export class ComponentRegistry {
             }),
           )
           internals(existing.instance)._stateManager?.checkSentLists()
+          internals(existing.instance)._showRoomsTo?.(ws)
 
           if (joined) {
             try {
@@ -753,6 +757,7 @@ export class ComponentRegistry {
       const uses = options.adopt?.uses ?? new Map([[connId, 1]])
       this.remoteSingletons.delete(componentName)
       this.singletons.set(componentName, { instance: component, connections, uses })
+      this.connectionsById.set(component.id, connections)
       for (const connection of connections.values()) connection.data.components.set(component.id, component)
       options.registered()
 
@@ -1234,6 +1239,11 @@ export class ComponentRegistry {
     if (!ws.data.components) ws.data.components = new Map()
   }
 
+  /** Quem está olhando um singleton deste servidor; `undefined` se não é um. */
+  singletonConnections(componentId: string): ReadonlyMap<string, GenericWebSocket> | undefined {
+    return this.connectionsById.get(componentId)
+  }
+
   private isSingletonComponent(componentId: string): boolean {
     for (const [, s] of this.singletons) if (s.instance.id === componentId) return true
     return false
@@ -1285,6 +1295,7 @@ export class ComponentRegistry {
         // O que os hooks de saída mudaram ainda é publicado por esta instância.
         singleton.outgoing?.seal()
         this.singletons.delete(name)
+        this.connectionsById.delete(componentId)
         if (this.cluster) {
           const release = this.releaseSingleton(this.cluster, name, componentId, finalState).finally(() => {
             if (this.releasingSingletons.get(name) === release) this.releasingSingletons.delete(name)

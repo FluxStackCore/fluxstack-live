@@ -45,6 +45,7 @@ export interface LiveRoomManagerInterface {
   leaveRoom(componentId: string, roomId: string, leaveReason?: 'leave' | 'disconnect' | 'cleanup'): void | Promise<void>
   cleanupComponent(componentId: string): void | Promise<void>
   replaceConnection?(componentId: string, ws: GenericWebSocket): void
+  connectionsOf?(componentId: string): ReadonlyMap<string, GenericWebSocket> | undefined
   emitToRoom(roomId: string, event: string, data: unknown, excludeComponentId?: string): number
   /** Emit to a specific subset of room members. Used by interest-management plugins. */
   emitToRoomMembers?(roomId: string, members: Iterable<string>, event: string, data: unknown): number

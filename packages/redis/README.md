@@ -6,7 +6,7 @@
 
 One server owns the instance. The others forward actions to it through Redis and pass the state changes on to their own clients.
 
-> **Experimental.** Known limit: **room state does not cross instances**, each server has its own. If a room uses its state, route all its members to the same server. Presence (`static presence` on a room) does cross, and events do [if you ask for it](#room-events-between-servers). A single server is not affected by this.
+> **Experimental.** Rooms cross servers only if you ask: their [events](#room-events-between-servers) and their [state](#room-state-between-servers) are two options, off by default. Presence (`static presence` on a room) always crosses. Known limit: **a singleton that joins a room** passes what the room sends only to the people on the server that owns the singleton.
 
 ## Install
 

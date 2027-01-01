@@ -354,12 +354,26 @@ export class ComponentRoomProxy {
     return inside
   }
 
-  private notifyClient(type: 'ROOM_JOINED' | 'ROOM_LEFT', roomId: string, data: Record<string, unknown>): void {
+  private notifyClient(
+    type: 'ROOM_JOINED' | 'ROOM_LEFT',
+    roomId: string,
+    data: Record<string, unknown>,
+    only?: GenericWebSocket,
+  ): void {
     const event = type === 'ROOM_JOINED' ? '$room:joined' : '$room:left'
-    sendImmediate(
-      this.ws,
-      JSON.stringify({ type, componentId: this.componentId, roomId, event, data, timestamp: Date.now() }),
-    )
+    const text = JSON.stringify({ type, componentId: this.componentId, roomId, event, data, timestamp: Date.now() })
+    const shared = this.contextIfAny()?.roomManager.connectionsOf?.(this.componentId)
+    for (const ws of only ? [only] : shared?.size ? shared.values() : [this.ws]) sendImmediate(ws, text)
+  }
+
+  /** Para quem chega a um singleton que já está em salas. */
+  showRoomsTo(ws: GenericWebSocket): void {
+    const roomManager = this.contextIfAny()?.roomManager
+    for (const roomId of this.joinedRooms) {
+      if (!roomManager?.isInRoom(this.componentId, roomId)) continue
+      const state = roomManager.joinedState?.(this.componentId, roomId)
+      this.notifyClient('ROOM_JOINED', roomId, { state }, ws)
+    }
   }
 
   private async enter(

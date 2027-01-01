@@ -265,6 +265,12 @@ Singletons têm uma função `[EMIT_OVERRIDE_KEY]` que substitui o `emit` padrã
 conexões locais (`singleton.connections` Map). Permite que todos os clients de um singleton vejam updates sem precisar
 de room.
 
+**Numa sala, o singleton é um membro só.** `memberCount`, `maxMembers` e a presença contam um, com quantas pessoas ele
+tiver. O que a sala entrega vai a todas as conexões dele (`LiveRoomManager.deliver`, com `connectionsOf`), e quem chega
+recebe um `ROOM_JOINED` de cada sala em que ele já está. Um `ROOM_EMIT` ou `ROOM_STATE_SET` do navegador chega às outras
+telas do mesmo singleton, menos à que mandou. Em cluster, só os clientes do servidor dono: os dos outros servidores
+recebem o estado do singleton, e não as salas dele.
+
 **As mudanças do mesmo tick saem juntas**, como num componente comum. O `STATE_DELTA` é um `SharedDelta`
 (`WsSendBatcher.ts`): o mesmo objeto entra na fila de cada conexão, recebe as mudanças seguintes e vira JSON uma vez, para
 todas, quando a primeira o envia. Vale o valor do fim do tick, e não o do instante da atribuição.

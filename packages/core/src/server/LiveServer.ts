@@ -302,6 +302,7 @@ export class LiveServer {
     this.roomManager.roomRegistry = this.roomRegistry
     this.roomManager.onEvicted = (componentId, roomId, reason) =>
       this.registry.getComponent(componentId)?._evictedFromRoom(roomId, reason)
+    this.roomManager.connectionsOf = (componentId) => this.registry.singletonConnections(componentId)
     if (options.rooms) {
       for (const roomClass of options.rooms) {
         this.roomRegistry.register(roomClass)
@@ -1346,7 +1347,7 @@ export class LiveServer {
           )
           break
         }
-        this.roomManager.emitToRoom(roomId, message.payload.event, message.payload.data, componentId)
+        this.roomManager.emitToRoom(roomId, message.payload.event, message.payload.data, componentId, ws)
         break
       }
       case 'ROOM_STATE_SET': {
@@ -1380,7 +1381,7 @@ export class LiveServer {
         }
         // Use the client-facing variant: filters $-prefix + prototype-pollution
         // keys so the client can't inject server-only fields into shared room state.
-        const changes = this.roomManager.setRoomStateFromClient(roomId, message.payload.state, componentId)
+        const changes = this.roomManager.setRoomStateFromClient(roomId, message.payload.state, componentId, ws)
         // Confirma a quem escreveu (o aviso da sala não vai para ele). Sem `await` no meio: o lugar da
         // resposta na fila da conexão diz quais escritas dos outros vieram antes e quais vieram depois.
         // Clientes até a 0.13.0 não mandam `requestId` aqui, e não recebem nada.

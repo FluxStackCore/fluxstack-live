@@ -419,6 +419,11 @@ export abstract class LiveComponent<
     return this._roomProxyManager.wasAsked(roomId)
   }
 
+  /** @internal - Alguém passou a olhar este singleton: as salas em que ele já está. */
+  public _showRoomsTo(ws: GenericWebSocket): void {
+    this._roomProxyManager.showRoomsTo(ws)
+  }
+
   /** @internal - A conexão `from` saiu de um singleton que continua: as salas dele seguem por `to`. */
   public _replaceConnection(from: GenericWebSocket, to: GenericWebSocket): void {
     if (this.ws !== from) return
