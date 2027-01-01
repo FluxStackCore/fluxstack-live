@@ -440,7 +440,10 @@ export class LiveConnection {
     return generateId()
   }
 
-  /** Conecta usando o transporte configurado. */
+  /**
+   * Opens the connection, now and with a new count of attempts: it also replaces a retry that is
+   * waiting, and starts again after `maxReconnectAttempts`. Does nothing while connecting or connected.
+   */
   connect(): void {
     if (this.transport?.isConnecting) {
       this.log('Already connecting, skipping...')
@@ -450,6 +453,14 @@ export class LiveConnection {
       this.log('Already connected, skipping...')
       return
     }
+    this.cancelRetries()
+    this.reconnectAttempts = 0
+    this.openConnection()
+  }
+
+  /** O que `connect()` e cada tentativa automática fazem; só o primeiro recomeça a contagem. */
+  private openConnection(): void {
+    if (this.transport?.isConnecting || this.transport?.isOpen) return
 
     // Reconectar (manual, online, visibility, ou auto) limpa a flag de
     // fechamento intencional — a partir daqui quedas voltam a reconectar.
@@ -640,14 +651,7 @@ export class LiveConnection {
     // reconexão automática (senão, com retry infinito, o disconnect manual
     // ficaria reconectando pra sempre). reconnect()/connect() limpam a flag.
     this.intentionalClose = true
-    if (this.reconnectTimeout) {
-      clearTimeout(this.reconnectTimeout)
-      this.reconnectTimeout = null
-    }
-    if (this.manualReconnectTimeout) {
-      clearTimeout(this.manualReconnectTimeout)
-      this.manualReconnectTimeout = null
-    }
+    this.cancelRetries()
     this.stopHeartbeat()
     if (this.transport) {
       const t = this.transport
@@ -655,7 +659,6 @@ export class LiveConnection {
       t.close()
     }
     this.freeStreamSlot()
-    this.reconnectAttempts = this.options.maxReconnectAttempts
     this.setState({
       connected: false,
       connecting: false,
@@ -671,12 +674,18 @@ export class LiveConnection {
   reconnect(): void {
     if (this.destroyed) return
     this.disconnect()
-    this.reconnectAttempts = 0
     this.manualReconnectTimeout = setTimeout(() => {
       this.manualReconnectTimeout = null
       if (this.destroyed) return
       this.connect()
     }, 100)
+  }
+
+  private cancelRetries(): void {
+    if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout)
+    if (this.manualReconnectTimeout) clearTimeout(this.manualReconnectTimeout)
+    this.reconnectTimeout = null
+    this.manualReconnectTimeout = null
   }
 
   private attemptReconnect(): void {
@@ -694,7 +703,9 @@ export class LiveConnection {
       const delay = Math.round(backoff * (0.5 + Math.random()))
       const label = infinite ? `${this.reconnectAttempts}` : `${this.reconnectAttempts}/${max}`
       this.log(`Reconnecting in ${delay}ms... (${label})`)
-      this.reconnectTimeout = setTimeout(() => this.connect(), delay)
+      // Um ouvinte pode ter chamado connect() nesta mesma queda: nunca dois relógios ao mesmo tempo.
+      this.cancelRetries()
+      this.reconnectTimeout = setTimeout(() => this.openConnection(), delay)
     } else {
       this.setState({ error: 'Max reconnection attempts reached' })
       this.dropWaitingLogins()

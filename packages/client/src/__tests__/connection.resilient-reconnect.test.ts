@@ -194,3 +194,122 @@ describe('LiveConnection — reconexão resiliente', () => {
     expect(MockWebSocket.instances.length).toBe(before)
   })
 })
+
+describe('LiveConnection — connect() pedido pelo app (#68)', () => {
+  const sockets = () => MockWebSocket.instances
+  const last = () => sockets()[sockets().length - 1]!
+  const make = (maxReconnectAttempts?: number) =>
+    new LiveConnection({ url: 'ws://test', autoConnect: false, reconnectInterval: 100, maxReconnectAttempts })
+
+  /** Deixa falhar `count` tentativas e devolve quanto cada uma esperou. */
+  function failing(count: number): number[] {
+    const waits: number[] = []
+    for (let i = 0; i < count; i++) {
+      const before = sockets().length
+      last().drop()
+      let waited = 0
+      while (sockets().length === before && waited < 20_000) {
+        vi.advanceTimersByTime(10)
+        waited += 10
+      }
+      waits.push(waited)
+    }
+    return waits
+  }
+
+  it('depois de disconnect(), a primeira falha não esgota o limite', () => {
+    const conn = make(3)
+    conn.connect()
+    last().open()
+    conn.disconnect()
+    conn.connect()
+    expect(failing(3)).toEqual([100, 200, 400])
+    expect(conn.state.error).toBeNull()
+    last().drop()
+    expect(conn.state.error).toBe('Max reconnection attempts reached')
+    expect(sockets()).toHaveLength(5)
+    conn.destroy()
+  })
+
+  it('sem limite, as esperas recomeçam do primeiro intervalo e crescem até 16 s', () => {
+    const conn = make()
+    conn.connect()
+    last().open()
+    conn.disconnect()
+    conn.connect()
+    expect(failing(10)).toEqual([100, 200, 400, 800, 1600, 3200, 6400, 12800, 16000, 16000])
+    conn.destroy()
+  })
+
+  it('depois de esgotar o limite, recomeça a contagem', () => {
+    const conn = make(2)
+    conn.connect()
+    failing(2)
+    last().drop()
+    expect(conn.state.error).toBe('Max reconnection attempts reached')
+    conn.connect()
+    expect(failing(2)).toEqual([100, 200])
+    conn.destroy()
+  })
+
+  it('durante a espera, substitui a tentativa agendada: disconnect() depois dele vale', () => {
+    const conn = make()
+    conn.connect()
+    last().drop()
+    conn.connect()
+    last().drop()
+    conn.disconnect()
+    const before = sockets().length
+    vi.advanceTimersByTime(60_000)
+    expect(sockets()).toHaveLength(before)
+    conn.destroy()
+  })
+
+  it('chamado pelo app dentro do aviso da queda, não deixa um segundo relógio', () => {
+    const conn = make()
+    conn.connect()
+    last().open()
+    const stop = conn.onStateChange((state) => {
+      if (!state.connected && !state.connecting) {
+        stop()
+        conn.connect()
+      }
+    })
+    last().drop()
+    expect(sockets()).toHaveLength(2)
+    last().drop()
+    conn.disconnect()
+    vi.advanceTimersByTime(60_000)
+    expect(sockets()).toHaveLength(2)
+    conn.destroy()
+  })
+
+  it('conectando ou conectado, não abre outra nem mexe na contagem', () => {
+    const conn = make(2)
+    conn.connect()
+    failing(1)
+    conn.connect() // a 2ª tentativa está em andamento
+    expect(sockets()).toHaveLength(2)
+    expect(failing(1)).toEqual([200])
+    last().drop()
+    expect(conn.state.error).toBe('Max reconnection attempts reached')
+
+    conn.connect()
+    last().open()
+    conn.connect()
+    expect(sockets()).toHaveLength(4)
+    conn.destroy()
+  })
+
+  it("depois de disconnect(), 'online' e a volta da aba não conectam", () => {
+    const conn = make()
+    conn.connect()
+    last().open()
+    conn.disconnect()
+    fireWindow('online')
+    fireDocument('visibilitychange')
+    vi.advanceTimersByTime(60_000)
+    expect(sockets()).toHaveLength(1)
+    conn.destroy()
+  })
+})
