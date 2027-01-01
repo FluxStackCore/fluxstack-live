@@ -537,6 +537,8 @@ export class LiveServer {
         type: 'CONNECTION_ESTABLISHED',
         connectionId,
         resumeToken,
+        // O cliente só espera a resposta a um ROOM_STATE_SET de um servidor que a manda.
+        confirmsRoomWrites: true,
       }),
     )
 
@@ -662,7 +664,11 @@ export class LiveServer {
     }
     const str = typeof rawMessage === 'string' ? rawMessage : new TextDecoder().decode(rawMessage as ArrayBuffer)
     if (str.length > maxSize) {
-      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Message too large', code: 'INVALID_MESSAGE' }))
+      const requestId = refusedRequestId(str)
+      sendImmediate(
+        ws,
+        JSON.stringify({ type: 'ERROR', error: 'Message too large', code: 'INVALID_MESSAGE', requestId }),
+      )
       return
     }
 
@@ -699,6 +705,7 @@ export class LiveServer {
                 type: 'ERROR',
                 error: `JSON nesting too deep (max ${depthLimit})`,
                 code: 'INVALID_MESSAGE',
+                requestId: refusedRequestId(str),
               }),
             )
             return
@@ -1353,7 +1360,24 @@ export class LiveServer {
         }
         // Use the client-facing variant: filters $-prefix + prototype-pollution
         // keys so the client can't inject server-only fields into shared room state.
-        this.roomManager.setRoomStateFromClient(roomId, message.payload.state, componentId)
+        const changes = this.roomManager.setRoomStateFromClient(roomId, message.payload.state, componentId)
+        // Confirma a quem escreveu (o aviso da sala não vai para ele). Sem `await` no meio: o lugar da
+        // resposta na fila da conexão diz quais escritas dos outros vieram antes e quais vieram depois.
+        // Clientes até a 0.13.0 não mandam `requestId` aqui, e não recebem nada.
+        if (message.requestId) {
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ROOM_STATE',
+              componentId,
+              roomId,
+              event: '$state:update',
+              data: { state: changes ?? {} },
+              timestamp: Date.now(),
+              requestId: message.requestId,
+            }),
+          )
+        }
         break
       }
       case 'ROOM_STATE_GET': {

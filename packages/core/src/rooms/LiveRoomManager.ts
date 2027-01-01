@@ -936,12 +936,18 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * normal setRoomState. Use this on the path that processes ROOM_STATE_SET
    * messages — server-internal callers should keep using setRoomState
    * directly so they retain full authority over the state shape.
+   *
+   * Returns what really changed (`null`: nothing), to confirm the write to who made it.
    */
-  setRoomStateFromClient(roomId: string, updates: unknown, excludeComponentId?: string): void {
+  setRoomStateFromClient(
+    roomId: string,
+    updates: unknown,
+    excludeComponentId?: string,
+  ): Record<string, unknown> | null {
     const safe = this.filterClientRoomStateKeys(updates)
     const room = this.rooms.get(roomId)
     if (room) room.clientState = true
-    this.setRoomState(roomId, safe, excludeComponentId)
+    return this.setRoomState(roomId, safe, excludeComponentId)
   }
 
   private applyChanges(room: Room, state: Record<string, unknown>, owned: Record<string, unknown>): void {
@@ -976,10 +982,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * Update room state.
    * When deepDiff is enabled (default), deep-diffs plain objects to send only changed fields.
    * When disabled, uses shallow diff (reference equality) like classic behavior.
+   * Returns what changed, as sent to the members, or `null`.
    */
-  setRoomState(roomId: string, updates: object, excludeComponentId?: string): void {
+  setRoomState(roomId: string, updates: object, excludeComponentId?: string): Record<string, unknown> | null {
     const room = this.rooms.get(roomId)
-    if (!room) return
+    if (!room) return null
     const patch = updates as Record<string, unknown>
 
     let actualChanges: Record<string, unknown>
@@ -987,7 +994,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     if (room.deepDiff) {
       // Deep diff: only send fields that actually changed
       const diff = computeDeepDiff(room.state, patch, 0, room.deepDiffDepth)
-      if (diff === null) return // nothing changed
+      if (diff === null) return null // nothing changed
       actualChanges = diff
     } else {
       // Shallow diff: reference equality
@@ -999,7 +1006,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
           hasChanges = true
         }
       }
-      if (!hasChanges) return
+      if (!hasChanges) return null
     }
 
     const owned = toOwned(room.state, actualChanges)
@@ -1024,6 +1031,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       },
       excludeComponentId,
     )
+    return actualChanges
   }
 
   /** A diferença vai para quem escuta; para guardar, vai cada campo alterado inteiro. */

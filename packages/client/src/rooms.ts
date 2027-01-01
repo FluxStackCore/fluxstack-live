@@ -12,6 +12,7 @@ import {
   type OutgoingMessageOf,
 } from './protocol'
 import { applyDelta } from './state'
+import { generateId } from './generateId'
 
 /**
  * Handler de evento de sala. Parâmetro bivariante (truque do método) para que
@@ -268,7 +269,9 @@ export type RoomClientMessage = OutgoingMessageOf<
 
 /** Message from server to client */
 export interface RoomServerMessage {
-  type: 'ROOM_EVENT' | 'ROOM_STATE' | 'ROOM_SYSTEM' | 'ROOM_JOINED' | 'ROOM_LEFT'
+  type: 'ROOM_EVENT' | 'ROOM_STATE' | 'ROOM_SYSTEM' | 'ROOM_JOINED' | 'ROOM_LEFT' | 'ERROR'
+  /** Of the write this message confirms (`ROOM_STATE`) or refuses (`ERROR`). */
+  requestId?: string | undefined
   componentId: string
   roomId: string
   event: string
@@ -341,6 +344,12 @@ export interface RoomManagerOptions {
   /** Fire-and-forget (pode devolver Promise; a rejeição é descartada aqui). */
   sendMessage: (msg: LiveOutgoingMessage) => void | Promise<void>
   sendMessageAndWait: (msg: LiveOutgoingMessage, timeout?: number) => Promise<WebSocketResponse>
+  /**
+   * Sends a write the server answers through `onMessage`, with the same `requestId`: a `ROOM_STATE` with
+   * what it applied, or an `ERROR`. Return `false`, sending nothing, when the server does not answer
+   * writes (0.13.0 and older). Without this option, a write is never confirmed nor undone.
+   */
+  sendWrite?: ((msg: OutgoingMessageOf<'ROOM_STATE_SET'> & { requestId: string }) => boolean) | undefined
   onMessage: (handler: (msg: RoomServerMessage) => void) => Unsubscribe
   /** Optional: register for binary room frames (0x02 ROOM_EVENT, 0x03 ROOM_STATE) */
   onBinaryMessage?: ((handler: (frame: Uint8Array) => void) => Unsubscribe) | undefined
@@ -360,6 +369,12 @@ interface People {
   list?: readonly RoomPerson[]
 }
 
+/** Escrita daqui que o servidor ainda não confirmou nem recusou. */
+interface RoomWrite {
+  id: string
+  changes: Record<string, unknown>
+}
+
 const NOBODY: readonly RoomPerson[] = Object.freeze([])
 
 /** Client-side room manager. Framework-agnostic. */
@@ -372,7 +387,11 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     string,
     {
       joined: boolean
+      /** O que a tela mostra: `base` com as `writes` por cima, na ordem. */
       state: TState
+      /** O que o servidor tem, até a última mensagem dele. */
+      base: TState
+      writes: RoomWrite[]
       /** Um ROOM_JOIN ficou sem resposta: o servidor pode ter aceitado. */
       unsure?: boolean
       /** Com um ROOM_JOIN em andamento: o que chegou desde o pedido. */
@@ -395,6 +414,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
   private handles = new Map<string, RoomHandle<TState, TEvents>>()
   private sendMessage: (msg: LiveOutgoingMessage) => void | Promise<void>
   private sendMessageAndWait: (msg: LiveOutgoingMessage, timeout?: number) => Promise<WebSocketResponse>
+  private sendWrite: RoomManagerOptions['sendWrite']
   private globalUnsubscribe: Unsubscribe | null = null
   private binaryUnsubscribe: Unsubscribe | null = null
   private onBinaryMessage: ((handler: (frame: Uint8Array) => void) => Unsubscribe) | null = null
@@ -408,6 +428,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     this.defaultRoom = options.defaultRoom || null
     this.sendMessage = options.sendMessage
     this.sendMessageAndWait = options.sendMessageAndWait
+    this.sendWrite = options.sendWrite
     this.onBinaryMessage = options.onBinaryMessage ?? null
     this.onMessageFactory = options.onMessage
     this.onEvent = options.onEvent ?? null
@@ -443,7 +464,15 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
       case 'ROOM_STATE': {
         // Server sends data: { state: actualChanges } — extract the actual changes
-        this.applyStateChanges(msg.roomId, extractStateChanges(msg.data))
+        // Com `requestId`, é a resposta a uma escrita: daqui, ou de outro uso do mesmo singleton na página.
+        const confirmed = this.takeWrite(msg.requestId) !== undefined
+        this.applyStateChanges(msg.roomId, extractStateChanges(msg.data), confirmed)
+        break
+      }
+
+      case 'ERROR': {
+        const roomId = this.takeWrite(msg.requestId)
+        if (roomId !== undefined) this.changeBase(roomId, this.getOrCreateRoom(roomId).base)
         break
       }
 
@@ -453,7 +482,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
         // Estado vindo do servidor; a forma é a declarada pelo consumidor (TState).
         if (isRecord(msg.data) && isRecord(msg.data.state)) {
           const { $presence, $me, ...state } = msg.data.state
-          room.state = state as TState
+          this.setBase(room, state as TState)
           if (isRecord($presence)) this.setPeople(msg.roomId, { byKey: $presence, me: $me })
         }
         break
@@ -473,7 +502,35 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     }
   }
 
-  private applyStateChanges(roomId: string, received: Record<string, unknown>): void {
+  /** Tira da lista a escrita que o servidor respondeu e devolve a sala dela. */
+  private takeWrite(id: string | undefined): string | undefined {
+    if (id === undefined) return undefined
+    for (const [roomId, { writes }] of this.rooms) {
+      const index = writes.findIndex((write) => write.id === id)
+      if (index === -1) continue
+      writes.splice(index, 1)
+      return roomId
+    }
+    return undefined
+  }
+
+  private setBase(room: { base: TState; state: TState; writes: RoomWrite[] }, base: TState): void {
+    room.base = base
+    room.state = room.writes.reduce((state, { changes }) => applyWrite(state, changes), base)
+  }
+
+  /** `setBase`, avisando do que mudou na tela: uma mudança escondida por uma escrita daqui não mudou nada. */
+  private changeBase(roomId: string, base: TState): void {
+    const room = this.getOrCreateRoom(roomId)
+    const before = room.state
+    this.setBase(room, base)
+    const changes = difference(before, room.state)
+    if (changes) this.dispatchToHandlers(roomId, '$state:change', changes)
+    else room.state = before
+  }
+
+  /** `confirmed`: é a resposta a uma escrita que já está na tela. */
+  private applyStateChanges(roomId: string, received: Record<string, unknown>, confirmed = false): void {
     const { $presence, ...changes } = received
     if (isRecord($presence)) {
       const people = this.people.get(roomId)
@@ -482,8 +539,13 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       if (Object.keys(changes).length === 0) return
     }
     const room = this.getOrCreateRoom(roomId)
-    room.state = applyDelta(room.state, changes)
     room.arrived?.changes.push(changes)
+    const base = applyDelta(room.base, changes)
+    if (confirmed || room.writes.length > 0) {
+      this.changeBase(roomId, base)
+      return
+    }
+    this.setBase(room, base)
     this.dispatchToHandlers(roomId, '$state:change', changes)
   }
 
@@ -571,6 +633,8 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       this.rooms.set(roomId, {
         joined: false,
         state: {} as TState,
+        base: {} as TState,
+        writes: [],
       })
     }
     return this.rooms.get(roomId)!
@@ -603,7 +667,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     const room = this.getOrCreateRoom(roomId)
     if (room.joined) return
 
-    if (initialState) room.state = initialState
+    if (initialState) this.setBase(room, initialState)
 
     // Em SSE e HTTP vários quadros chegam de uma vez: os que vêm depois da resposta são tratados
     // antes de o código abaixo continuar, e o estado dela apagaria as mudanças deles.
@@ -634,7 +698,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       // Repetir uma mudança que o estado já traz não o altera.
       let state = joinResult.state
       for (const changes of arrived.changes) state = applyDelta(state, changes)
-      current.state = state as TState
+      this.setBase(current, state as TState)
     }
   }
 
@@ -764,10 +828,19 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
         this.warnIfOutside(roomId, 'setState()')
         if (!this.componentId) return
         const room = getRoom()
-        room.state = applyDelta(room.state, updates)
+        // Cópia, com o que atravessa o fio: a escrita é refeita por cima do que chegar até a resposta.
+        const changes: Record<string, unknown> = isRecord(updates) ? JSON.parse(JSON.stringify(updates)) : {}
+        const write = { id: generateId(), changes }
+        room.writes.push(write)
         // O servidor lê payload.state (antes ia em `data` no topo e era recusado).
-        const state: Record<string, unknown> = isRecord(updates) ? updates : {}
-        fireAndForget(this.sendMessage(clientMessages.roomStateSet(this.componentId, roomId, state)))
+        const message = clientMessages.roomStateSet(this.componentId, roomId, changes)
+        if (!this.sendWrite?.({ ...message, requestId: write.id })) {
+          // Sem resposta a esperar, a escrita esconderia para sempre o que os outros mudassem nesses campos.
+          this.takeWrite(write.id)
+          room.base = applyWrite(room.base, changes)
+          fireAndForget(this.sendMessage(message))
+        }
+        this.setBase(room, room.base)
       },
 
       removeAllListeners: (event?: keyof TEvents | string) => {
@@ -889,6 +962,9 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     for (const room of this.rooms.values()) {
       room.joined = false
       room.unsure = false
+      // As respostas iam para o anterior. O valor fica na tela até o estado que vem ao entrar de novo.
+      room.writes = []
+      room.base = room.state
     }
     // Fora das salas não se sabe quem está nelas; quem entrar de novo recebe a lista inteira.
     const stale = [...this.people.keys()]
@@ -970,6 +1046,43 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 function extractStateChanges(data: unknown): Record<string, unknown> {
   if (isRecord(data)) return isRecord(data.state) ? data.state : data
   return {}
+}
+
+/**
+ * O que o servidor faz com uma escrita: cada campo escrito é trocado inteiro, e um `null` dentro de um
+ * objeto que já existia tira a chave. Um delta (`applyDelta`) é outra coisa: só diz o que mudou.
+ */
+function applyWrite<T>(state: T, changes: Record<string, unknown>): T {
+  const result: Record<string, unknown> = isRecord(state) ? { ...state } : {}
+  for (const [key, value] of Object.entries(changes)) result[key] = writtenOver(result[key], value)
+  // As chaves escritas são as do próprio estado.
+  return result as T
+}
+
+function writtenOver(current: unknown, value: unknown): unknown {
+  if (!isRecord(current) || !isRecord(value)) return value
+  const result: Record<string, unknown> = {}
+  for (const [key, inner] of Object.entries(value)) {
+    if (inner !== null) result[key] = writtenOver(current[key], inner)
+  }
+  return result
+}
+
+/** O que mudou na tela, como um delta: `null` no lugar do que saiu. */
+function difference(before: unknown, after: unknown): Record<string, unknown> | null {
+  const old = isRecord(before) ? before : {}
+  const now = isRecord(after) ? after : {}
+  const changes: Record<string, unknown> = {}
+  for (const key of new Set([...Object.keys(old), ...Object.keys(now)])) {
+    const was = old[key]
+    const is = now[key]
+    if (was === is) continue
+    if (isRecord(was) && isRecord(is)) {
+      const inner = difference(was, is)
+      if (inner) changes[key] = inner
+    } else if (JSON.stringify(was) !== JSON.stringify(is)) changes[key] = is ?? null
+  }
+  return Object.keys(changes).length > 0 ? changes : null
 }
 
 /** Envio sem espera: falha de rede aqui não deve virar unhandled rejection. */

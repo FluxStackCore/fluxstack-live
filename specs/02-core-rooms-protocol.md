@@ -97,6 +97,24 @@ em O(subs da component) via reverse index. `clearRoom()` por prefixo.
 - `COMPONENT_SYNC { componentId }` (cliente → servidor): pede o estado inteiro de um componente da
   própria conexão. A resposta é um `STATE_UPDATE` assinado, sem `requestId`.
 
+### 1.6.1.1 Escrita do navegador numa sala (#66)
+
+Só em sala sem classe; numa `LiveRoom`, `ROOM_STATE_SET` é recusado com `ROOM_DENIED`.
+
+- O servidor manda a mudança a todos os membros **menos** quem escreveu. Se o `ROOM_STATE_SET` tem `requestId`, quem
+  escreveu recebe um `ROOM_STATE` com o mesmo `requestId` e o que mudou de fato (`{}` se nada), no lugar da fila da conexão
+  em que a escrita foi atendida: o que chega antes dele é mais velho que a escrita, o que chega depois é mais novo.
+  Uma recusa é um `ERROR` com o `requestId`, também por limite de mensagens, tamanho ou profundidade.
+- `CONNECTION_ESTABLISHED` traz `confirmsRoomWrites: true`. Sem ele (até a 0.13.0), o cliente envia sem `requestId` e dá a
+  escrita por aceita: duas escritas ao mesmo tempo no mesmo campo ainda podem deixar quem escreveu com o valor do outro.
+  Cliente antigo não manda `requestId` e não recebe a resposta.
+- No cliente (`rooms.ts`), cada sala guarda `base` (o que o servidor tem) e as escritas sem resposta; `state` é `base` com
+  elas por cima. A confirmação muda `base`; a recusa só tira a escrita, e o valor volta. `$state:change` diz o que mudou na
+  tela. A resposta é tratada dentro do tratamento da mensagem, nunca por uma promessa: ela perderia o lugar entre as outras.
+- Cada campo escrito é trocado inteiro: `setState({ cfg: { a: 5 } })` tira as outras chaves de `cfg`, no servidor e na tela.
+- Sem resposta em 30 s, a escrita é desfeita com `TIMEOUT`. Numa queda, as escritas sem resposta são esquecidas, e o
+  estado que vem ao entrar de novo na sala vale.
+
 ### 1.6.2 Presença — `RoomPresence.ts` (0.13.0)
 
 Uma `LiveRoom` com `static presence = true` (ou `{ graceMs }`) guarda quem está nela. Fora de `room.state`: não entra no

@@ -338,6 +338,7 @@ export function useLiveComponent<
     registerComponent,
     registerBinaryHandler,
     registerRoomBinaryHandler,
+    sendRoomWrite,
     whenAuthSettled,
   } = useLiveComponents()
 
@@ -894,6 +895,10 @@ export function useLiveComponent<
           // O servidor põe `error` no topo; eventos emit('ERROR') trazem em payload.error.
           const errorText = readErrorMessage(message) || 'Unknown error'
           const code = readErrorCode(message)
+          // A recusa de uma escrita numa sala: `onError` já vê o estado desfeito.
+          for (const handler of roomMessageHandlers.current) {
+            handler(message as WebSocketResponse & RoomServerMessage)
+          }
           setFailure({ message: errorText, code })
           if (message.unmounted) dropForeignStateRef.current()
           handlersRef.current.onError?.(errorText, code)
@@ -1027,6 +1032,7 @@ export function useLiveComponent<
       defaultRoom: room,
       sendMessage,
       sendMessageAndWait,
+      sendWrite: sendRoomWrite,
       onMessage: (handler) => {
         roomMessageHandlers.current.add(handler)
         return () => {
@@ -1049,7 +1055,7 @@ export function useLiveComponent<
 
     roomManagerRef.current = manager
     return manager
-  }, [componentId, room, sendMessage, sendMessageAndWait, registerRoomBinaryHandler])
+  }, [componentId, room, sendMessage, sendMessageAndWait, sendRoomWrite, registerRoomBinaryHandler])
 
   useEffect(() => {
     roomManagerRef.current?.setComponentId(componentId)

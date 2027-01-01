@@ -228,6 +228,7 @@ em SSE. Testes: `client/src/__tests__/connection.http1-tab-limit.test.ts` e, no 
 
 - `CONNECTION_ESTABLISHED` traz `resumeToken`, um segredo da conexão. Ao voltar de uma queda, a primeira mensagem do cliente é
   `{ type: 'CONNECTION_REPLACE', token }`: o servidor encerra a conexão antiga (código 4000) e ela sai das salas na hora.
+- `CONNECTION_ESTABLISHED` também traz `confirmsRoomWrites: true`: o servidor responde a cada escrita numa sala (ver `02` §1.6.1.1).
 - `PING` traz `every` (intervalo em ms). Sem nenhuma mensagem por 4 intervalos, no mínimo 2 minutos, o servidor encerra a conexão.
   Cliente que não manda `every` (0.10) não é cobrado.
 - No cliente, um WebSocket preso em "fechando" é trocado no batimento seguinte.

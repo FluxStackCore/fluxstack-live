@@ -524,7 +524,7 @@ interface LiveMessage {
     | 'ROOM_JOIN'            // Join a room
     | 'ROOM_LEAVE'           // Leave a room
     | 'ROOM_EMIT'            // Emit event to room
-    | 'ROOM_STATE_SET'       // Update room state
+    | 'ROOM_STATE_SET'       // Update room state (with `requestId`, the server confirms what it applied)
     | 'ROOM_STATE_GET'       // Get room state
     | 'FILE_UPLOAD_START'    // Start file upload
     | 'FILE_UPLOAD_CHUNK'    // Send file chunk
@@ -561,7 +561,7 @@ interface WebSocketResponse {
     | 'ERROR'                    // Error message
     | 'AUTH_RESPONSE'            // Auth result
     | 'ROOM_EVENT'               // Room event
-    | 'ROOM_STATE'               // Room state update
+    | 'ROOM_STATE'               // Room state update; with `requestId`, the answer to a ROOM_STATE_SET
     | 'ROOM_SYSTEM'              // Room system event ($sub:join, $sub:leave)
     | 'ROOM_JOINED'              // Room join confirmation
     | 'ROOM_LEFT'                // Room leave confirmation
@@ -748,8 +748,8 @@ class LiveRoomManager {
   /** Emit event to all room members via WebSocket + RoomEventBus + pub/sub */
   emitToRoom(roomId: string, event: string, data: unknown, excludeComponentId?: string): number
 
-  /** Update room state (merge). Broadcasts to members. Enforces MAX_ROOM_STATE_SIZE. */
-  setRoomState(roomId: string, updates: object, excludeComponentId?: string): void
+  /** Update room state (merge). Broadcasts to members. Enforces MAX_ROOM_STATE_SIZE. Returns what changed, or null. */
+  setRoomState(roomId: string, updates: object, excludeComponentId?: string): Record<string, unknown> | null
 
   /** Get room state */
   getRoomState<TState = Record<string, unknown>>(roomId: string): TState
@@ -1382,6 +1382,7 @@ type RoomHandle<TState = Record<string, unknown>, TEvents extends object = Recor
   emit: <K extends keyof TEvents>(event: K, data: TEvents[K]) => void
   on: <K extends keyof TEvents>(event: K, handler: EventHandler<TEvents[K]>) => Unsubscribe
   onSystem: (event: string, handler: EventHandler) => Unsubscribe
+  /** Shows at once; undone if the server refuses it. Each field is replaced whole */
   setState: (updates: Partial<TState>) => void
   /** Remove all handlers for an event, or for every event when omitted */
   removeAllListeners: (event?: keyof TEvents | string) => void

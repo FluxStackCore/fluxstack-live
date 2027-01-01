@@ -103,6 +103,8 @@ doc.onPresence((people) => {
 })
 ```
 
+In a room without a `LiveRoom` class the browser may write: `await room.join()`, then `room.setState({ title })` or `room.title = 'x'`. The value shows at once. If someone else writes the same field at the same moment, everyone ends with the one the server processed last. A write the server refuses is undone, and the error goes to `onError`. Each field is replaced whole: `setState({ cfg: { a: 5 } })` drops the other keys of `cfg`.
+
 ## When an action fails
 
 The promise rejects with a `LiveError`. Decide by the code:

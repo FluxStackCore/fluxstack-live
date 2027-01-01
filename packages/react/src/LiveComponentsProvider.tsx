@@ -17,6 +17,7 @@ import type {
   LiveConnectionOptions,
   LiveClientAuth,
   LiveOutgoingMessage,
+  RoomManagerOptions,
 } from '@fluxstack/live-client'
 import { LiveError } from '@fluxstack/live-client'
 import type { WebSocketResponse } from '@fluxstack/live'
@@ -52,6 +53,8 @@ export interface LiveComponentsContextValue {
    */
   whenAuthSettled?: () => Promise<boolean>
   getWebSocket: () => WebSocket | null
+  /** @internal Ver `LiveConnection.sendRoomWrite`. */
+  sendRoomWrite?: RoomManagerOptions['sendWrite']
 }
 
 const LiveComponentsContext = createContext<LiveComponentsContextValue | null>(null)
@@ -320,6 +323,11 @@ export function LiveComponentsProvider({
     return conn?.getWebSocket() ?? null
   }, [])
 
+  const sendRoomWrite = useCallback<NonNullable<RoomManagerOptions['sendWrite']>>(
+    (message) => getConn()?.sendRoomWrite(message) ?? false,
+    [],
+  )
+
   const value: LiveComponentsContextValue = {
     connected,
     connecting,
@@ -341,6 +349,7 @@ export function LiveComponentsProvider({
     authenticate,
     whenAuthSettled,
     getWebSocket,
+    sendRoomWrite,
   }
 
   return <LiveComponentsContext.Provider value={value}>{children}</LiveComponentsContext.Provider>

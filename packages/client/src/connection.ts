@@ -14,6 +14,7 @@ import {
   readMountResult,
   readRehydrateResult,
   type LiveOutgoingMessage,
+  type OutgoingMessageOf,
 } from './protocol'
 import {
   createClientTransport,
@@ -242,6 +243,8 @@ const UNROUTED_MAX_COMPONENTS = 64
 
 /** Quanto esperar pela montagem ou pela retomada do estado: inclui o `onMount()` do servidor. */
 export const MOUNT_TIMEOUT_MS = 10_000
+/** Quanto uma escrita numa sala espera a resposta. Em SSE e HTTP ela fica atrás da action em andamento. */
+const ROOM_WRITE_TIMEOUT_MS = 30_000
 /** Mais que o prazo da retomada: a primeira mensagem guardada é a que traz o estado inteiro. */
 const UNROUTED_TTL_MS = MOUNT_TIMEOUT_MS + 5000
 
@@ -319,6 +322,10 @@ export class LiveConnection {
    * upload falhava. Quando a resposta trouxer `requestId`, o caminho normal vence.
    */
   private uploadAliases = new Map<string, string>()
+  /** Escritas em salas ainda sem resposta: `requestId` → componente que escreveu. */
+  private readonly roomWrites = new Map<string, { componentId: string; timeout: ReturnType<typeof setTimeout> }>()
+  /** O servidor desta conexão responde a cada escrita numa sala. Até a 0.13.0, não responde. */
+  private confirmsRoomWrites = false
   /** Mounts que passaram do prazo: se a resposta ainda vier, o componente é desmontado no servidor. */
   private readonly abandonedMounts = new Set<string>()
   /** componentId → mensagens que chegaram antes do registerComponent (ver UNROUTED_TTL_MS). */
@@ -851,6 +858,7 @@ export class LiveConnection {
         connectionId: response.connectionId || null,
         authenticated: isRecord(established) && established.authenticated === true,
       })
+      this.confirmsRoomWrites = isRecord(established) && established.confirmsRoomWrites === true
       if (isRecord(established) && typeof established.resumeToken === 'string')
         this.resumeToken = established.resumeToken
 
@@ -906,6 +914,14 @@ export class LiveConnection {
       return
     }
 
+    // Segue adiante, para o componente: é na ordem dos quadros que ela vale. As recusas feitas antes
+    // de o servidor ler a mensagem não dizem de quem ela era.
+    const writer = response.requestId && this.settleRoomWrite(response.requestId)
+    if (writer) {
+      this.connectionWorks()
+      response = { ...response, componentId: writer }
+    }
+
     if (response.requestId && this.abandonedMounts.delete(response.requestId)) {
       const id = mountedIdOf(response)
       if (id) this.sendMessage(clientMessages.unmount(id)).catch(() => {})
@@ -953,10 +969,50 @@ export class LiveConnection {
       return
     }
     if (!isRecord(message) || typeof message.requestId !== 'string') return
+    this.failRoomWrite(message.requestId, error)
     const request = this.pendingRequests.get(message.requestId)
     if (!request) return
     this.settlePending(message.requestId)
     request.reject(error)
+  }
+
+  /**
+   * @internal Sends a ROOM_STATE_SET whose answer, a ROOM_STATE or an ERROR with the same `requestId`,
+   * is delivered to the component like any other message. `false` if this server does not answer one:
+   * nothing was sent.
+   */
+  sendRoomWrite(message: OutgoingMessageOf<'ROOM_STATE_SET'> & { requestId: string }): boolean {
+    const transport = this.transport
+    if (!this.confirmsRoomWrites || !transport?.isOpen) return false
+    const { requestId, componentId } = message
+    const timeout = setTimeout(() => {
+      this.failRoomWrite(requestId, new LiveError('TIMEOUT', 'The server did not confirm a room write'))
+      this.checkAlive()
+    }, ROOM_WRITE_TIMEOUT_MS)
+    this.roomWrites.set(requestId, { componentId, timeout })
+    try {
+      transport.send(JSON.stringify(message))
+    } catch (error) {
+      this.failRoomWrite(requestId, toError(error))
+    }
+    return true
+  }
+
+  /** Esquece a escrita e devolve o componente que a fez. */
+  private settleRoomWrite(requestId: string): string | undefined {
+    const write = this.roomWrites.get(requestId)
+    if (!write) return undefined
+    clearTimeout(write.timeout)
+    this.roomWrites.delete(requestId)
+    return write.componentId
+  }
+
+  /** Não chegou ao servidor, ou ele não respondeu: para o componente, é como uma recusa. */
+  private failRoomWrite(requestId: string, error: Error): void {
+    const componentId = this.settleRoomWrite(requestId)
+    if (!componentId) return
+    const code = isLiveError(error) ? error.code : 'UNKNOWN'
+    this.handleMessage({ type: 'ERROR', componentId, requestId, error: error.message, code })
   }
 
   /** requestId pendente correspondente a uma resposta de upload sem requestId. */
@@ -1323,6 +1379,9 @@ export class LiveConnection {
     }
     this.pendingRequests.clear()
     this.abandonedMounts.clear()
+    // Sem aviso: o componente também acabou, e o estado da sala vem inteiro quando ele entrar de novo.
+    for (const { timeout } of this.roomWrites.values()) clearTimeout(timeout)
+    this.roomWrites.clear()
   }
 
   /** WebSocket nativo quando o transporte ativo é WebSocket (null em SSE/custom). */
