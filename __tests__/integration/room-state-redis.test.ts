@@ -247,7 +247,8 @@ describe.skipIf(!REDIS_UP)('estado de sala entre servidores', () => {
     await a.say('fica')
     await a.run('stop')
     await converged([b], (state) => expect([ids(state), Object.keys(state.people).length]).toEqual([['fica'], 1]))
-    expect((await b.view()).count).toBe(1)
+    // A contagem vem em outra mensagem, que pode chegar depois do estado.
+    await vi.waitFor(async () => expect((await b.view()).count).toBe(1), 5000)
     await b.run('stop')
     expect(ids((await savedState())!)).toEqual(['fica'])
     const c = await startServer()
