@@ -1736,7 +1736,7 @@ import express from 'express'
 import { createServer } from 'http'
 
 class ExpressTransport implements LiveTransport {
-  constructor(app: Express, httpServer: HttpServer, options?: { maxPayload?: number; perMessageDeflate?: boolean })
+  constructor(app: IRouter, httpServer: HttpServer, options?: { maxPayload?: number; perMessageDeflate?: boolean })
   registerWebSocket(config: WebSocketConfig): void
   registerHttpRoutes(routes: HttpRouteDefinition[]): void
   async shutdown(): Promise<void>
@@ -1748,7 +1748,7 @@ async function expressLive(
   options?: { componentsPath?: string; wsPath?: string; httpPrefix?: string | false; debug?: boolean },
 ): Promise<{ httpServer: HttpServer; liveServer: LiveServer }>
 
-/** Express middleware */
+/** Express middleware. The routes answer from where app.use(live(app)) is: CORS before it, 404 handler after it */
 function live(app: Express, options?: ExpressLiveOptions): LiveMiddlewareResult
 ```
 

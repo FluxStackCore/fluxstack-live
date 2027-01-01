@@ -64,6 +64,8 @@ app.use(live(app, { componentsPath: join(import.meta.dirname, 'components') }))
 app.listen(3000)
 ```
 
+The routes answer from where `app.use(live(...))` is. Put CORS, sessions and `express.json()` before it, and your 404 handler or SPA fallback after it: what comes after it does not run for these routes.
+
 Or as a function that hands you the server:
 
 ```ts

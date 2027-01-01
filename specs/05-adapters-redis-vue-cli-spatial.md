@@ -17,7 +17,7 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
 | Adapter | Padrão | Evidência |
 |---|---|---|
 | **elysia** | wrappa `ServerWebSocket` do Bun (data slot), serve client bundle | `elysia/src/index.ts:166-198` |
-| **express** | cria `WebSocketServer` (lib `ws`) + hook em `app.listen()`; `live()` middleware plug-and-play; shutdown SIGINT/SIGTERM | `express/src/index.ts:163-193, 328-387` |
+| **express** | cria `WebSocketServer` (lib `ws`) + hook em `app.listen()`; `live()` middleware plug-and-play, com um `Router` por `listen()` que responde da posição do `app.use()`; shutdown SIGINT/SIGTERM | `express/src/index.ts:163-193, 328-387` |
 | **fastify** | plugin via `fastify-plugin` + `@fastify/websocket`; decora `FastifyInstance.liveServer`; module augmentation | `fastify/src/index.ts:151-180, 317-335` |
 
 ### 1.2 Redis — dois adapters — `packages/redis/src`
