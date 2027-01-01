@@ -10,7 +10,7 @@ import { SignedStateRenewer } from './SignedStateRenewer'
 import { internals } from './internals'
 import { withReservedId } from './context'
 import type { GenericWebSocket, LiveWSData } from '../transport/types'
-import { queuePreSerialized, sendImmediate } from '../transport/WsSendBatcher'
+import { assertJson, queuePreSerialized, sendImmediate, SharedDelta } from '../transport/WsSendBatcher'
 import type {
   LiveMessage,
   LiveMessageType,
@@ -37,7 +37,6 @@ import type { ActionCaller } from './managers/ActionSecurityManager'
 import type { LiveAuthContext } from '../auth/types'
 import { AuthenticatedContext } from '../auth/LiveAuthContext'
 import { deepAssign } from '../utils/deepDiff'
-import { listDeltasLost } from '../utils/listSync'
 import { errorMessage, toError } from '../utils/errors'
 import { errorCode, isLiveError, LiveError, type AnyLiveErrorCode } from '../protocol/errors'
 import { logError, logWarn } from '../debug/log'
@@ -135,6 +134,11 @@ interface LocalSingletonEntry {
   connections: Map<string, GenericWebSocket>
   /** Usos por conexão: a mesma página pode montar o singleton mais de uma vez. */
   uses: Map<string, number>
+  /**
+   * A última mudança de estado posta nas filas, que recebe as seguintes até alguém a enviar. Fecha (`seal`) antes
+   * de outra mensagem e de alguém entrar ou sair: quem entra já a tem no estado inteiro que recebe.
+   */
+  outgoing?: SharedDelta
 }
 
 /** Quanto um mount espera por uma posse que está mudando de mãos, ou pelo primeiro estado do dono. */
@@ -333,6 +337,8 @@ export class ComponentRegistry {
       for (const ws of connections.values()) ws.data?.components?.delete(instance.id)
       this.cleanupComponent(instance.id)
       this.singletons.delete(componentName)
+      // Para os clientes daqui, a mudança pendente já está em `lastState`. No cluster ela não entra mais.
+      singleton.outgoing?.seal()
       this.remoteSingletons.set(componentName, {
         componentName,
         componentClass: instance.constructor as LiveComponentClass,
@@ -567,6 +573,7 @@ export class ComponentRegistry {
         const existing = this.singletons.get(componentName)
         if (existing) {
           const connId = ws.data?.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
+          existing.outgoing?.seal()
           existing.connections.set(connId, ws)
           const joined = addUse(existing.uses, connId)
           this.ensureWsData(ws, options?.userId)
@@ -773,39 +780,23 @@ export class ComponentRegistry {
           userId: component.userId,
           room: component.room,
         }
-        let serialized: string
-        try {
-          serialized = JSON.stringify(message)
-        } catch (error) {
-          // Ninguém recebeu: o que a serialização guardou das listas não vale.
-          listDeltasLost(message)
-          throw error
-        }
         // Instância que já saiu (um timer dela, por exemplo): falaria por cima da que assumiu.
-        const singleton = this.singletons.get(componentName)
-        if (singleton?.instance !== component) return
-        const dead: string[] = []
-        for (const [cId, cWs] of singleton.connections) {
-          if (onlyTo !== undefined && cId !== onlyTo) continue
-          try {
-            cWs.send(serialized)
-          } catch {
-            dead.push(cId)
-          }
-        }
-        for (const cId of dead) singleton.connections.delete(cId)
+        const registered = this.singletons.get(componentName)
+        const singleton = registered?.instance === component ? registered : undefined
 
-        // Cluster: publish delta and save state for remote instances
-        if (this.cluster && type === 'STATE_DELTA' && isRecord(payload) && payload.delta) {
-          const clusterState = component.getSerializableState()
-          // Guarda antes de publicar: quem recebe o delta e vai ler o estado já o encontra com a mudança.
-          this.cluster.saveState(component.id, componentName, clusterState).catch(logSwallowed('cluster.saveState'))
-          this.cluster
-            .saveSingletonState(componentName, this.versioned(ComponentClass, clusterState))
-            .catch(logSwallowed('cluster.saveSingletonState'))
-          this.cluster
-            .publishDelta(component.id, componentName, payload.delta)
-            .catch(logSwallowed('cluster.publishDelta'))
+        if (type === 'STATE_DELTA' && onlyTo === undefined && isRecord(payload) && isRecord(payload.delta)) {
+          // Agora, e não quando a mensagem sai: é a action que atribuiu o valor que tem de falhar.
+          assertJson(payload)
+          const { delta } = payload
+          if (singleton) this.sendToAll(singleton, componentName, { ...message, payload: { ...payload, delta } })
+          return
+        }
+
+        const serialized = JSON.stringify(message)
+        if (!singleton) return
+        singleton.outgoing?.seal()
+        for (const [cId, cWs] of singleton.connections) {
+          if (onlyTo === undefined || cId === onlyTo) queuePreSerialized(cWs, serialized)
         }
       }
 
@@ -854,6 +845,40 @@ export class ComponentRegistry {
 
     // Re-read state after onMount (hook may have changed it)
     return { componentId: component.id, initialState: component.getSerializableState(), signedState }
+  }
+
+  /** Uma mudança do estado de um singleton: junta-se à que ainda não saiu, ou abre outra para todas as conexões. */
+  private sendToAll(
+    singleton: LocalSingletonEntry,
+    componentName: string,
+    message: LiveMessage & { payload: { delta: Record<string, unknown> } },
+  ): void {
+    const { instance } = singleton
+    const componentClass = instance.constructor as LiveComponentClass
+    // Sem `deepDiff`, os outros servidores trocam o campo inteiro (`applyRemoteDelta`).
+    const mergeObjects = !this.cluster || componentClass.$options?.deepDiff !== false
+    if (singleton.outgoing?.add(message.payload.delta, mergeObjects)) return
+    singleton.outgoing?.seal()
+
+    const outgoing = new SharedDelta(message, (delta) => {
+      // Quem perdeu a posse não grava nem publica: o que está guardado já é do novo dono.
+      if (!this.cluster || this.singletons.get(componentName) !== singleton) return
+      try {
+        const state = instance.getSerializableState()
+        // Guarda antes de publicar: quem recebe o delta e vai ler o estado já o encontra com a mudança.
+        this.cluster.saveState(instance.id, componentName, state).catch(logSwallowed('cluster.saveState'))
+        this.cluster
+          .saveSingletonState(componentName, this.versioned(componentClass, state))
+          .catch(logSwallowed('cluster.saveSingletonState'))
+        this.cluster.publishDelta(instance.id, componentName, delta).catch(logSwallowed('cluster.publishDelta'))
+      } catch (error) {
+        logSwallowed('cluster.publishDelta')(error)
+      }
+    })
+    singleton.outgoing = outgoing
+    for (const ws of singleton.connections.values()) queuePreSerialized(ws, outgoing)
+    // Conexões já fechadas não esvaziam a fila, e o cluster ficaria sem a mudança.
+    queueMicrotask(() => outgoing.seal())
   }
 
   /** Uma operação de posse por vez, e nunca antes de a anterior ter sido devolvida. Devolve como soltar a trava. */
@@ -1235,6 +1260,7 @@ export class ComponentRegistry {
     for (const [name, singleton] of this.singletons) {
       if (singleton.instance.id !== componentId) continue
       if (connId && dropUse(singleton.uses, connId, all)) {
+        singleton.outgoing?.seal()
         singleton.connections.delete(connId)
         ws?.data?.components?.delete(componentId)
         const [other] = singleton.connections.values()
@@ -1256,6 +1282,8 @@ export class ComponentRegistry {
           logSwallowed('onDisconnect')(err)
         }
         this.cleanupComponent(componentId)
+        // O que os hooks de saída mudaram ainda é publicado por esta instância.
+        singleton.outgoing?.seal()
         this.singletons.delete(name)
         if (this.cluster) {
           const release = this.releaseSingleton(this.cluster, name, componentId, finalState).finally(() => {
@@ -2143,6 +2171,7 @@ export class ComponentRegistry {
     if (this.healthCheckInterval) clearInterval(this.healthCheckInterval)
     if (this.ownerCheckInterval) clearInterval(this.ownerCheckInterval)
     this.signatureRenewer.stop()
+    for (const { outgoing } of this.singletons.values()) outgoing?.seal()
     this.singletons.clear()
     this.remoteSingletons.clear()
     for (const [componentId] of this.components) this.cleanupComponent(componentId)

@@ -245,10 +245,21 @@ da classe entra são registradas com o ID que o navegador conhece.
 
 ### 1.7 Singletons — `EMIT_OVERRIDE_KEY` — `ComponentRegistry.ts:400-425`
 
-Singletons têm uma função `[EMIT_OVERRIDE_KEY]` que substitui o `emit` padrão:
-envia `STATE_DELTA` para **todas** as conexões locais (`singleton.connections` Map)
-e depois `cluster.publishDelta` se habilitado. Permite que todos os clients de um
-singleton vejam updates sem precisar de room.
+Singletons têm uma função `[EMIT_OVERRIDE_KEY]` que substitui o `emit` padrão: a mensagem vai para **todas** as
+conexões locais (`singleton.connections` Map). Permite que todos os clients de um singleton vejam updates sem precisar
+de room.
+
+**As mudanças do mesmo tick saem juntas**, como num componente comum. O `STATE_DELTA` é um `SharedDelta`
+(`WsSendBatcher.ts`): o mesmo objeto entra na fila de cada conexão, recebe as mudanças seguintes e vira JSON uma vez, para
+todas, quando a primeira o envia. Vale o valor do fim do tick, e não o do instante da atribuição.
+- A mensagem fecha (`seal`) antes de qualquer outra do singleton (`ERROR`, `STATE_SIGNATURE`, um `emit` próprio) e antes
+  de uma conexão entrar ou sair. Quem entra já a tem no estado inteiro, e as operações de lista são as mesmas para todos.
+- Com cluster, fechar faz um `saveState`, um `saveSingletonState` e um `publishDelta`, nesta ordem. Uma microtask própria a
+  fecha mesmo sem conexão aberta. Quem perdeu a posse com uma mudança pendente não a grava nem publica: os clientes
+  daqui passam ao estado do novo dono.
+- Com cluster e `deepDiff: false`, duas trocas do mesmo objeto são duas mensagens: os outros servidores trocam o campo
+  inteiro, e juntá-las traria de volta chaves removidas.
+- Um valor que não vira JSON (BigInt, referência circular) é procurado na atribuição (`assertJson`), e a action falha.
 
 ### 1.7.1 `registry.publicSingletonState(nome)` (0.13.0)
 

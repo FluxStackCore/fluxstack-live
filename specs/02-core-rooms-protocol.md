@@ -167,6 +167,7 @@ componentId repete; slow-path faz merge recursivo (deep-merge plain, last-write-
 `sendBinaryImmediate` faz `flushOne` inline **antes** do binary para preservar ordem
 (fix #8/#14). Telemetria em `getBatcherStats()`: `droppedBackpressure`, `droppedClosed`,
 `droppedSerializationError` + warning one-shot por conexão.
+O `STATE_DELTA` de um singleton entra nas filas como um `SharedDelta`, um objeto só para todas as conexões (spec 01 §1.7).
 
 ---
 

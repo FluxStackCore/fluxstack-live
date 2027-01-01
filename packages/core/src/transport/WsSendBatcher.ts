@@ -12,7 +12,7 @@ import type { GenericWebSocket } from './types'
 import { MAX_QUEUE_SIZE } from '../protocol/constants'
 import { liveWarn } from '../debug/LiveLogger'
 import { errorMessage } from '../utils/errors'
-import { listDeltasLost } from '../utils/listSync'
+import { ListDelta, listDeltasLost } from '../utils/listSync'
 
 /** Mensagem JSON enfileirada para envio (serializada no flush). */
 export interface PendingMessage {
@@ -27,14 +27,109 @@ export interface PendingMessage {
 
 /** `payload.delta` de um STATE_DELTA, quando é um objeto plano. */
 function deltaOf(msg: QueueItem): Record<string, unknown> | undefined {
-  if (typeof msg === 'string' || msg.type !== 'STATE_DELTA' || !msg.componentId || !isPlainObject(msg.payload))
-    return undefined
+  if (typeof msg === 'string' || msg instanceof SharedDelta) return undefined
+  if (msg.type !== 'STATE_DELTA' || !msg.componentId || !isPlainObject(msg.payload)) return undefined
   const delta = msg.payload.delta
   return isPlainObject(delta) ? delta : undefined
 }
 
-// A queued item is either an object (needs serialization) or a pre-serialized string
-type QueueItem = PendingMessage | string
+// A queued item is either an object (needs serialization), a pre-serialized string, or the
+// STATE_DELTA of a singleton, which sits in the queue of every connection
+type QueueItem = PendingMessage | SharedDelta | string
+
+/**
+ * Um STATE_DELTA de singleton. O MESMO objeto entra na fila de cada conexão, recebe as mudanças seguintes
+ * enquanto ninguém o enviou, e vira texto uma vez só, para todas.
+ */
+export class SharedDelta {
+  /** `undefined`: ainda aberto. `null`: nada nele virou JSON. */
+  private text: string | null | undefined
+
+  constructor(
+    private message: PendingMessage & { payload: { delta: Record<string, unknown> } },
+    /** Recebe o que foi enviado, no instante em que a mensagem fecha. */
+    private readonly onSealed: (delta: Record<string, unknown>) => void,
+  ) {}
+
+  /**
+   * `false`: a mudança não cabe nesta mensagem, e tem de ir na próxima.
+   *
+   * @param mergeObjects `false` quando alguém troca o campo inteiro em vez de fazer merge: dois objetos no mesmo
+   *   campo não podem virar um.
+   */
+  add(delta: Record<string, unknown>, mergeObjects: boolean): boolean {
+    if (this.text !== undefined) return false
+    const { payload } = this.message
+    if (!mergeObjects && Object.keys(delta).some((key) => key in payload.delta && isPlainObject(delta[key]))) {
+      return false
+    }
+    const merged = mergeDeltas(payload.delta, delta)
+    if (!merged) return false
+    this.message = { ...this.message, payload: { ...payload, delta: merged } }
+    return true
+  }
+
+  /** Fecha a mensagem, se ainda estava aberta, e devolve o texto. */
+  seal(): string | null {
+    if (this.text !== undefined) return this.text
+    let { delta } = this.message.payload
+    try {
+      this.text = JSON.stringify(this.message)
+    } catch {
+      // Cada valor foi conferido ao entrar: este mudou no lugar depois. Os outros campos vão.
+      delta = this.jsonFields(delta)
+      this.text = Object.keys(delta).length > 0 ? JSON.stringify({ ...this.message, payload: { delta } }) : null
+    }
+    if (this.text !== null) this.onSealed(delta)
+    return this.text
+  }
+
+  private jsonFields(delta: Record<string, unknown>): Record<string, unknown> {
+    const fields: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(delta)) {
+      try {
+        JSON.stringify(value)
+        fields[key] = value
+      } catch (err) {
+        if (value instanceof ListDelta) value.lost()
+        const { componentId } = this.message
+        liveWarn('websocket', componentId, `'${key}' was not sent, it is not JSON: ${errorMessage(err)}`)
+      }
+    }
+    return fields
+  }
+
+  /** Alguma conexão ficou sem ela. */
+  lost(): void {
+    listDeltasLost(this.message)
+  }
+}
+
+/** Daqui para dentro, `assertJson` deixa o próprio `JSON.stringify` dizer se é uma referência circular. */
+const MAX_WALK_DEPTH = 64
+
+/** Lança o que o `JSON.stringify` lançaria (BigInt, referência circular), sem montar o texto. */
+export function assertJson(value: unknown, depth = 0): void {
+  if (typeof value === 'bigint') JSON.stringify(value)
+  if (value === null || typeof value !== 'object') return
+  if (Array.isArray(value)) {
+    if (depth > MAX_WALK_DEPTH) JSON.stringify(value)
+    else for (const item of value) if (typeof item === 'object' || typeof item === 'bigint') assertJson(item, depth + 1)
+    return
+  }
+  if (value instanceof ListDelta) {
+    assertJson(value.list, depth)
+    return
+  }
+  if (depth > MAX_WALK_DEPTH || !isPlainObject(value) || typeof value.toJSON === 'function') {
+    JSON.stringify(value)
+    return
+  }
+  for (const key in value) {
+    const item = value[key]
+    if (typeof item === 'object' || typeof item === 'bigint') assertJson(item, depth + 1)
+  }
+}
 
 // Global per-WS message queues
 const wsQueues = new WeakMap<GenericWebSocket, QueueItem[]>()
@@ -142,6 +237,19 @@ function recordBackpressureDrop(ws: GenericWebSocket): void {
  * Messages are batched per-WS and sent as a JSON array.
  */
 export function queueWsMessage(ws: GenericWebSocket, message: PendingMessage): void {
+  enqueue(ws, message)
+}
+
+/**
+ * Queue a pre-serialized JSON string to be sent on the next microtask flush.
+ * Bypasses JSON.stringify entirely — used for room broadcasts where the same
+ * message is sent to many connections. Same for a `SharedDelta`, serialized once.
+ */
+export function queuePreSerialized(ws: GenericWebSocket, serialized: string | SharedDelta): void {
+  enqueue(ws, serialized)
+}
+
+function enqueue(ws: GenericWebSocket, item: QueueItem): void {
   if (ws?.readyState !== 1) {
     // Fixes #7 H5/H6: previously this was a silent drop. Count it.
     if (ws) stats.droppedClosed++
@@ -160,34 +268,7 @@ export function queueWsMessage(ws: GenericWebSocket, message: PendingMessage): v
     recordBackpressureDrop(ws)
   }
 
-  queue.push(message)
-  scheduleWs(ws)
-}
-
-/**
- * Queue a pre-serialized JSON string to be sent on the next microtask flush.
- * Bypasses JSON.stringify entirely — used for room broadcasts where the same
- * message is sent to many connections.
- */
-export function queuePreSerialized(ws: GenericWebSocket, serialized: string): void {
-  if (ws?.readyState !== 1) {
-    if (ws) stats.droppedClosed++
-    return
-  }
-
-  let queue = wsQueues.get(ws)
-  if (!queue) {
-    queue = []
-    wsQueues.set(ws, queue)
-  }
-
-  // Backpressure: drop oldest messages when queue is full
-  if (queue.length >= MAX_QUEUE_SIZE) {
-    queue.shift()
-    recordBackpressureDrop(ws)
-  }
-
-  queue.push(serialized)
+  queue.push(item)
   scheduleWs(ws)
 }
 
@@ -230,7 +311,10 @@ function flushOne(ws: GenericWebSocket): void {
   try {
     ws.send(frame)
   } catch (err) {
-    for (const item of queue) listDeltasLost(item)
+    for (const item of queue) {
+      if (item instanceof SharedDelta) item.lost()
+      else listDeltasLost(item)
+    }
     stats.droppedSerializationError += queue.length - lost
     liveWarn(
       'websocket',
@@ -245,6 +329,11 @@ function serialize(queue: QueueItem[]): { frame: string | null; lost: number } {
   const items = queue.length === 1 ? queue : deduplicateDeltas(queue)
   const parts: string[] = []
   for (const item of items) {
+    if (item instanceof SharedDelta) {
+      const text = item.seal()
+      if (text !== null) parts.push(text)
+      continue
+    }
     try {
       parts.push(typeof item === 'string' ? item : JSON.stringify(item))
     } catch (err) {
