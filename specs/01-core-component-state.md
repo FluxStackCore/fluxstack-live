@@ -98,6 +98,8 @@ A peça mais sutil do sistema, e **já corrigida** (era o bug #7/#8 de abril):
 | `undefined` | **skip** (JSON o removeria) | **skip** |
 | arrays/objetos não-plain | compara por **referência** (`===`) | idem |
 
+Um array novo com o mesmo conteúdo entra no delta, mas sai da mensagem se o navegador já o tem (§1.5.1).
+
 `deepAssign` aplica a inversa.
 
 Atribuir pelo proxy é diferente: `this.state.x = undefined` limpa o campo e envia `{x: null}`; numa chave de
@@ -174,14 +176,28 @@ Cada esquecimento abre uma época nova para aquela lista. Uma troca criada antes
 envio, vai inteira e não vira base: é o caso da troca em JSON seguida de um delta binário no mesmo
 instante.
 
+**Um array que o navegador já tem não vai de novo** (#82), e uma mensagem em que não sobra nada não sai. Uma lista com
+`id` sem operação nenhuma já se sabe igual. Dos outros arrays (sem `id`, ou dentro de um objeto) fica o texto JSON do
+último envio, por lugar no estado (`SentLists.write`), e a comparação é de textos: o que vai no lugar é esse mesmo texto,
+então um array que muda custa o que custava. `Date`, `Map` e instâncias contam pelo que viram em JSON, que é o que o
+navegador recebe. Tudo o que zera a base zera também os textos, e um estado inteiro enviado a alguém zera todos.
+Ainda vai, mesmo igual:
+- a primeira atribuição de cada array depois do mount, da retomada ou de alguém entrar num singleton (não se guarda o
+  que foi no estado inteiro: uma lista que nunca muda continua sem custo);
+- um array de mais de 64 KB em JSON, sem `id` ou dentro de um objeto: a cópia é por componente;
+- arrays dentro de um campo cuja mudança tem mais de 8 objetos (um mapa de jogadores): conferir custaria o dobro do envio;
+- num singleton em cluster, o que é publicado aos outros servidores e vai aos clientes deles. Eles podem ter lido o
+  estado com um item alterado no lugar, que as telas daqui não têm;
+- o estado das salas, e o `STATE_SIGNATURE`.
+
 **Se o navegador sair do passo** (operação que não encaixa: `len` diferente, `order` com id
 desconhecido, campo que lá é `null` ou um objeto), ele mantém o campo como estava e manda
 `COMPONENT_SYNC`; o servidor responde com um `STATE_UPDATE` do estado inteiro. Uma rajada de operações
 que não encaixam gera um pedido só (`stateSync`, no cliente), refeito a cada 5 s até a resposta vir.
 
 **Custo:** um `JSON.stringify` por item a cada troca da lista, e a cópia serializada de cada lista
-que já foi trocada ao menos uma vez (memória da ordem do tamanho da lista, por componente). Lista que
-nunca muda depois do mount não paga nada.
+que já foi trocada ao menos uma vez (memória da ordem do tamanho da lista, por componente). Um array sem `id`
+guarda o seu texto, de no máximo 64 KB. Lista que nunca muda depois do mount não paga nada.
 
 **Fica de fora:** `STATE_SIGNATURE` (o estado assinado inteiro, renovado no máximo uma vez por
 `renewInterval`) passa a ser a maior mensagem de um componente com lista grande. Ver
@@ -190,7 +206,7 @@ nunca muda depois do mount não paga nada.
 Testes: `__tests__/integration/list-ops*.test.ts`: memória, 25.000 rodadas ao acaso na função, os três
 transportes em porta de rede, React e Vue, as regressões da revisão (`list-ops-base`) e um teste ao
 acaso de ponta a ponta (`list-ops-fuzz`), que exige telas iguais ao servidor sem nenhum pedido de
-estado inteiro.
+estado inteiro. Os arrays que não vão de novo: `__tests__/integration/unchanged-arrays.test.ts`.
 
 ### 1.5.2 `static stateVersion` (0.13.0)
 

@@ -246,7 +246,8 @@ export class ComponentStateManager<TState = ComponentState> {
 
   /** Emite STATE_DELTA e avisa quem acompanha mudanças (renovação do signedState). */
   private emitDelta(delta: unknown): void {
-    this.emitFn('STATE_DELTA', { delta: this.withListDeltas(delta) })
+    const wire = this.withListDeltas(delta)
+    this.emitFn('STATE_DELTA', this._sentLists?.payload(wire) ?? { delta: wire })
     this.notifyDelta()
   }
 
@@ -260,7 +261,7 @@ export class ComponentStateManager<TState = ComponentState> {
       // O campo deixou de ser lista (`null`, um objeto), ou a lista vai inteira a quem não entende
       // operações: o que estava guardado não é mais o que o navegador tem.
       if (!active || !Array.isArray(value)) {
-        lists.forget(key)
+        lists.dropBase(key)
         continue
       }
       wire ??= { ...delta }

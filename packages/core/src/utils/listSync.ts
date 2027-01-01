@@ -13,6 +13,10 @@
 // navegador tem exatamente aquilo. Tudo o que muda o campo no navegador por outro caminho, ou que
 // impede a entrega do que foi serializado, chama `forget()`. Cada `forget` abre uma época nova, e
 // uma troca criada numa época anterior, ainda na fila, vai inteira e não vira base.
+//
+// Os outros arrays (itens sem `id`, e os de dentro de um objeto) vão inteiros, e de cada um fica o
+// texto do último envio (`SentLists.write`): um array que dá o mesmo texto já está no navegador, e
+// não vai de novo.
 
 /** O que o navegador recebe no lugar da lista. */
 export interface ListOps {
@@ -26,6 +30,34 @@ export interface ListOps {
   len: number
 }
 
+/** O que vai no lugar de uma lista. `text` e `same` só existem quando ela passou a ser a base. */
+interface Encoded {
+  wire: unknown[] | { $list: ListOps }
+  text?: string
+  /** O navegador já tem exatamente esta lista. */
+  same?: boolean
+}
+
+/** Campo -> texto do array que o navegador tem ali, ou os campos do objeto que está ali. */
+type SentTexts = Map<string, string | SentTexts>
+
+/**
+ * Objetos de um campo em que se procuram arrays. Com mais que isso (um mapa de jogadores) o campo vai sem conferir:
+ * escrevê-lo por partes custa o dobro do `JSON.stringify` dele.
+ */
+const MAX_OBJECTS = 8
+
+/** Um texto maior não fica guardado, e o array vai sempre: a cópia é por componente, isto é, por pessoa conectada. */
+const MAX_TEXT_LENGTH = 64 * 1024
+
+/** Quem guarda o que foi enviado deste `STATE_DELTA`. Chave que o JSON não vê. */
+const SENT = Symbol('sentLists')
+
+interface DeltaPayload {
+  delta: unknown
+  [SENT]?: { lists: SentLists; version: number }
+}
+
 interface SentList {
   ids: (string | number)[]
   json: Map<string | number, string>
@@ -33,6 +65,11 @@ interface SentList {
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
+}
+
+/** Objeto que o JSON escreve campo a campo. */
+function hasPlainFields(v: unknown): v is Record<string, unknown> {
+  return isPlainObject(v) && typeof v.toJSON !== 'function'
 }
 
 /** `null`: algum item sem `id` utilizável, `id` repetido, ou item que não vira JSON. */
@@ -71,6 +108,9 @@ export class SentLists {
   private epochs = new Map<string, number>()
   /** Quantas vezes todas foram esquecidas de uma vez. */
   private resets = 0
+  private texts: SentTexts = new Map()
+  /** Uma mensagem de antes do último esquecimento sai inteira, e os seus arrays não ficam guardados. */
+  private version = 0
 
   /** Todos os que recebem este componente entendem operações? Sem isso, a lista vai inteira. */
   constructor(private readonly allowed: () => boolean) {}
@@ -94,6 +134,13 @@ export class SentLists {
    * nele, ou a mensagem que levava a troca não foi entregue.
    */
   forget(key: string): void {
+    this.dropBase(key)
+    this.texts.delete(key)
+    this.version++
+  }
+
+  /** Sem base para operações. O texto guardado segue valendo: ele acompanha cada envio que sai daqui. */
+  dropBase(key: string): void {
     this.sent.delete(key)
     this.epochs.set(key, (this.epochs.get(key) ?? 0) + 1)
   }
@@ -102,6 +149,12 @@ export class SentLists {
   forgetAll(): void {
     this.sent.clear()
     this.resets++
+    this.forgetTexts()
+  }
+
+  forgetTexts(): void {
+    this.texts.clear()
+    this.version++
   }
 
   /**
@@ -109,6 +162,7 @@ export class SentLists {
    * no lugar), quem recebeu agora tem o que os outros ainda não têm: a próxima troca vai inteira.
    */
   check(state: Record<string, unknown>): void {
+    this.forgetTexts()
     for (const [key, sent] of this.sent) {
       const value = state[key]
       const now = Array.isArray(value) ? serializeById(value) : null
@@ -119,18 +173,22 @@ export class SentLists {
   }
 
   /** @internal Chamado pelo `ListDelta` no instante da serialização. */
-  encode(key: string, list: unknown[], epoch: number): unknown[] | { $list: ListOps } {
+  encode(key: string, list: unknown[], epoch: number): Encoded {
     // De uma época anterior: depois desta troca ser criada o campo mudou por outro caminho, e o
     // que sai agora pode chegar antes ou depois disso. Vai inteira e não vira base.
-    if (epoch !== this.epoch(key)) return list
+    if (epoch !== this.epoch(key)) return { wire: list }
     const next = this.allowed() ? serializeById(list) : null
     if (!next) {
-      this.forget(key)
-      return list
+      this.dropBase(key)
+      return { wire: list }
     }
     const prev = this.sent.get(key)
     this.sent.set(key, next)
-    if (!prev || prev.ids.length === 0 || next.ids.length === 0) return list
+    const whole = () => ({ wire: list, text: `[${[...next.json.values()].join(',')}]` })
+    if (!prev) return whole()
+    if (prev.ids.length === 0 || next.ids.length === 0) {
+      return prev.ids.length === next.ids.length ? { ...whole(), same: true } : whole()
+    }
 
     const del = prev.ids.filter((id) => !next.json.has(id))
     const expected = prev.ids.filter((id) => next.json.has(id))
@@ -142,13 +200,106 @@ export class SentLists {
       if (before !== next.json.get(id)) set.push(item)
     })
     // Mais da metade mudou: a lista inteira é do mesmo tamanho, ou quase, e não depende do que havia.
-    if (set.length + del.length > next.ids.length / 2) return list
+    if (set.length + del.length > next.ids.length / 2) return whole()
 
     const ops: ListOps = { len: next.ids.length }
     if (del.length > 0) ops.del = del
     if (set.length > 0) ops.set = set
     if (!sameOrder(expected, next.ids)) ops.order = next.ids
-    return { $list: ops }
+    const wire = { $list: ops }
+    return { wire, text: JSON.stringify(wire), same: !ops.del && !ops.set && !ops.order }
+  }
+
+  /** O `payload` de um STATE_DELTA que, ao ser escrito, deixa de fora o que o navegador já tem. */
+  payload(delta: unknown): DeltaPayload {
+    return { delta, [SENT]: { lists: this, version: this.version } }
+  }
+
+  /** @internal Chamado por `messageText`, na ordem em que as mensagens saem. */
+  write(message: object, delta: Record<string, unknown>, version: number): string | null {
+    if (version !== this.version) {
+      for (const key of Object.keys(delta)) this.texts.delete(key)
+      return JSON.stringify(message)
+    }
+    // Sem a chave `SENT`: com um símbolo no objeto, o `JSON.stringify` do Bun sai do caminho rápido (até 40% a mais).
+    if (!this.mayHaveArrays(delta)) return JSON.stringify({ ...message, payload: { delta } })
+    const text = this.writeFields(delta, this.texts)
+    if (text === null) return null
+    return `${JSON.stringify({ ...message, payload: undefined }).slice(0, -1)},"payload":{"delta":${text}}}`
+  }
+
+  /** Um contador ou um mapa sem arrays, o caso mais comum, não precisa ser escrito por partes. */
+  private mayHaveArrays(delta: Record<string, unknown>): boolean {
+    for (const key in delta) {
+      const value = delta[key]
+      if (this.texts.has(key)) return true
+      if (typeof value === 'object' && value !== null && !(hasPlainFields(value) && !hasArrays(value))) return true
+    }
+    return false
+  }
+
+  /** `sent` acompanha o que o navegador faz com `fields`: mescla objetos, e troca todo o resto. */
+  private writeFields(fields: Record<string, unknown>, sent: SentTexts): string | null {
+    const parts: string[] = []
+    let omitted = false
+    for (const key of Object.keys(fields)) {
+      let value = fields[key]
+      let text: string | null | undefined
+      if (value instanceof ListDelta) {
+        const encoded = value.encode()
+        if (encoded.text === undefined) value = value.list
+        else {
+          text = encoded.same ? null : encoded.text
+          sent.delete(key)
+        }
+      }
+      if (Array.isArray(value) && text === undefined) {
+        text = JSON.stringify(value)
+        if (sent.get(key) === text) text = null
+        else if (text.length <= MAX_TEXT_LENGTH) sent.set(key, text)
+        else sent.delete(key)
+      } else if (text === undefined) {
+        const inside = sent.get(key)
+        if (hasPlainFields(value) && hasArrays(value)) {
+          const nested: SentTexts = inside instanceof Map ? inside : new Map()
+          sent.set(key, nested)
+          text = this.writeFields(value, nested)
+        } else {
+          if (inside instanceof Map && hasPlainFields(value)) dropOverwritten(inside, value)
+          else if (inside !== undefined) sent.delete(key)
+          text = JSON.stringify(value)
+        }
+      }
+      if (text === null) omitted = true
+      else if (text !== undefined) parts.push(`${JSON.stringify(key)}:${text}`)
+    }
+    return omitted && parts.length === 0 ? null : `{${parts.join(',')}}`
+  }
+}
+
+/** Há algum array em `value`, fora de outro array? `false` também se ele tem objetos demais para procurar. */
+function hasArrays(value: Record<string, unknown>): boolean {
+  let found = false
+  const objects = [value]
+  for (let i = 0; i < objects.length; i++) {
+    const fields = objects[i] as Record<string, unknown>
+    for (const key in fields) {
+      const item = fields[key]
+      if (typeof item !== 'object' || item === null) continue
+      if (Array.isArray(item)) found = true
+      else if (hasPlainFields(item) && objects.push(item) > MAX_OBJECTS) return false
+    }
+  }
+  return found
+}
+
+/** `fields` vai sem conferir arrays: tudo o que ele troca deixa de ser conhecido. */
+function dropOverwritten(sent: SentTexts, fields: Record<string, unknown>): void {
+  for (const [key, inside] of sent) {
+    if (!(key in fields)) continue
+    const value = fields[key]
+    if (inside instanceof Map && hasPlainFields(value)) dropOverwritten(inside, value)
+    else sent.delete(key)
   }
 }
 
@@ -157,7 +308,7 @@ export class SentLists {
  * trocas da mesma lista juntadas num envio só contam como uma, a última.
  */
 export class ListDelta {
-  private encoded: unknown[] | { $list: ListOps } | undefined
+  private encoded: Encoded | undefined
 
   constructor(
     private readonly lists: SentLists,
@@ -172,17 +323,29 @@ export class ListDelta {
     this.lists.forget(this.key)
   }
 
-  toJSON(): unknown[] | { $list: ListOps } {
-    // Serializada duas vezes (log, outro destino), a segunda repete a primeira.
+  /** @internal Serializada duas vezes (log, outro destino), a segunda repete a primeira. */
+  encode(): Encoded {
     this.encoded ??= this.lists.encode(this.key, this.list, this.epoch)
     return this.encoded
   }
+
+  toJSON(): unknown[] | { $list: ListOps } {
+    return this.encode().wire
+  }
 }
 
-/** As trocas de lista de uma mensagem que não foi entregue deixam de valer como base. */
+/** O texto de uma mensagem. `null`: um STATE_DELTA em que o navegador já tem tudo, e que não precisa sair. */
+export function messageText(message: { payload?: unknown }): string | null {
+  const payload = message.payload as DeltaPayload | undefined
+  const sent = payload?.[SENT]
+  if (!sent || !isPlainObject(payload.delta)) return JSON.stringify(message)
+  return sent.lists.write(message, payload.delta, sent.version)
+}
+
+/** O que uma mensagem que não foi entregue levava deixa de valer como enviado. */
 export function listDeltasLost(message: unknown): void {
-  const payload = isPlainObject(message) ? message.payload : undefined
-  const delta = isPlainObject(payload) ? payload.delta : undefined
-  if (!isPlainObject(delta)) return
-  for (const value of Object.values(delta)) if (value instanceof ListDelta) value.lost()
+  const payload = (isPlainObject(message) ? message.payload : undefined) as DeltaPayload | undefined
+  payload?.[SENT]?.lists.forgetTexts()
+  if (!isPlainObject(payload?.delta)) return
+  for (const value of Object.values(payload.delta)) if (value instanceof ListDelta) value.lost()
 }

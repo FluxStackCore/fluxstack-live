@@ -12,7 +12,7 @@ import type { GenericWebSocket } from './types'
 import { MAX_QUEUE_SIZE } from '../protocol/constants'
 import { liveWarn } from '../debug/LiveLogger'
 import { errorMessage } from '../utils/errors'
-import { ListDelta, listDeltasLost } from '../utils/listSync'
+import { ListDelta, listDeltasLost, messageText } from '../utils/listSync'
 
 /** Mensagem JSON enfileirada para envio (serializada no flush). */
 export interface PendingMessage {
@@ -42,12 +42,15 @@ type QueueItem = PendingMessage | SharedDelta | string
  * enquanto ninguém o enviou, e vira texto uma vez só, para todas.
  */
 export class SharedDelta {
-  /** `undefined`: ainda aberto. `null`: nada nele virou JSON. */
+  /** `undefined`: ainda aberto. `null`: nada a enviar às conexões daqui. */
   private text: string | null | undefined
 
   constructor(
     private message: PendingMessage & { payload: { delta: Record<string, unknown> } },
-    /** Recebe o que foi enviado, no instante em que a mensagem fecha. */
+    /**
+     * Recebe a mudança no instante em que a mensagem fecha, com o que as conexões daqui já tinham: os outros servidores
+     * podem ter lido o estado com um item alterado no lugar.
+     */
     private readonly onSealed: (delta: Record<string, unknown>) => void,
   ) {}
 
@@ -74,13 +77,14 @@ export class SharedDelta {
     if (this.text !== undefined) return this.text
     let { delta } = this.message.payload
     try {
-      this.text = JSON.stringify(this.message)
+      this.text = messageText(this.message)
     } catch {
       // Cada valor foi conferido ao entrar: este mudou no lugar depois. Os outros campos vão.
+      this.lost()
       delta = this.jsonFields(delta)
       this.text = Object.keys(delta).length > 0 ? JSON.stringify({ ...this.message, payload: { delta } }) : null
     }
-    if (this.text !== null) this.onSealed(delta)
+    if (Object.keys(delta).length > 0) this.onSealed(delta)
     return this.text
   }
 
@@ -91,7 +95,6 @@ export class SharedDelta {
         JSON.stringify(value)
         fields[key] = value
       } catch (err) {
-        if (value instanceof ListDelta) value.lost()
         const { componentId } = this.message
         liveWarn('websocket', componentId, `'${key}' was not sent, it is not JSON: ${errorMessage(err)}`)
       }
@@ -328,21 +331,18 @@ function flushOne(ws: GenericWebSocket): void {
 function serialize(queue: QueueItem[]): { frame: string | null; lost: number } {
   const items = queue.length === 1 ? queue : deduplicateDeltas(queue)
   const parts: string[] = []
+  let lost = 0
   for (const item of items) {
-    if (item instanceof SharedDelta) {
-      const text = item.seal()
-      if (text !== null) parts.push(text)
-      continue
-    }
     try {
-      parts.push(typeof item === 'string' ? item : JSON.stringify(item))
+      const text = typeof item === 'string' ? item : item instanceof SharedDelta ? item.seal() : messageText(item)
+      if (text !== null) parts.push(text)
     } catch (err) {
+      lost++
       listDeltasLost(item)
       const { type, componentId } = item as PendingMessage
       liveWarn('websocket', componentId, `WsSendBatcher dropped a ${type} that is not JSON: ${errorMessage(err)}`)
     }
   }
-  const lost = items.length - parts.length
   if (parts.length === 0) return { frame: null, lost }
   return { frame: parts.length === 1 && queue.length === 1 ? parts[0]! : `[${parts.join(',')}]`, lost }
 }
@@ -418,7 +418,11 @@ function deduplicateDeltas(messages: QueueItem[]): QueueItem[] {
       const merged = target && mergeDeltas(deltaOf(target) ?? {}, delta)
       if (merged) {
         // Copia a mensagem: o delta de quem enviou não é alterado.
-        result[index!] = { ...target, payload: { delta: merged }, timestamp: msg.timestamp }
+        result[index!] = {
+          ...target,
+          payload: { ...(target.payload as object), delta: merged },
+          timestamp: msg.timestamp,
+        }
         continue
       }
       openDelta.set(msg.componentId, result.length)
