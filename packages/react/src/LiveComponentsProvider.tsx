@@ -106,7 +106,17 @@ export function LiveComponentsProvider({
   const [activeTransport, setActiveTransport] = useState<string | null>(null)
   const [$auth, set$auth] = useState<LiveClientAuth>({ authenticated: false, session: null })
 
-  const currentKey = poolKey({ url, auth, transport, sseUrl, httpUrl })
+  // Uma função nova a cada render é a mesma origem para este Provider, mas não para os outros: quando ela muda, a
+  // conexão passa a ser só daqui.
+  const authSourceRef = useRef<{ first: unknown; source: () => undefined } | null>(null)
+  let keyAuth = auth
+  if (typeof auth !== 'function') authSourceRef.current = null
+  else {
+    const known = (authSourceRef.current ??= { first: auth, source: () => undefined })
+    if (known.first !== auth) known.first = undefined
+    if (known.first === undefined) keyAuth = known.source
+  }
+  const currentKey = poolKey({ url, auth: keyAuth, transport, sseUrl, httpUrl })
   const authRef = useRef({ key: currentKey, auth })
   authRef.current = { key: currentKey, auth }
   /** Sempre a função do último render, sem prender a conexão à do primeiro. */
@@ -122,6 +132,7 @@ export function LiveComponentsProvider({
   const awaitingConnRef = useRef<((conn: LiveConnection) => void)[]>([])
   /** Credenciais já entregues à conexão. */
   const appliedKeyRef = useRef(currentKey)
+  const appliedFunctionRef = useRef(typeof auth === 'function')
 
   // Create connection in useEffect — SSR-safe (useEffect is skipped on the server)
   useEffect(() => {
@@ -139,6 +150,7 @@ export function LiveComponentsProvider({
       // As credenciais podem ter mudado durante o import.
       const { key } = authRef.current
       appliedKeyRef.current = key
+      appliedFunctionRef.current = typeof authRef.current.auth === 'function'
 
       // Pool the connection so React StrictMode's mount → unmount → remount
       // cycle reuses the same socket instead of opening two simultaneous
@@ -227,7 +239,10 @@ export function LiveComponentsProvider({
     const conn = connectionRef.current
     if (!conn || appliedKeyRef.current === currentKey) return
     appliedKeyRef.current = currentKey
-    if (rekey(conn, currentKey)) void conn.setAuth(latestAuth())
+    const sameSource = appliedFunctionRef.current && typeof auth === 'function'
+    appliedFunctionRef.current = typeof auth === 'function'
+    // Outra função não faz login de novo: ela vale na próxima conexão.
+    if (rekey(conn, currentKey) && !sameSource) void conn.setAuth(latestAuth())
   }, [currentKey])
 
   // Helper to get current connection (may be null during SSR or before useEffect runs)
