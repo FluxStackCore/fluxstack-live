@@ -351,6 +351,10 @@ export function useLiveComponent<
   const mountedRef = useRef(false)
   /** Deve estar montado sempre que houver conexão; `$mount()`, `$unmount()` e a opção `autoMount` mudam. */
   const wantedRef = useRef(autoMount)
+  /** Houve um `$unmount()` e nada montou depois: o próximo mount começa do zero, sem o estado assinado. */
+  const freshRef = useRef(false)
+  /** Mount ou retomada em andamento, enquanto `mountingRef` ou `rehydratingRef`. */
+  const underwayRef = useRef<Promise<void>>(Promise.resolve())
   const mountingRef = useRef(false)
   const rehydratingRef = useRef(false)
   const lastComponentIdRef = useRef<string | null>(null)
@@ -513,6 +517,7 @@ export function useLiveComponent<
         // salas) ficaria no servidor até a conexão cair.
         if (!hookAliveRef.current || !wantedRef.current) return release(newId)
         setMountFailed(false)
+        freshRef.current = false
         setComponentId(newId)
         lastComponentIdRef.current = newId
         mountedRef.current = true
@@ -531,6 +536,7 @@ export function useLiveComponent<
         throw response ? responseError(response, 'Mount failed') : new Error('Mount failed')
       }
     } catch (err) {
+      if (!wantedRef.current) return
       const failed = toFailure(err)
       setFailure(failed)
       // Pelo texto também: servidores antigos não mandam `code`.
@@ -569,11 +575,15 @@ export function useLiveComponent<
 
   const mountByHand = useCallback(async () => {
     wantedRef.current = true
-    await mount()
+    // Uma retomada abandonada por `$unmount()` monta do zero quando termina (ver `resume`).
+    if (!mountingRef.current && !rehydratingRef.current) underwayRef.current = mount()
+    await underwayRef.current
   }, [mount])
 
   const unmountByHand = useCallback(async () => {
     wantedRef.current = false
+    freshRef.current = true
+    latestSignedRef.current = null
     unmount()
   }, [unmount])
 
@@ -591,12 +601,15 @@ export function useLiveComponent<
   dropForeignStateRef.current = dropForeignState
 
   // ===== Rehydrate =====
-  /** `'retry'`: caiu ou demorou demais; o estado salvo continua bom e a próxima conexão tenta de novo. */
+  /**
+   * `'retry'`: caiu ou demorou demais; o estado salvo continua bom e a próxima conexão tenta de novo.
+   * `false` também quando houve um `$unmount()` no meio: o estado não serve mais.
+   */
   const rehydrate = useCallback(async (): Promise<boolean | 'retry'> => {
     if (!connected || rehydratingRef.current || mountingRef.current || mountedRef.current) return false
 
     mountStartedRef.current = true
-    if (!persistEnabled) return false
+    if (!persistEnabled || freshRef.current) return false
     const persisted = latestSignedRef.current
       ? { signedState: latestSignedRef.current, room, userId }
       : getRehydratableState(persistEnabled, persistName)
@@ -609,6 +622,7 @@ export function useLiveComponent<
       // O servidor só devolve o estado de um usuário logado a uma conexão que já fez login.
       if (whenAuthSettled && !(await whenAuthSettled())) return 'retry'
       if (!hookAliveRef.current) return 'retry'
+      if (freshRef.current) return false
       // O servidor lê `payload.component` (antes ia `componentName` → sempre recusado).
       const response = await sendMessageAndWait(
         clientMessages.rehydrate(lastComponentIdRef.current || instanceId.current, {
@@ -623,9 +637,9 @@ export function useLiveComponent<
 
       const result = response?.success ? readRehydrateResult(response) : null
       if (result) {
-        if (!hookAliveRef.current || !wantedRef.current) {
+        if (!hookAliveRef.current || freshRef.current) {
           release(result.newComponentId)
-          return true
+          return false
         }
         setFailure(null)
         // O estado re-hidratado chega em STATE_REHYDRATED (entregue ao registrar o novo id);
@@ -640,6 +654,7 @@ export function useLiveComponent<
       forgetSigned()
       return false
     } catch (err) {
+      if (freshRef.current) return false
       if (isLiveError(err, 'CONNECTION_LOST') || isLiveError(err, 'NOT_CONNECTED')) return 'retry'
       // Demorou, não recusou: montar do zero agora perderia o estado que ainda vale.
       if (isLiveError(err, 'TIMEOUT')) {
@@ -671,9 +686,13 @@ export function useLiveComponent<
   ])
 
   /** Retoma o estado salvo; sem ele, ou se o servidor o recusar, monta do zero. */
-  const resume = useCallback(async () => {
-    const outcome = await rehydrate()
-    if (outcome === false && hookAliveRef.current && !mountedRef.current) await mount()
+  const resume = useCallback(() => {
+    if (mountingRef.current || rehydratingRef.current) return underwayRef.current
+    const work = async () => {
+      const outcome = await rehydrate()
+      if (outcome === false && hookAliveRef.current && wantedRef.current && !mountedRef.current) await mount()
+    }
+    return (underwayRef.current = work())
   }, [rehydrate, mount])
   resumeFnRef.current = resume
 

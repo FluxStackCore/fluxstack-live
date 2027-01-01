@@ -79,15 +79,15 @@ The server class for this list is in the [`@fluxstack/live` README](https://gith
 
 `useLiveComponent` is the same function.
 
-| Returns                                | What it is                                                                 |
-| -------------------------------------- | -------------------------------------------------------------------------- |
-| `state`                                | Reactive and read-only. To change it, call an action                       |
-| `call(action, payload?)`               | Calls an action and returns its result                                     |
-| `mounted`                              | Ready to receive actions. `connected` only says the line is open           |
-| `error`, `errorCode`                   | The last failure: text, and code such as `'AUTH_DENIED'`                   |
-| `mounting`, `rehydrating`, `connected` | What is going on                                                           |
-| `componentId`, `signedState`           | Id given by the server, and the signed copy of the state                   |
-| `mount()`, `unmount()`                 | Manual control. Once mounted it comes back after a drop, until `unmount()` |
+| Returns                                | What it is                                                          |
+| -------------------------------------- | ------------------------------------------------------------------- |
+| `state`                                | Reactive and read-only. To change it, call an action                |
+| `call(action, payload?)`               | Calls an action and returns its result                              |
+| `mounted`                              | Ready to receive actions. `connected` only says the line is open    |
+| `error`, `errorCode`                   | The last failure: text, and code such as `'AUTH_DENIED'`            |
+| `mounting`, `rehydrating`, `connected` | What is going on                                                    |
+| `componentId`, `signedState`           | Id given by the server, and the signed copy of the state            |
+| `mount()`, `unmount()`                 | Back after a drop until `unmount()`; the next `mount()` starts over |
 
 | Option           | Default                     | Purpose                                                            |
 | ---------------- | --------------------------- | ------------------------------------------------------------------ |

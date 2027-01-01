@@ -81,6 +81,10 @@ e continua do estado atual; `rehydrating: Ref<boolean>` durante o pedido.
 - `onRehydrate?: () => void` chamado após re-hidratação aceita. `unmount()` explícito
   esquece o token em memória (o próximo `mount()` começa do zero); o localStorage segue a
   regra do React (não é apagado no unmount).
+- `unmount()` com um mount ou uma re-hidratação em andamento desiste deles: o que o servidor
+  ainda criar é desmontado lá, e nenhum erro é avisado. Um `mount()` antes da resposta aproveita
+  um mount em andamento, mas não uma re-hidratação: começa do zero quando ela termina. Igual no
+  cliente puro e no React; `__tests__/integration/unmount-while-mounting.test.tsx` (#67).
 - Ordem no mount: `initialState` é aplicado **antes** de registrar o componente, para
   que mensagens bufferizadas (delta do `onMount`, `STATE_SIGNATURE`) prevaleçam.
 - Testes: `vue/src/__tests__/use-live.test.ts` (harness sem DOM: rehydrate com o token
