@@ -1337,7 +1337,9 @@ export class LiveServer {
             JSON.stringify({
               type: 'ERROR',
               componentId,
-              error: `Clients cannot emit '${message.payload.event}' in this room (not in clientEvents)`,
+              error: message.payload.event.startsWith('$')
+                ? `Clients cannot emit '${message.payload.event}': names that start with $ belong to the framework`
+                : `Clients cannot emit '${message.payload.event}' in this room (not in clientEvents)`,
               code: 'ROOM_DENIED',
               requestId: message.requestId,
             }),

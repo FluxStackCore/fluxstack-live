@@ -28,6 +28,15 @@ interface PoolEntry {
 
 const pool = new Map<string, PoolEntry>()
 
+/** Cada função de credenciais é uma origem: duas diferentes podem ser de dois usuários. */
+const functionIds = new WeakMap<object, string>()
+
+function functionId(source: object): string {
+  let id = functionIds.get(source)
+  if (!id) functionIds.set(source, (id = generateId()))
+  return id
+}
+
 /** Grace window before a zero-refcount entry is actually disposed (ms). */
 const DEFAULT_GRACE_MS = 50
 
@@ -35,7 +44,8 @@ const DEFAULT_GRACE_MS = 50
  * Build a pool key from connection options.
  *
  * URL is the primary discriminator. We also include a hash of auth so two
- * Providers with different credentials get separate sockets.
+ * Providers with different credentials get separate sockets. A function counts by
+ * identity: what it returns is not known here.
  */
 export function poolKey(
   options: Pick<LiveConnectionOptions, 'url' | 'auth' | 'transport' | 'sseUrl' | 'httpUrl'>,
@@ -48,8 +58,10 @@ export function poolKey(
   // the order of keys is consistent within a single Provider's options.
   let authStr = ''
   try {
-    // Uma função nova a cada render é a mesma origem de credenciais.
-    authStr = typeof options.auth === 'function' ? '<function>' : JSON.stringify(options.auth ?? null)
+    authStr =
+      typeof options.auth === 'function'
+        ? `<function ${functionId(options.auth)}>`
+        : JSON.stringify(options.auth ?? null)
   } catch {
     authStr = '<unserializable>'
   }

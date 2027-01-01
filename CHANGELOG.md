@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [0.14.1]
+
+Update to this version if your site has logins: it fixes three security problems.
+
+### Needs attention when updating
+
+- **react**: two `LiveComponentsProvider` whose `auth` is a function share the connection only when it is the very same function. With a function written inline in each one, they now open one connection each.
+- **core**: a browser can no longer emit an event whose name starts with `$` in a room, also in a room without a class or with `clientEvents: '*'`. The answer is `ROOM_DENIED`.
+
+### Security
+
+- **core**: the signature of a state did not cover its `compressed` flag, which comes from the browser. In a component where the user chooses the name of the first field of the state (`this.state[key] = ...`, with an empty `defaultState`), a signed state could be read back as another one, written by the user. Only text in the exact form the server writes is accepted now. Components with fixed field names were not affected. States already signed keep working.
+- **react**: a `LiveComponentsProvider` with `auth` as a function that took the place of another one, as when changing pages or accounts, received the connection and the login of the previous one, and never called its own function.
+- **core**: in a room without a class, or with `clientEvents: '*'`, a browser could emit the names the framework uses, such as `$sub:join` and `$state:update`, and the handlers of the other members took them for real.
+
 ## [0.14.0]
 
 ### Needs attention when updating

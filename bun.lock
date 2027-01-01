@@ -131,7 +131,7 @@
     },
     "packages/core": {
       "name": "@fluxstack/live",
-      "version": "0.14.0",
+      "version": "0.14.1",
       "devDependencies": {
         "@types/node": "^26.6.12",
         "ioredis": "^6.2.0",
@@ -204,7 +204,7 @@
     },
     "packages/react": {
       "name": "@fluxstack/live-react",
-      "version": "0.14.0",
+      "version": "0.14.1",
       "dependencies": {
         "@fluxstack/live": "^0.11.0",
         "@fluxstack/live-client": "^0.11.0",

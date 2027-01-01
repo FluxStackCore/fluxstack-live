@@ -73,6 +73,14 @@ interface StateBackup {
   backedUpAt: number
 }
 
+/**
+ * Exatamente o que `toString('base64')` produz. O `Buffer.from` pula o que não é base64, e a assinatura não cobre
+ * `compressed` nem `encrypted`, que vêm do navegador: um JSON assinado seria lido como se fosse outro texto.
+ */
+function isBase64(text: string): boolean {
+  return text.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(text)
+}
+
 export class StateSignatureManager {
   private secret: Buffer
   private previousSecrets: Buffer[] = []
@@ -360,10 +368,12 @@ export class StateSignatureManager {
     // Decrypt — AES-256-GCM. The auth tag is verified on final(): any tampering
     // of the ciphertext (or wrong key) throws, so we never return forged plaintext.
     if (signedState.encrypted) {
-      const [ivB64, tagB64, encryptedData] = dataStr.split(':')
+      const parts = dataStr.split(':')
+      const [ivB64, tagB64, encryptedData] = parts
       if (ivB64 === undefined || tagB64 === undefined || encryptedData === undefined) {
         throw new Error('Malformed encrypted state')
       }
+      if (parts.length !== 3 || !parts.every(isBase64)) throw new Error('Malformed encrypted state')
       const iv = Buffer.from(ivB64, 'base64')
       const tag = Buffer.from(tagB64, 'base64')
       dataStr = this.decrypt(encryptedData, iv, tag)
@@ -371,6 +381,7 @@ export class StateSignatureManager {
 
     // Decompress
     if (signedState.compressed) {
+      if (!isBase64(dataStr)) throw new Error('Malformed compressed state')
       const decompressed = gunzipSync(Buffer.from(dataStr, 'base64'))
       dataStr = decompressed.toString('utf-8')
     }

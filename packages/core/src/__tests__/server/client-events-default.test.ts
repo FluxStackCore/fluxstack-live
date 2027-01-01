@@ -73,3 +73,20 @@ it('sala sem classe continua aberta', async () => {
   expect(await emit('livre', 'message')).toBeUndefined()
   await app.server.shutdown()
 })
+
+it('nome com `$` é do framework: recusado também com "*" e em sala sem classe', async () => {
+  const { app, client, id, emit } = await setup()
+  await client.send({ type: 'ROOM_JOIN', componentId: id, roomId: 'livre' })
+  const heard: string[] = []
+  const emitted = vi.spyOn(app.server.roomManager, 'emitToRoom').mockImplementation((_room, event) => heard.push(event))
+  for (const room of ['open:1', 'livre']) {
+    for (const event of ['$sub:join', '$state:update']) {
+      const refused = await emit(room, event)
+      expect(refused).toMatchObject({ code: 'ROOM_DENIED' })
+      expect(refused.error).toContain('belong to the framework')
+    }
+  }
+  expect(heard).toEqual([])
+  emitted.mockRestore()
+  await app.server.shutdown()
+})
