@@ -230,10 +230,18 @@ Uma correção de corrida no handle vale para o cliente puro e para o Vue. O que
 | Começa a seguir a conexão | no construtor | em `start()` (no servidor, nunca) |
 | `mount()` sem conexão, ou recusado | rejeita | não rejeita: a falha fica em `error`, e a próxima conexão monta |
 | Recusado, sem queda | pede de novo a cada novidade da conexão | só se foi `AUTH_DENIED` e a conta, os papéis ou as permissões mudaram |
-| Estado assinado | na memória | na memória e em `saved` (`savedState()`: localStorage); `saved: null` nunca retoma |
+| Estado assinado | na memória | na memória e em `saved` (`savedState()`: localStorage, um registro por sala); `saved: null` nunca retoma |
 | Depois de `unmount()` | `signedState` fica à mostra, sem uso | `null` |
 | Falha de `call()` por queda ou demora | só rejeita | também em `error` |
 | Mudança de estado | objeto novo | no lugar, se veio `state`; senão, objeto novo |
+
+- **`setRoom(sala)`** troca de sala em qualquer momento: montado, montando, voltando de uma queda ou sem conexão. O
+  componente da sala antiga sai (o que o servidor ainda responder sobre ela é desfeito), a tela volta ao estado inicial, e o
+  estado assinado de uma sala nunca é enviado para outra. Com `saved`, a sala nova parte do registro dela.
+- **`fields`** (com `LiveBinding.fields`) são os campos pendentes de §1.8.1 ligados ao componente: saem antes de uma action, ao
+  montar e antes de o componente sair; são esquecidos quando o usuário perde o acesso.
+- Testes dos dois: `client/src/__tests__/component.change-room.test.ts`. Por enquanto, nem o React nem o Vue os usam: estão
+  aqui para o hook do React passar a usar o handle.
 
 `__tests__/integration/screen-races.test.tsx` e `unmount-while-mounting.test.tsx` passam os mesmos casos de corrida pelo
 cliente puro, pelo Vue e pelo React.

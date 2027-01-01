@@ -279,7 +279,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     {
       state,
       saved: persistState
-        ? savedState({ component: componentName, room, userId, props: initialState, persistKey })
+        ? (room) => savedState({ component: componentName, room, userId, props: initialState, persistKey })
         : null,
       onChange() {
         mounted.value = handle.mounted
