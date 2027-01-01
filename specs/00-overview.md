@@ -1,6 +1,6 @@
 # 00 — Overview do monorepo `fluxstack-live`
 
-**Versão de referência:** `@fluxstack/live` **0.13.0** · versões conferidas em **2026-12-31**
+**Versão de referência:** `@fluxstack/live` **0.14.0** · versões conferidas em **2027-01-01**
 
 ## O que é
 
@@ -15,17 +15,17 @@ faz merge e re-renderiza via React/Vue/vanilla). Ver `04` para o desmentido do
 
 | Pacote (dir) | npm | Versão | Papel |
 |---|---|---|---|
-| `core` | `@fluxstack/live` | **0.13.0** | Engine: LiveComponent, LiveServer, LiveRoom, auth, security, codec, cluster |
-| `client` | `@fluxstack/live-client` | **0.13.0** | WebSocket client (vanilla), reconexão, codec binário, rooms, upload |
-| `react` | `@fluxstack/live-react` | **0.13.0** | `Live.use()`, Provider, `Live.Boundary`/`Live.Status`, connection pool |
-| `elysia` | `@fluxstack/live-elysia` | **0.13.0** | Transport adapter Elysia/Bun |
-| `vue` | `@fluxstack/live-vue` | **0.13.0** | Composables Vue 3 |
-| `express` | `@fluxstack/live-express` | **0.13.0** | Transport adapter Express |
-| `fastify` | `@fluxstack/live-fastify` | **0.13.0** | Transport adapter Fastify |
-| `redis` | `@fluxstack/live-redis` | **0.13.0** | `RedisClusterAdapter` + `RedisRoomAdapter` |
-| `cli` | `@fluxstack/live-cli` | **0.13.0** | **NOVO** — inspector WS interativo + decoder msgpack |
+| `core` | `@fluxstack/live` | **0.14.0** | Engine: LiveComponent, LiveServer, LiveRoom, auth, security, codec, cluster |
+| `client` | `@fluxstack/live-client` | **0.14.0** | WebSocket client (vanilla), reconexão, codec binário, rooms, upload |
+| `react` | `@fluxstack/live-react` | **0.14.0** | `Live.use()`, Provider, `Live.Boundary`/`Live.Status`, connection pool |
+| `elysia` | `@fluxstack/live-elysia` | **0.14.0** | Transport adapter Elysia/Bun |
+| `vue` | `@fluxstack/live-vue` | **0.14.0** | Composables Vue 3 |
+| `express` | `@fluxstack/live-express` | **0.14.0** | Transport adapter Express |
+| `fastify` | `@fluxstack/live-fastify` | **0.14.0** | Transport adapter Fastify |
+| `redis` | `@fluxstack/live-redis` | **0.14.0** | `RedisClusterAdapter` + `RedisRoomAdapter` |
+| `cli` | `@fluxstack/live-cli` | **0.14.0** | **NOVO** — inspector WS interativo + decoder msgpack |
 | `plugin-kit` | `@fluxstack/plugin-kit` | **0.5.0** | **NOVO** — runtime de plugins (usado pelo FluxStack core) |
-| `spatial-room` | `@fluxstack/spatial-room` | **0.13.0** | **NOVO** — interest management (grid 2D/3D) p/ jogos |
+| `spatial-room` | `@fluxstack/spatial-room` | **0.14.0** | **NOVO** — interest management (grid 2D/3D) p/ jogos |
 
 > Os pacotes `live*` e o `spatial-room` são publicados juntos, na mesma versão; o `plugin-kit` tem versão própria.
 
