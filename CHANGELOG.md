@@ -11,11 +11,18 @@ with the `0.x` convention where minor bumps may include breaking changes.
 ### Needs attention when updating
 
 - **spatial-room**: a room that extends another room of yours with `static spatial` now inherits the fields it does not declare. With `class A extends SpatialLiveRoom { static spatial = { cellSize: 50 } }` and `class B extends A { static spatial = { defaultRange: 2 } }`, `B` has cells of 50; before, it went back to 100. Declare the field in `B` to keep the old value. Rooms that extend `SpatialLiveRoom` directly do not change (#75).
+- **core**: with `static $options = { recursiveProxy: true }`, `this.user` is now the same proxy as `this.state.user`, no longer the plain object: `structuredClone(this.user)` throws `DataCloneError`, as `structuredClone(this.state.user)` already did. Changing a large list in place through the short form (`this.items.sort()`) now sends each step and costs what `this.state.items.sort()` costs. Components without the option are not affected (#77).
+- **core**: an object passed to `sendBinaryDelta()` without some of its keys now loses them in the browser too, as it already did on the server. Pass the whole object, as with `setState` (#76).
 
 ### Fixed
 
 - **core/build**: a field of `static defaultState` with a union type broken over lines, which is how Prettier and Biome write a long one, reached the browser as `0` (`status: 'idle' as | 'idle' | 'queued' ...`), with no error. If the field was in `updatableFields`, the `0` also became the state on the server. The value now arrives. A cast at the end of an array, inside parentheses, in a ternary or before an operator (`[{ k: 1 } as Item]`, `(1 as number) + 1`) no longer stops the build (#69).
 - **spatial-room**: a `ChunkRoom` that changed only part of `static spatial`, such as `{ defaultRange: 2 }`, became a 2D room with cells of 100: height was ignored, `getMemberChunk()` returned `undefined` and events reached players many chunks away. The fields left out now come from the class it extends, so it is still 3D with chunks of 16. `setMemberChunk` and `emitAtChunk` use the chunk size of `room.grid` (#75).
+- **core**: a key removed from an object with `sendBinaryDelta()` stayed in the browser until the component was mounted or resumed again: in a game, a player who left stayed on the screen. The removed keys now go in a small JSON message right before the binary frame, so the browser sees two state changes in that case. Encoders still receive each changed field whole, without `null`, and the frame format and existing decoders do not change. A change with no removed key sends only the frame, as before (#76).
+- **core**: with `recursiveProxy`, nested changes made through the short form (`this.user.name = 'x'`, `this.items.push(2)`) changed the state on the server and never reached the browser. They are now sent, as with `this.state.user.name = 'x'` (#77).
+- **core**: a component resumed after a lost connection disappeared from `server.performanceMonitor`: no metrics, no alert for slow actions or repeated errors. After a deploy, no open tab was monitored until it was reloaded. It is now followed under its new id, with the counts starting from zero (#78).
+- **core**: the performance metrics filed every accepted `$field` / `$set` write under `(rejected)`, the name for actions that do not exist. It is now `setValue`, the name `wrapAction` already received. Refused fields and unknown actions stay under `(rejected)` (#79).
+- **core**: entries of removed components are released: an asynchronous action that ended after its component was unmounted or disconnected left one in memory for good.
 
 ## [0.13.0]
 
