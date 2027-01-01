@@ -26,7 +26,7 @@ import { Router, type Express, type IRouter, type NextFunction, type Request, ty
 import type { Server as HttpServer, IncomingMessage } from 'http'
 import type { Duplex } from 'stream'
 import { readFileSync, existsSync } from 'fs'
-import { fileURLToPath } from 'url'
+import { createRequire } from 'module'
 import { WebSocketServer, WebSocket as WsWebSocket } from 'ws'
 import type {
   LiveTransport,
@@ -256,12 +256,11 @@ export interface ExpressLiveOptions extends ExpressTransportOptions {
 
 /**
  * Resolve the filesystem path to the @fluxstack/live-client IIFE browser bundle.
- * Uses import.meta.resolve() to find the package main entry, then looks for the
- * IIFE bundle in the same dist directory.
  */
 function resolveClientBundlePath(): string | null {
   try {
-    return fileURLToPath(import.meta.resolve('@fluxstack/live-client/browser'))
+    // No dist/index.cjs o bundler troca `import.meta` por um objeto vazio; lá existe o `__filename`.
+    return createRequire(import.meta.url ?? __filename).resolve('@fluxstack/live-client/browser')
   } catch {
     // @fluxstack/live-client not installed
     return null

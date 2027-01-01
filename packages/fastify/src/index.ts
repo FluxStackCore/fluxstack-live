@@ -28,7 +28,7 @@ import { nodeToFetchRequest, MAX_WS_BUFFERED_BYTES } from '@fluxstack/live'
 import { readFileSync, existsSync } from 'fs'
 import { Readable } from 'stream'
 import type { ReadableStream as NodeReadableStream } from 'stream/web'
-import { fileURLToPath } from 'url'
+import { createRequire } from 'module'
 import type {
   LiveTransport,
   WebSocketConfig,
@@ -312,7 +312,8 @@ export interface FastifyLiveOptions extends FastifyTransportOptions {
  */
 function resolveClientBundlePath(): string | null {
   try {
-    return fileURLToPath(import.meta.resolve('@fluxstack/live-client/browser'))
+    // No dist/index.cjs o bundler troca `import.meta` por um objeto vazio; lá existe o `__filename`.
+    return createRequire(import.meta.url ?? __filename).resolve('@fluxstack/live-client/browser')
   } catch {
     // @fluxstack/live-client not installed
     return null
