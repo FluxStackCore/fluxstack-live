@@ -23,7 +23,12 @@ import type { LiveAuthManager } from '../auth/LiveAuthManager'
 import type { StateSignatureManager, SignedState } from '../security/StateSignature'
 import type { PerformanceMonitor } from '../monitoring/PerformanceMonitor'
 import { liveLog, liveWarn, registerComponentLogging, unregisterComponentLogging } from '../debug/LiveLogger'
-import type { IClusterAdapter, ClusterActionRequest, ClusterActionResponse } from '../cluster/types'
+import type {
+  IClusterAdapter,
+  ClusterActionRequest,
+  ClusterActionResponse,
+  ClusterSingletonOwner,
+} from '../cluster/types'
 import { generateId as defaultGenerateId } from '../utils/generateId'
 import type { ActionCaller } from './managers/ActionSecurityManager'
 import type { LiveAuthContext } from '../auth/types'
@@ -124,6 +129,13 @@ interface LocalSingletonEntry {
   uses: Map<string, number>
 }
 
+/** Quanto um mount espera por uma posse que está mudando de mãos. */
+const ACQUIRE_TIMEOUT_MS = 5000
+
+type AcquiredSingleton =
+  | { claimed: true; recovered: unknown }
+  | { claimed: false; owner: ClusterSingletonOwner; state: Record<string, unknown> }
+
 /** Registra mais um uso da conexão. `true` se é o primeiro. */
 function addUse(uses: Map<string, number>, connId: string): boolean {
   const count = uses.get(connId) ?? 0
@@ -187,6 +199,9 @@ export class ComponentRegistry {
   private remoteSingletons = new Map<string, RemoteSingletonEntry>()
   /** Com cluster, criar um singleton espera a rede: quem chega no meio aguarda o primeiro. */
   private creatingSingletons = new Map<string, Promise<void>>()
+  /** Posse sendo devolvida depois que a última conexão saiu: quem monta espera, senão seria recusado por ela. */
+  private releasingSingletons = new Map<string, Promise<void>>()
+  private stopped = false
   private cluster?: IClusterAdapter | undefined
   /** Conexões cuja limpeza já passou: o que fosse criado nelas nunca mais sairia. */
   private closedConnections = new WeakSet<GenericWebSocket>()
@@ -463,6 +478,7 @@ export class ComponentRegistry {
   ): Promise<{ componentId: string; initialState: unknown; signedState: unknown }> {
     const startTime = Date.now()
     let singletonReady = () => {}
+    let claimed = false
 
     try {
       const definition = this.definitions.get(componentName)
@@ -504,18 +520,8 @@ export class ComponentRegistry {
       let clusterSingletonId: string | null = null
       if (isSingleton) {
         if (this.cluster) {
-          while (this.creatingSingletons.has(componentName)) await this.creatingSingletons.get(componentName)
+          singletonReady = await this.lockSingleton(componentName)
           this.assertOpen(ws)
-          this.creatingSingletons.set(
-            componentName,
-            new Promise<void>((resolve) => {
-              singletonReady = () => {
-                this.creatingSingletons.delete(componentName)
-                singletonReady = () => {}
-                resolve()
-              }
-            }),
-          )
         }
 
         // Check local singleton first
@@ -574,47 +580,38 @@ export class ComponentRegistry {
         // Cluster: try to claim singleton ownership with pre-generated ID (no race window)
         if (this.cluster) {
           clusterSingletonId = this._generateId ? this._generateId() : defaultGenerateId()
-          const claim = await this.cluster.claimSingleton(componentName, clusterSingletonId)
-          if (claim.claimed && this.closedConnections.has(ws)) await this.cluster.releaseSingleton(componentName)
-          this.assertOpen(ws)
-          if (!claim.claimed) {
-            clusterSingletonId = null
+          const acquired = await this.acquireSingleton(this.cluster, componentName, clusterSingletonId, () =>
+            this.assertOpen(ws),
+          )
+          if (!acquired.claimed) {
             // Another server owns this singleton — create remote proxy
-            const owner = await this.cluster.getSingletonOwner(componentName)
-            if (owner) {
-              const stored = await this.cluster.loadState(owner.componentId)
-              this.assertOpen(ws)
-              const connId = ws.data?.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
-              this.ensureWsData(ws, options?.userId)
+            const { owner, state } = acquired
+            const connId = ws.data?.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
+            this.ensureWsData(ws, options?.userId)
 
-              const remote: RemoteSingletonEntry = {
-                componentName,
-                componentClass: ComponentClass,
-                componentId: owner.componentId,
-                ownerInstanceId: owner.instanceId,
-                lastState: isRecord(stored?.state) ? stored.state : {},
-                connections: new Map([[connId, ws]]),
-                uses: new Map([[connId, 1]]),
-              }
-              this.remoteSingletons.set(componentName, remote)
+            this.remoteSingletons.set(componentName, {
+              componentName,
+              componentClass: ComponentClass,
+              componentId: owner.componentId,
+              ownerInstanceId: owner.instanceId,
+              lastState: state,
+              connections: new Map([[connId, ws]]),
+              uses: new Map([[connId, 1]]),
+            })
 
-              sendImmediate(
-                ws,
-                JSON.stringify({
-                  type: 'STATE_UPDATE',
-                  componentId: owner.componentId,
-                  payload: { state: remote.lastState },
-                }),
-              )
+            sendImmediate(
+              ws,
+              JSON.stringify({ type: 'STATE_UPDATE', componentId: owner.componentId, payload: { state } }),
+            )
 
-              return { componentId: owner.componentId, initialState: remote.lastState, signedState: null }
-            }
+            return { componentId: owner.componentId, initialState: state, signedState: null }
           }
+          claimed = true
 
           // Failover recovery: recovered state from adapter takes priority over client props
-          if (isRecord(claim.recoveredState)) {
+          if (isRecord(acquired.recovered)) {
             // Guardado por uma instância com outra versão do estado: começa do `defaultState`.
-            const { __stateVersion, ...recovered } = claim.recoveredState
+            const { __stateVersion, ...recovered } = acquired.recovered
             if (__stateVersion === ComponentClass.stateVersion) initial = { ...initial, ...recovered }
           }
         }
@@ -648,6 +645,8 @@ export class ComponentRegistry {
         const connections = new Map<string, GenericWebSocket>()
         connections.set(connId, ws)
         this.singletons.set(componentName, { instance: component, connections, uses: new Map([[connId, 1]]) })
+        // Daqui em diante quem devolve a posse é a saída da última conexão.
+        claimed = false
         singletonReady()
 
         // Cluster: save initial state (claim already established with correct ID)
@@ -761,7 +760,90 @@ export class ComponentRegistry {
       }
       throw error
     } finally {
+      if (claimed) await this.cluster?.releaseSingleton(componentName).catch(logSwallowed('cluster.release'))
       singletonReady()
+    }
+  }
+
+  /** Uma operação de posse por vez, e nunca antes de a anterior ter sido devolvida. Devolve como soltar a trava. */
+  private async lockSingleton(name: string): Promise<() => void> {
+    while (this.creatingSingletons.has(name)) await this.creatingSingletons.get(name)
+    let resolve = () => {}
+    const lock = new Promise<void>((done) => {
+      resolve = done
+    })
+    this.creatingSingletons.set(name, lock)
+    await this.releasingSingletons.get(name)
+    return () => {
+      if (this.creatingSingletons.get(name) === lock) this.creatingSingletons.delete(name)
+      resolve()
+    }
+  }
+
+  /**
+   * A posse, ou quem a tem. "Recusada e sem dono" é um momento normal entre dois servidores: tenta de novo,
+   * e nunca devolve isso a quem chamou, que criaria uma instância sem posse. Só com a trava de `lockSingleton`.
+   *
+   * @param check Lança quando o resultado não serve mais a ninguém. Roda depois de cada espera.
+   */
+  private async acquireSingleton(
+    cluster: IClusterAdapter,
+    name: string,
+    componentId: string,
+    check: () => void,
+  ): Promise<AcquiredSingleton> {
+    const stillWanted = () => {
+      if (this.stopped) throw new LiveError('CONNECTION_LOST', 'Server is shutting down')
+      check()
+    }
+    const deadline = Date.now() + ACQUIRE_TIMEOUT_MS
+    for (let pause = 5; ; pause = Math.min(pause * 2, 250)) {
+      const claim = await cluster.claimSingleton(name, componentId)
+      if (claim.claimed) {
+        try {
+          stillWanted()
+        } catch (error) {
+          await cluster.releaseSingleton(name).catch(logSwallowed('cluster.release'))
+          throw error
+        }
+        return { claimed: true, recovered: claim.recoveredState }
+      }
+      stillWanted()
+      const owner = await cluster.getSingletonOwner(name)
+      stillWanted()
+      if (owner?.instanceId === cluster.instanceId) {
+        // Com a trava e sem instância aqui, é sobra de uma devolução que falhou. Um proxy para si mesmo não responderia.
+        await cluster.releaseSingleton(name)
+      } else if (owner) {
+        const stored = await cluster.loadState(owner.componentId)
+        stillWanted()
+        return { claimed: false, owner, state: isRecord(stored?.state) ? stored.state : {} }
+      }
+      if (Date.now() > deadline) {
+        throw new LiveError('INTERNAL', `Singleton '${name}' could not be claimed, and no server answers for it`)
+      }
+      await new Promise((resolve) => setTimeout(resolve, pause))
+      stillWanted()
+    }
+  }
+
+  /** A última conexão saiu: guarda o estado e só então devolve a posse, mesmo que guardar falhe. */
+  private async releaseSingleton(
+    cluster: IClusterAdapter,
+    name: string,
+    componentId: string,
+    finalState: unknown,
+  ): Promise<void> {
+    try {
+      await cluster.saveSingletonState(name, finalState)
+      await cluster.deleteState(componentId)
+    } catch (error) {
+      logSwallowed('cluster.saveSingletonState')(error)
+    }
+    try {
+      await cluster.releaseSingleton(name)
+    } catch (error) {
+      logSwallowed('cluster.release')(error)
     }
   }
 
@@ -967,13 +1049,11 @@ export class ComponentRegistry {
         }
         this.cleanupComponent(componentId)
         this.singletons.delete(name)
-        // Save state to Redis, THEN release claim (must be sequential to avoid race)
         if (this.cluster) {
-          this.cluster
-            .saveSingletonState(name, finalState)
-            .then(() => this.cluster!.releaseSingleton(name))
-            .then(() => this.cluster!.deleteState(componentId))
-            .catch(logSwallowed('cluster.release'))
+          const release = this.releaseSingleton(this.cluster, name, componentId, finalState).finally(() => {
+            if (this.releasingSingletons.get(name) === release) this.releasingSingletons.delete(name)
+          })
+          this.releasingSingletons.set(name, release)
         }
       }
       return true
@@ -1777,6 +1857,7 @@ export class ComponentRegistry {
   }
 
   cleanup(): void {
+    this.stopped = true
     if (this.healthCheckInterval) clearInterval(this.healthCheckInterval)
     this.signatureRenewer.stop()
     this.singletons.clear()

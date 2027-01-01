@@ -70,6 +70,12 @@ interface PendingAction {
   timeout: ReturnType<typeof setTimeout>
 }
 
+/** Apaga a posse só se ela começa com o valor dado: a de outra instância, que assumiu nesse meio-tempo, fica. */
+const DELETE_CLAIM = `
+local claim = redis.call('get', KEYS[1])
+if claim and string.sub(claim, 1, #ARGV[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end
+return 0`
+
 export class RedisClusterAdapter implements IClusterAdapter {
   public readonly instanceId: string
 
@@ -187,9 +193,15 @@ export class RedisClusterAdapter implements IClusterAdapter {
     const result = await this.redis.set(key, value, 'EX', this.singletonTtl, 'NX')
     if (result === 'OK') {
       this.ownedSingletons.set(componentName, componentId)
-      // Failover recovery: load previous singleton state (survives owner crash + claim expiry)
-      const recoveredState = await this.loadSingletonState(componentName)
-      return { claimed: true, recoveredState: recoveredState ?? undefined }
+      try {
+        // Failover recovery: load previous singleton state (survives owner crash + claim expiry)
+        const recoveredState = await this.loadSingletonState(componentName)
+        return { claimed: true, recoveredState: recoveredState ?? undefined }
+      } catch (error) {
+        // Quem chamou não sabe que tem a posse: sem devolver, o heartbeat a renovaria para sempre.
+        await this.releaseSingleton(componentName).catch(() => {})
+        throw error
+      }
     }
     return { claimed: false }
   }
@@ -204,7 +216,11 @@ export class RedisClusterAdapter implements IClusterAdapter {
 
   async releaseSingleton(componentName: string): Promise<void> {
     this.ownedSingletons.delete(componentName)
-    await this.redis.del(this.singletonKey(componentName))
+    await this.deleteClaim(componentName)
+  }
+
+  private async deleteClaim(componentName: string, startsWith = `${this.instanceId}:`): Promise<void> {
+    await this.redis.eval(DELETE_CLAIM, 1, this.singletonKey(componentName), startsWith)
   }
 
   async verifySingletonOwnership(componentName: string): Promise<boolean> {
@@ -316,7 +332,7 @@ export class RedisClusterAdapter implements IClusterAdapter {
 
     // Release all singleton claims
     for (const [name] of this.ownedSingletons) {
-      await this.redis.del(this.singletonKey(name)).catch(() => {})
+      await this.deleteClaim(name).catch(() => {})
     }
     this.ownedSingletons.clear()
 
@@ -395,11 +411,16 @@ export class RedisClusterAdapter implements IClusterAdapter {
         // Verify we still own before renewing (split-brain protection)
         const raw = await this.redis.get(this.singletonKey(name))
         const expectedValue = `${this.instanceId}:${componentId}`
+        const released = () => this.ownedSingletons.get(name) !== componentId
+        if (released()) continue
 
         if (raw === null) {
           // Claim expired or was deleted — try to re-claim
           const reclaimed = await this.redis.set(this.singletonKey(name), expectedValue, 'EX', this.singletonTtl, 'NX')
-          if (reclaimed !== 'OK') {
+          if (released()) {
+            // Devolvida durante a retomada: ninguém mais a renovaria nem devolveria.
+            if (reclaimed === 'OK') await this.deleteClaim(name, expectedValue)
+          } else if (reclaimed !== 'OK') {
             // Another instance claimed it — we lost ownership
             this.ownedSingletons.delete(name)
             this.ownershipLostHandler?.(name)
