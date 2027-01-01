@@ -311,3 +311,138 @@ describe('FastifyTransport — rotas cruas com corpo binário', () => {
     ac.abort()
   })
 })
+
+describe('FastifyTransport — headers postos por hooks nas rotas cruas', () => {
+  let app: FastifyInstance | null = null
+  let live: LiveServer | null = null
+
+  afterEach(async () => {
+    await live?.shutdown()
+    live = null
+    app?.server.closeAllConnections?.()
+    await app?.close()
+    app = null
+  })
+
+  /** Hooks como os do plugin de CORS e do de cookies, e padrões que brigam com os do transporte. */
+  async function start() {
+    const instance = Fastify()
+    app = instance
+    instance.addHook('onRequest', async (_req, reply) => {
+      reply.header('access-control-allow-origin', '*')
+      reply.header('set-cookie', ['a=1', 'b=2'])
+      reply.header('cache-control', 'max-age=60')
+      reply.header('x-accel-buffering', 'yes')
+    })
+    instance.addHook('onSend', async (_req, reply) => {
+      reply.header('x-on-send', 'sim')
+      reply.header('set-cookie', 'c=3')
+      reply.header('cache-control', 'max-age=90')
+    })
+    await instance.register(websocket)
+    const transport = new FastifyTransport(instance)
+    live = new LiveServer({
+      transport,
+      httpPrefix: false,
+      sse: { heartbeatMs: 0, maxMessageSize: 100 },
+      http: { pollTimeoutMs: 20 },
+    })
+    await live.start()
+    transport.registerRawRoutes([
+      {
+        method: 'GET',
+        path: '/quebra',
+        handler: () => {
+          throw new Error('quebrou')
+        },
+      },
+    ])
+    const base = `http://127.0.0.1:${await listen(instance)}`
+
+    /** Faz a request, confere status e headers dos hooks, e devolve a resposta. */
+    const check = async (path: string, status: number, init: RequestInit = {}) => {
+      const res = await fetch(base + path, init)
+      const { headers } = res
+      expect({
+        path,
+        status: res.status,
+        cors: headers.get('access-control-allow-origin'),
+        cookies: headers.getSetCookie(),
+        onSend: headers.get('x-on-send'),
+      }).toEqual({ path, status, cors: '*', cookies: ['a=1', 'b=2', 'c=3'], onSend: 'sim' })
+      return res
+    }
+    const post = (token: string, origin = 'http://app.example', body = '{"type":"PING"}'): RequestInit => ({
+      method: 'POST',
+      headers: { 'x-live-session': token, 'content-type': 'application/json', origin },
+      body,
+    })
+    return { check, post, live }
+  }
+
+  it('SSE: no stream, no envio e nos erros, sem trocar os headers do stream', async () => {
+    const { check, post } = await start()
+    const ac = new AbortController()
+    const stream = await check('/api/live/sse', 200, { signal: ac.signal, headers: { origin: 'http://app.example' } })
+    expect(stream.headers.get('content-type')).toBe('text/event-stream; charset=utf-8')
+    expect(stream.headers.get('cache-control')).toBe('no-cache, no-store, no-transform')
+    expect(stream.headers.get('x-accel-buffering')).toBe('no')
+    const first = new TextDecoder().decode((await stream.body!.getReader().read()).value)
+    const token = /"token":"([0-9a-f]{64})"/.exec(first)![1]!
+
+    const sent = await check('/api/live/sse/send', 204, post(token))
+    // o que o transporte não define fica como o hook deixou
+    expect(sent.headers.get('cache-control')).toBe('max-age=90')
+    await check('/api/live/sse/send', 404, post('forjado'))
+    await check('/api/live/sse/send', 403, post(token, 'http://outro.example'))
+    await check('/api/live/sse/send', 413, post(token, undefined, 'x'.repeat(500)))
+    ac.abort()
+  })
+
+  it('HTTP: em todas as rotas, e no 404', async () => {
+    const { check, post } = await start()
+    const opened = await check('/api/live/http', 200)
+    expect(opened.headers.get('cache-control')).toBe('no-cache, no-store')
+    const { token } = (await opened.json()) as { token: string }
+    await check('/api/live/http/poll', 200, { headers: { 'x-live-session': token } })
+    await check('/api/live/http/send', 204, post(token))
+    await check('/api/live/http/close', 204, post(token))
+    await check('/api/live/http/poll', 404, { headers: { 'x-live-session': token } })
+  })
+
+  it('handler que lança: 500 com a mensagem no corpo', async () => {
+    const { check } = await start()
+    expect(await (await check('/quebra', 500)).json()).toEqual({ error: 'quebrou' })
+  })
+
+  it('HEAD no stream não deixa uma sessão aberta', async () => {
+    const { check, live } = await start()
+    await check('/api/live/sse', 200, { method: 'HEAD' })
+    await until(() => live.sseHub?.size === 0)
+  })
+
+  it.each(['GET', 'HEAD'])(
+    '%s cujo cliente saiu durante um hook assíncrono não deixa uma sessão aberta',
+    async (method) => {
+      const instance = Fastify()
+      app = instance
+      let release: (() => void) | undefined
+      instance.addHook('onRequest', async () => new Promise<void>((resolve) => (release = resolve)))
+      const closed: number[] = []
+      const hub = new SseConnectionHub(
+        { onOpen() {}, onMessage() {}, onClose: (_ws, code) => void closed.push(code) },
+        { heartbeatMs: 0 },
+      )
+      new FastifyTransport(instance).registerRawRoutes(hub.routes())
+      const gone = new Promise((resolve) => instance.server.once('connection', (s) => s.once('close', resolve)))
+      const client = net.connect(await listen(instance), '127.0.0.1')
+      client.write(`${method} /api/live/sse HTTP/1.1\r\nHost: x\r\n\r\n`)
+      await until(() => release !== undefined)
+      client.destroy()
+      await gone
+      release?.()
+      await until(() => closed.length === 1)
+      expect(hub.size).toBe(0)
+    },
+  )
+})

@@ -24,8 +24,10 @@
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { WebSocket as WsWebSocket } from 'ws'
-import { handleNodeWithFetch, MAX_WS_BUFFERED_BYTES } from '@fluxstack/live'
+import { nodeToFetchRequest, MAX_WS_BUFFERED_BYTES } from '@fluxstack/live'
 import { readFileSync, existsSync } from 'fs'
+import { Readable } from 'stream'
+import type { ReadableStream as NodeReadableStream } from 'stream/web'
 import { fileURLToPath } from 'url'
 import type {
   LiveTransport,
@@ -98,6 +100,9 @@ export class FastifyTransport implements LiveTransport {
    * Rotas Fetch (Request/Response) — usadas pelo transporte SSE.
    * Registradas num escopo encapsulado cujo parser de corpo NÃO consome o
    * stream: a ponte lê o corpo cru (JSON ou binário) direto de `req.raw`.
+   *
+   * Quem responde é o Fastify, e não `reply.raw`: assim valem os headers que os hooks põem no
+   * reply (CORS, cookies), inclusive em `onSend`.
    */
   registerRawRoutes(routes: RawHttpRoute[]): void {
     this.app.register(async (scope: FastifyInstance) => {
@@ -106,20 +111,42 @@ export class FastifyTransport implements LiveTransport {
         '*',
         (_req: unknown, _payload: unknown, done: (err: Error | null, body?: unknown) => void) => done(null),
       )
+      const own = new WeakMap<FastifyReply, Headers>()
+      // O onSend da rota é o último a rodar: um padrão posto num hook (ex.: Cache-Control) não troca
+      // os headers de que o stream depende.
+      const onSend = async (_req: FastifyRequest, reply: FastifyReply) => {
+        const headers = own.get(reply)
+        if (headers) setHeaders(reply, headers)
+      }
       for (const route of routes) {
         const handler = async (req: FastifyRequest, reply: FastifyReply) => {
-          reply.hijack()
+          let response: Response
           try {
-            await handleNodeWithFetch(req.raw, reply.raw, (request) => route.handler(request, req.ip))
+            response = await route.handler(await nodeToFetchRequest(req.raw), req.ip)
           } catch (error: unknown) {
-            if (!reply.raw.headersSent) {
-              reply.raw.writeHead(500, { 'Content-Type': 'application/json' })
-              reply.raw.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
-            }
+            return reply
+              .code(500)
+              .header('Content-Type', 'application/json')
+              .send(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
           }
+          if (reply.raw.destroyed) {
+            // O cliente saiu enquanto um hook ou o handler esperava: o 'close' já passou.
+            await response.body?.cancel()
+            return reply.hijack()
+          }
+          own.set(reply, response.headers)
+          reply.code(response.status)
+          setHeaders(reply, response.headers)
+          if (!response.body) return reply.send()
+
+          const body = Readable.fromWeb(response.body as NodeReadableStream)
+          // O Fastify só encerra o stream que ele próprio escreve. Num HEAD, que descarta o corpo,
+          // a sessão SSE ficaria aberta sem ninguém do outro lado.
+          reply.raw.once('close', () => body.destroy())
+          return reply.send(body)
         }
-        if (route.method === 'GET') scope.get(route.path, handler)
-        else scope.post(route.path, handler)
+        if (route.method === 'GET') scope.get(route.path, { onSend }, handler)
+        else scope.post(route.path, { onSend }, handler)
       }
     })
   }
@@ -168,6 +195,10 @@ export class FastifyTransport implements LiveTransport {
   async shutdown(): Promise<void> {
     // Fastify handles WebSocket cleanup via @fastify/websocket on close
   }
+}
+
+function setHeaders(reply: FastifyReply, headers: Headers): void {
+  headers.forEach((value, name) => void reply.header(name, value))
 }
 
 /**
