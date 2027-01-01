@@ -23,6 +23,14 @@ with the `0.x` convention where minor bumps may include breaking changes.
 - **client / react / vue**: `setState()` of a room throws when the value is not JSON (circular, `BigInt`). Before, it stayed on that screen and was never sent.
 - **client**: an app that calls `connect()` by itself after every failure restarts the count of attempts each time.
 - **core**: a singleton sends the value a field has at the end of the tick, as regular components already did. Before, it sent the value at the moment of the assignment. Code that assigns a list or an object and changes it in place right after, in the same tick (`this.state.items = copy; copy[2].done = true` through the state), now sends the change too. Several writes in one action reach the browser as one state change, so an `onStateChange` that counted them, or expected each value in between, sees only the last (#81).
+- **react**: two `LiveComponentsProvider` whose `auth` is a function share the connection only when it is the very same function. With a function written inline in each one, they now open one connection each.
+- **core**: a browser can no longer emit an event whose name starts with `$` in a room, also in a room without a class or with `clientEvents: '*'`. The answer is `ROOM_DENIED`.
+
+### Security
+
+- **core**: the signature of a state did not cover its `compressed` flag, which comes from the browser. In a component where the user chooses the name of the first field of the state (`this.state[key] = ...`, with an empty `defaultState`), a signed state could be read back as another one, written by the user. Only text in the exact form the server writes is accepted now. Components with fixed field names were not affected. States already signed keep working.
+- **react**: a `LiveComponentsProvider` with `auth` as a function that took the place of another one, as when changing pages or accounts, received the connection and the login of the previous one, and never called its own function.
+- **core**: in a room without a class, or with `clientEvents: '*'`, a browser could emit the names the framework uses, such as `$sub:join` and `$state:update`, and the handlers of the other members took them for real.
 
 ### Added
 
