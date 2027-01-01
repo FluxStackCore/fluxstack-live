@@ -63,7 +63,7 @@ function extractMeta(filePath: string): ComponentMeta[] {
 
   for (const { className, body } of findComponents(readFileSync(filePath, 'utf-8'))) {
     const name = body.match(COMPONENT_NAME)?.[1] ?? className
-    const actions = body.match(/static\s+(?:override\s+)?(?:readonly\s+)?publicActions\s*=\s*(\[[^\]]*\])/)?.[1] ?? '[]'
+    const actions = extractActions(body)
     const state = extractDefaultState(body)
     // Os componentes anteriores do arquivo vão no mesmo stub: `Base.publicActions` existe no navegador.
     const before = results.map(stubClass).join('\n')
@@ -168,6 +168,17 @@ function blankComments(s: string): string {
     i = end
   }
   return out
+}
+
+/** The list of `static publicActions = [...]`, up to the bracket that closes it. */
+function extractActions(classBody: string): string {
+  const m = classBody.match(/static\s+(?:override\s+)?(?:readonly\s+)?publicActions\b/)
+  if (!m) return '[]'
+  const equals = findOutside(classBody, m.index! + m[0].length, (c) => c === '=')
+  const start = skipBlank(classBody, equals + 1)
+  if (equals === -1 || classBody[start] !== '[') return '[]'
+  const end = findOutside(classBody, start + 1, (c) => c === ']')
+  return end === -1 ? '[]' : stripAsCasts(classBody.slice(start, end + 1))
 }
 
 /** Pull out `static defaultState = { ... }` and strip TS type casts. */

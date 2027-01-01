@@ -106,3 +106,27 @@ it('componente que usa os campos de outro do mesmo arquivo: o stub leva os dois'
   writeFileSync(file, `${child}\n${base}`)
   expect(() => _internals.extractMeta(file)).toThrow(/Child\.defaultState cannot be sent to the browser/)
 })
+
+describe('publicActions: a lista inteira chega ao navegador (#85)', () => {
+  it.each([
+    ['partes espalhadas', "[...['a', 'b'], 'c'] as const", ['a', 'b', 'c']],
+    ['`as const` dentro', "[...(['a'] as const), ('b' as const)] as const", ['a', 'b']],
+    ['colchete em texto e em comentário', "['a', /* ] */ 'b]', // ]\n 'c'] as const", ['a', 'b]', 'c']],
+    ['em várias linhas', "[\n    ...(['a'] as const),\n    ...(['b'] as const),\n  ] as const", ['a', 'b']],
+  ])('%s', (_name, actions, expected) => {
+    const meta = stub(`export class A extends LiveComponent<{}> {
+      static componentName = 'A'
+      static publicActions = ${actions}
+      static defaultState = {}
+    }`)
+    expect(new Function(`return ${meta?.publicActions}`)()).toEqual(expected)
+  })
+
+  it('com o tipo anotado', () => {
+    const meta = stub(`export class A extends LiveComponent<{}> {
+      static componentName = 'A'
+      static publicActions: readonly string[] = ['a', 'b']
+    }`)
+    expect(meta?.publicActions).toBe("['a', 'b']")
+  })
+})

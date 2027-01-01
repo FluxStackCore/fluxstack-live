@@ -12,6 +12,10 @@ with the `0.x` convention where minor bumps may include breaking changes.
 
 - **vue**: `useLive` now runs on the `LiveComponentHandle` of the client instead of its own copy of it, so a fix in mounting, resuming or rooms is made once for both. Nothing changes for the app, except that an error thrown by `onRehydrate` goes to the console: before, it was taken as a refusal by the server, and the saved state was thrown away. The bundle of a Vue app grows by about 1 KB (gzip) (FluxStackCore/FluxStack#153).
 
+### Fixed
+
+- **core/build**: a `]` or an `as const` inside `static publicActions`, as in `[...['open'], 'save'] as const`, stopped the build with "cannot be sent to the browser". A list with a declared type (`static publicActions: readonly string[] = [...]`) reached the browser empty (#85).
+
 ## [0.14.1]
 
 Update to this version if your site has logins: it fixes three security problems.
