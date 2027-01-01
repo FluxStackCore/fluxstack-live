@@ -4,12 +4,7 @@
 
 One server owns the instance. The others forward actions to it through Redis and pass the state changes on to their own clients.
 
-> **Experimental.** Known limits:
->
-> - **Room events and state do not cross instances.** They are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server. Presence (`static presence` on a room) does cross.
-> - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
->
->   A single server is not affected by any of this.
+> **Experimental.** Known limit: **room events and state do not cross instances.** They are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server. Presence (`static presence` on a room) does cross. A single server is not affected by this.
 
 ## Install
 
@@ -68,13 +63,17 @@ Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 2. **Another client mounts it on server B.** B sees the claim and creates a remote proxy instead of a second instance.
 3. **That client calls an action.** B forwards it to A through pub/sub, A executes it and returns the result.
 4. **The state changes on A.** The delta is published, and B sends it to its own clients.
-5. **A crashes.** Its claim expires (30 s). B mounts the singleton, claims it and recovers the last state, which Redis keeps for 1 h.
+5. **A stops, or its last client leaves.** B claims the singleton and recovers the last state, which Redis keeps for 1 h. Its clients notice nothing: the component id stays the same.
+
+B checks who the owner is before forwarding an action, when a client mounts, and every 5 s for screens that only watch. After an orderly stop the next action already runs on B. After a crash, B waits for the claim of A to expire (30 s): until then actions end in a timeout. They are not repeated, because A may have run them.
+
+The new owner is a new instance with the saved state: `onMount()` runs again, and what was only in `$private` is gone.
 
 ### If two servers think they are the owner
 
 - **Heartbeat.** Every 10 s the owner checks that the claim is still its own before renewing it, together with the saved state.
-- **Action guard.** Before executing a forwarded action, the owner checks again. If it lost the claim, the action is refused with `OWNERSHIP_LOST`.
-- **Handover.** A server that lost ownership destroys its local instance and notifies the clients.
+- **Action guard.** Before executing a forwarded action, the owner checks again. If it lost the claim it does not run it, and the server that forwarded it looks for the new owner and tries again.
+- **Handover.** A server that lost ownership destroys its local instance, and its clients go on with the one of the new owner.
 
 ## Options
 

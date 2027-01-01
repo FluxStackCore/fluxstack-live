@@ -148,6 +148,19 @@ actions ao owner e relaya deltas de volta. Heartbeat verifica ownership antes de
 renovar (proteção split-brain); na perda dispara `onOwnershipLost`. State salvo em
 store compartilhado para failover. (Impl. Redis em `05`.)
 
+**Troca de dono** (`followOwner`): o proxy guarda o id que os seus clientes conhecem (`componentId`) e, à parte, o da
+instância no dono atual (`ownerComponentId`). Quem decide se o dono mudou é a posse guardada, nunca um timeout. Ela é
+conferida antes de encaminhar uma chamada, num mount que encontra o proxy, quando chega um delta de outro dono e a
+cada 5 s. Se outro servidor a tem, o proxy passa a apontar para ele; se ninguém tem, este assume, com o id que os
+clientes já conhecem e as conexões do proxy. Quem perde a posse faz o caminho inverso: a instância vira proxy.
+- Uma chamada já enviada só é repetida se o dono responde `notRun: true` (`ClusterActionResponse`, opcional): recusou
+  antes de executar. Sem ele (dono de versão antiga, adaptador que não o repassa) ninguém repete.
+- `static auth`: as conexões do proxy já passaram por ela neste servidor, e o login que muda continua reavaliando todas.
+  O `$auth` da instância passa a ser o da primeira conexão, como num mount.
+- Não atravessam a troca: `$private` e a `room` dada no mount.
+- Limite: entre perder a posse e o heartbeat perceber (≤ 10 s, só com o dono parado por mais que `singletonTtl`), as
+  actions dos clientes **locais** do dono antigo ainda rodam nele, e o que mudam se perde.
+
 ### 1.5 Upload chunked — `upload/FileUploadManager.ts:15-120`
 
 Valida: max size · whitelist de content-type · **magic bytes** (JPEG/PNG/GIF/WebP/

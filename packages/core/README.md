@@ -131,7 +131,7 @@ Behind a proxy all visitors have the proxy's address. For SSE and HTTP, read the
 | `onDisconnect()`                            | The connection was lost                       |
 | `onDestroy()`                               | Before cleanup; synchronous                   |
 
-All of them are `protected`. A singleton is destroyed when its last client leaves: save what must survive.
+All of them are `protected`. A singleton is destroyed when its last client leaves: save what must survive. In a cluster, when the server that has it stops, another one creates it again with the last state, and `onMount()` runs there.
 
 ## Errors with a code
 

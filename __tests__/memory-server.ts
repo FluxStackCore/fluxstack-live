@@ -1,6 +1,6 @@
 // LiveServer real ligado em memória aos clientes (vanilla, React e Vue), para
 // testar quedas de conexão sem abrir porta.
-import { LiveServer } from '../packages/core/src/server/LiveServer'
+import { LiveServer, type LiveServerOptions } from '../packages/core/src/server/LiveServer'
 import { LiveComponent } from '../packages/core/src/component/LiveComponent'
 import type { LiveComponentClass } from '../packages/core/src/component/types'
 import { AuthenticatedContext, ANONYMOUS_CONTEXT } from '../packages/core/src/auth/LiveAuthContext'
@@ -67,7 +67,10 @@ let config: WebSocketConfig
 export const links: MemoryLink[] = []
 
 /** `extra`: componentes só daquele arquivo de teste. */
-export async function startMemoryServer(extra: LiveComponentClass[] = []): Promise<LiveServer> {
+export async function startMemoryServer(
+  extra: LiveComponentClass[] = [],
+  options: Partial<LiveServerOptions> = {},
+): Promise<LiveServer> {
   links.length = 0
   const server = new LiveServer({
     transport: {
@@ -79,6 +82,7 @@ export async function startMemoryServer(extra: LiveComponentClass[] = []): Promi
     components: [Counter, Private, OnlyAna, Board, Files, ...extra],
     fileUpload: { assembleFile: async (upload) => `/ok/${upload.filename}` },
     stateSignature: { renewInterval: 1 },
+    ...options,
   })
   await server.start()
   return server

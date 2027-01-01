@@ -229,12 +229,7 @@ const server = new LiveServer({
 })
 ```
 
-> **Known limits:**
->
-> - **Rooms do not cross instances.** Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server.
-> - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
->
-> A single server is not affected by any of this.
+> **Known limit:** rooms do not cross instances. Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server. A single server is not affected by this.
 
 How ownership, failover and the Redis keys work, and every option, is in [live-redis](./packages/redis/README.md). For another backend, implement `IClusterAdapter`.
 

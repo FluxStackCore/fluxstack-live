@@ -133,6 +133,11 @@ export interface ClusterActionResponse {
   error?: string | undefined
   /** Código do erro (ausente quando a outra instância é de versão antiga). */
   code?: AnyLiveErrorCode | undefined
+  /**
+   * O dono recusou antes de executar qualquer coisa: pode ser enviada de novo sem risco de rodar duas vezes.
+   * Repasse como veio; sem ela, ninguém repete.
+   */
+  notRun?: boolean | undefined
   requestId: string
 }
 
