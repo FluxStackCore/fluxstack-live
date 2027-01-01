@@ -59,7 +59,7 @@ abstract class LiveComponent<TState, TPrivate> {
 | `roomDeepDiff` | `true` | idem para room state |
 | `deepDiffDepth` | `3` | profundidade máx. da recursão do diff |
 | `serverOnlyRoomState` | `false` | rejeita `ROOM_STATE_SET` vindo do client |
-| `recursiveProxy` | `false` | sincroniza também mutações aninhadas (`this.state.a.b = 1`) |
+| `recursiveProxy` | `false` | sincroniza também mutações aninhadas (`this.state.a.b = 1`, ou `this.a.b = 1`) |
 
 > **Mount e queda:** o mount espera `authorize`, `authorizeRoom` e o cluster. `cleanupConnection` marca a
 > conexão como encerrada, e `assertOpen()` depois de cada um desses awaits abandona o mount (ou a

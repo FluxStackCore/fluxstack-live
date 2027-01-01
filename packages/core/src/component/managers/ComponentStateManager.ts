@@ -487,7 +487,8 @@ export class ComponentStateManager<TState = ComponentState> {
     for (const key of Object.keys(defaultState ?? {})) {
       if (!forbidden.has(key)) {
         Object.defineProperty(target, key, {
-          get: () => this.bag[key],
+          // Com `recursiveProxy`, quem percebe a mudança de dentro é o proxy que `this.state` devolve.
+          get: this._recursiveProxy ? () => (this._proxyState as Record<string, unknown>)[key] : () => this.bag[key],
           set: (value: unknown) => {
             ;(this._proxyState as Record<string, unknown>)[key] = value
           },

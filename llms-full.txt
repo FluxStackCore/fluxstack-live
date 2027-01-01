@@ -394,7 +394,7 @@ abstract class LiveComponent<
 }
 ```
 
-**State direct accessors:** If `defaultState` defines properties, they become directly accessible on the component instance. For example, if `defaultState = { count: 0 }`, then `this.count` is a getter/setter for `this.state.count`. Setting `this.count = 5` automatically calls `setState({ count: 5 })`.
+**State direct accessors:** If `defaultState` defines properties, they become directly accessible on the component instance. For example, if `defaultState = { count: 0 }`, then `this.count` is a getter/setter for `this.state.count`. Setting `this.count = 5` automatically calls `setState({ count: 5 })`. With `static $options = { recursiveProxy: true }`, nested changes are sent in both forms: `this.user.name = 'x'` and `this.state.user.name = 'x'`.
 
 **Reactive proxy state:** `this.state` is a Proxy. Assigning to `this.state.count = 5` inside a method automatically emits a `STATE_DELTA` to clients. Multiple assignments within the same synchronous execution are batched.
 
