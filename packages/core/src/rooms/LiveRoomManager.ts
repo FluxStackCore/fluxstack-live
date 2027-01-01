@@ -1455,6 +1455,8 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
   /** Sala com classe: só o que está em `clientEvents`. Sala sem classe: qualquer evento. */
   canClientEmit(roomId: string, event: string): boolean {
+    // São os avisos do framework (`$sub:join`, `$state:update`): quem escuta os toma por verdadeiros.
+    if (event.startsWith('$')) return false
     const roomClass = this.roomRegistry?.resolveFromId(roomId)
     if (!roomClass) return true
     const allowed = roomClass.$options?.clientEvents
