@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [Unreleased]
+
+### Needs attention when updating
+
+- **spatial-room**: a room that extends another room of yours with `static spatial` now inherits the fields it does not declare. With `class A extends SpatialLiveRoom { static spatial = { cellSize: 50 } }` and `class B extends A { static spatial = { defaultRange: 2 } }`, `B` has cells of 50; before, it went back to 100. Declare the field in `B` to keep the old value. Rooms that extend `SpatialLiveRoom` directly do not change (#75).
+
+### Fixed
+
+- **core/build**: a field of `static defaultState` with a union type broken over lines, which is how Prettier and Biome write a long one, reached the browser as `0` (`status: 'idle' as | 'idle' | 'queued' ...`), with no error. If the field was in `updatableFields`, the `0` also became the state on the server. The value now arrives. A cast at the end of an array, inside parentheses, in a ternary or before an operator (`[{ k: 1 } as Item]`, `(1 as number) + 1`) no longer stops the build (#69).
+- **spatial-room**: a `ChunkRoom` that changed only part of `static spatial`, such as `{ defaultRange: 2 }`, became a 2D room with cells of 100: height was ignored, `getMemberChunk()` returned `undefined` and events reached players many chunks away. The fields left out now come from the class it extends, so it is still 3D with chunks of 16. `setMemberChunk` and `emitAtChunk` use the chunk size of `room.grid` (#75).
+
 ## [0.13.0]
 
 ### Needs attention when updating
