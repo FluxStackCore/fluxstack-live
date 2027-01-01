@@ -127,7 +127,7 @@ entrega o estado inicial como `getServerSnapshot`.
 Para habilitar botões use `$ready`. Um erro de action deixa `$status === 'error'`, mas o componente continua
 montado e `$ready` continua `true`: dá para tentar de novo.
 
-### 1.8.1 Campos pendentes — `react/src/hooks/pendingFields.ts`
+### 1.8.1 Campos pendentes — `client/src/pendingFields.ts`
 
 Um lugar só guarda o que foi alterado e ainda não foi aceito, e todo envio passa por ele:
 

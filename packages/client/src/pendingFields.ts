@@ -1,7 +1,8 @@
-// Campos alterados no navegador e ainda não aceitos pelo servidor ($field, $set).
+// @fluxstack/live-client - campos alterados no navegador e ainda não aceitos pelo servidor ($field, $set)
+//
 // Todo envio passa por aqui: debounce, blur, $sync, antes de uma action e ao sair.
 
-import { isLiveError } from '@fluxstack/live-client'
+import { isLiveError } from './errors'
 
 /** Quando o valor sai sozinho. `'blur'` espera o campo perder o foco; `'manual'` só sai no `$sync()`. */
 export type FieldTrigger = 'change' | 'blur' | 'manual'
@@ -36,6 +37,7 @@ const RETRY_MS = 1000
 const MAX_RETRIES = 5
 const undelivered = (error: unknown) => isLiveError(error) && UNDELIVERED.includes(error.code)
 
+/** O componente a que os campos pertencem. */
 export interface PendingFieldsHost<K> {
   target(): FieldTarget | null
   send(id: string, key: K, value: unknown): Promise<unknown>

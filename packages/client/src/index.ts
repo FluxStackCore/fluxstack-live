@@ -83,6 +83,10 @@ export { signatureReader, type SignatureReader } from './signature'
 // Applying a state change sent by the server
 export { applyDelta, applyDeltaInPlace, stateSync } from './state'
 
+// Fields changed on the screen and not yet accepted by the server, for the package of a framework
+export { PendingFields } from './pendingFields'
+export type { FieldTarget, FieldTrigger, PendingFieldsHost } from './pendingFields'
+
 // Component Handle (vanilla JS equivalent of Live.use)
 export { LiveComponentHandle } from './component'
 export type { LiveBinding, LiveComponentOptions } from './component'
