@@ -1762,6 +1762,8 @@ export class ComponentRegistry {
       } catch (err) {
         logSwallowed('destroy')(err)
       }
+    // Uma action assíncrona ainda pode mudar o estado depois daqui: não há mais o que assinar.
+    if (component) internals(component)[STATE_DELTA_HOOK_KEY] = null
     this.forgetSignedState(componentId)
     this.performanceMonitor.removeComponent(componentId)
     unregisterComponentLogging(componentId)

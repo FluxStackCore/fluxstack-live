@@ -19,8 +19,24 @@ class Shared extends Counter {
   static singleton = true
 }
 
+const idle = () => {}
+let finishSlow = idle
+class Slow extends LiveComponent<{ n: number }> {
+  static componentName = 'Slow'
+  static defaultState = { n: 0 }
+  static publicActions = ['later'] as const
+  async later() {
+    await new Promise<void>((resolve) => {
+      finishSlow = resolve
+    })
+    this.state.n++
+  }
+}
+
 /** Mapas internos: não há como ver o vazamento por fora. */
 const metadataOf = (registry: ComponentRegistry) => (registry as unknown as { metadata: Map<string, unknown> }).metadata
+const signaturesOf = (registry: ComponentRegistry) =>
+  (registry as unknown as { signatureRenewer: { entries: Map<string, unknown> } }).signatureRenewer.entries
 const bucketsOf = (component: object | undefined) =>
   (component as { _actionSecurity: ActionSecurityManager })._actionSecurity as unknown as {
     _actionCalls: Map<string, unknown>
@@ -36,6 +52,23 @@ it('montar e desmontar não deixa metadados nem métricas', async () => {
   for (let i = 0; i < 20; i++) await c.unmount(await c.mount('Counter'))
   expect(metadataOf(server.registry).size).toBe(0)
   expect(server.performanceMonitor.getAllMetrics()).toHaveLength(0)
+  await server.shutdown()
+})
+
+it.each(['unmount', 'close'] as const)('action que termina depois de %s não deixa nada a assinar', async (leave) => {
+  const { server, connect } = await startServer({ components: [Slow] })
+  const c = await connect()
+  const id = await c.mount('Slow')
+  expect(signaturesOf(server.registry).size).toBe(1)
+  const component = server.registry.getComponent(id)!
+  const running = server.registry.executeAction(id, 'later', {})
+  await vi.waitFor(() => expect(finishSlow).not.toBe(idle))
+  await (leave === 'unmount' ? c.unmount(id) : c.close())
+  finishSlow()
+  finishSlow = idle
+  await running
+  expect(component.state).toEqual({ n: 1 })
+  expect(signaturesOf(server.registry).size).toBe(0)
   await server.shutdown()
 })
 
