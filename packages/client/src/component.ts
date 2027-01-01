@@ -15,6 +15,7 @@ import { accessOf, MOUNT_TIMEOUT_MS, type LiveConnection, type LiveConnectionSta
 import { isLiveError, LiveError, responseError } from './errors'
 import {
   clientMessages,
+  readBroadcast,
   readErrorCode,
   readErrorMessage,
   readMountResult,
@@ -29,7 +30,14 @@ import type { PendingFields, PendingFieldsHost } from './pendingFields'
 import type { SavedState } from './persistence'
 import { applyDelta, applyDeltaInPlace, stateSync } from './state'
 import { componentRooms, type ComponentRooms } from './component-rooms'
-import type { InferRoomEvents, InferRoomPresence, InferRoomState, RoomHandle, RoomManagerOptions } from './rooms'
+import type {
+  InferRoomEvents,
+  InferRoomPresence,
+  InferRoomState,
+  RoomHandle,
+  RoomManager,
+  RoomManagerOptions,
+} from './rooms'
 
 /** Um erro num ouvinte do app não impede os outros, nem vira falha do mount. */
 function guard(run: () => void): void {
@@ -44,6 +52,21 @@ function guard(run: () => void): void {
 function seenIn({ connected, connectionId, authenticated, auth }: LiveConnectionState) {
   return { connected, connectionId, access: accessOf(authenticated, auth.session) }
 }
+
+/** What a handle uses of the connection. A framework may pass a stand-in that gets the real one later. */
+export type HandleConnection = Pick<
+  LiveConnection,
+  | 'state'
+  | 'onStateChange'
+  | 'sendMessage'
+  | 'sendMessageAndWait'
+  | 'sendRoomWrite'
+  | 'registerComponent'
+  | 'registerBinaryHandler'
+  | 'registerRoomBinaryHandler'
+  | 'whenAuthSettled'
+  | 'getTransport'
+>
 
 /** Como `Required`, mas também remove o `| undefined` explícito (valores já com default aplicado). */
 type Resolved<T> = { [K in keyof T]-?: Exclude<T[K], undefined> }
@@ -79,11 +102,23 @@ export interface LiveBinding<TState extends object = Record<string, unknown>>
    * Where the signed state of each room is kept for a reload: see `savedState()`. `null` never resumes,
    * not even after a lost connection.
    */
-  saved: ((room: string | undefined) => SavedState) | null
+  saved: ((room: string | undefined, initialState: Partial<TState>) => SavedState) | null
   /** `(host) => new PendingFields(host)`, for a screen that writes fields: see `LiveComponentHandle.fields`. */
   fields?: ((host: PendingFieldsHost<keyof TState>) => PendingFields<keyof TState>) | undefined
   /** The state came back from the signed one, after a lost connection or a reload. */
   onRehydrate?: (() => void) | undefined
+  /** Mounted from scratch: not called when the component came back from the signed state. */
+  onMounted?: (() => void) | undefined
+  /** It was mounted, and the connection was lost. */
+  onLost?: (() => void) | undefined
+  /** The server changed the state after the mount. Every change makes a new object, unless there is `state`. */
+  onUpdate?: ((state: TState, previous: TState) => void) | undefined
+  /** `broadcast()` of the server, for this component or its room. */
+  onBroadcast?: ((event: { type: string; data: unknown }) => void) | undefined
+  /** What to send with the next mount, for a screen whose props change. */
+  mountWith?: (() => { props: object; userId?: string | undefined; debugLabel?: string | undefined }) | undefined
+  /** A whole state from the server takes the place of the one here, instead of being laid over it. */
+  replaceState?: boolean | undefined
 }
 
 type StateChangeCallback<TState> = (state: TState, delta: Partial<TState> | null) => void
@@ -95,7 +130,7 @@ type ErrorCallback = (error: string) => void
  * Framework-agnostic — works with vanilla JS, Vue, Svelte, etc.
  */
 export class LiveComponentHandle<TState extends object = Record<string, unknown>> {
-  private connection: LiveConnection
+  private connection: HandleConnection
   private componentName: string
   private options: Resolved<Omit<LiveComponentOptions<TState>, 'initialState' | 'room' | 'userId'>> & {
     initialState: Partial<TState>
@@ -111,6 +146,10 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   private _error: string | null = null
   private _errorCode: AnyLiveErrorCode | null = null
   private _signedState: SignedState | null = null
+  /** Recusado por falta de acesso: quem decide tentar de novo é o login, e não a conexão. */
+  private denied = false
+  /** Já pediu para montar: daqui em diante o estado inicial da tela não muda mais quem o componente é. */
+  private _begun = false
 
   /**
    * With `LiveBinding.fields`: what the screen changed and the server has not accepted yet. It is sent before an
@@ -158,7 +197,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   private unsubConnection: (() => void) | null = null
 
   constructor(
-    connection: LiveConnection,
+    connection: HandleConnection,
     componentName: string,
     options: LiveComponentOptions<TState> = {},
     private readonly binding?: LiveBinding<TState>,
@@ -200,18 +239,34 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
           if (this.failure === this.fieldFailure) this.setFailure(null)
         },
       }) ?? null
-    this.saved = binding?.saved?.(options.room) ?? null
+    this.saved = binding?.saved?.(options.room, options.initialState ?? {}) ?? null
     this.wanted = this.options.autoMount
     this.seen = seenIn(connection.state)
-    if (!binding) this.start()
+    // Uma tela pode ser desenhada e descartada sem nunca aparecer: até o `start()`, nada fica ligado na conexão.
+    if (binding) this.rooms.manager.destroy()
+    else this.start()
   }
 
   /** Follows the connection from here on, and mounts if it should. Called by who passes a `binding`. */
   start(): void {
     if (this.unsubConnection || this.destroyed) return
+    this.rooms.manager.resubscribe()
     this.seen = seenIn(this.connection.state)
-    if (this.seen.connected) this.resume()
     this.unsubConnection = this.connection.onStateChange((state) => this.follow(state))
+    if (this.seen.connected) this.resume()
+  }
+
+  /** The opposite of `start()`: leaves the server, and keeps what is needed to come back with the same state. */
+  stop(): void {
+    if (!this.unsubConnection) return
+    this.unsubConnection()
+    this.unsubConnection = null
+    const componentId = this._componentId
+    if (componentId) {
+      this.cleanup()
+      void this.release(componentId, this.options.room)
+    }
+    this.rooms.manager.destroy()
   }
 
   private follow(state: LiveConnectionState): void {
@@ -219,18 +274,21 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     const now = (this.seen = seenIn(state))
     if (this._mounted) {
       // O componente do servidor morreu com a conexão.
-      if (!now.connected || (this.boundTo && now.connectionId && now.connectionId !== this.boundTo)) this.cleanup()
-      else this.boundTo ??= now.connectionId
+      if (!now.connected || (this.boundTo && now.connectionId && now.connectionId !== this.boundTo)) {
+        this.cleanup()
+        guard(() => this.binding?.onLost?.())
+      } else this.boundTo ??= now.connectionId
     }
     if (!now.connected) return
-    if (
-      !this.binding ||
-      !before.connected ||
-      now.connectionId !== before.connectionId ||
-      // Recusado por falta de acesso: tenta quando outro usuário entrar, ou os papéis deste mudarem.
-      (this._errorCode === 'AUTH_DENIED' && now.access !== null && now.access !== before.access)
-    )
+    if (!this.binding) {
       this.resume()
+      return
+    }
+    // Recusado por falta de acesso: tenta quando outro usuário entrar, ou os papéis deste mudarem.
+    const mayRetry = this.denied
+      ? now.access !== null && now.access !== before.access
+      : !before.connected || now.connectionId !== before.connectionId
+    if (mayRetry) this.resume()
   }
 
   // ── Getters ──
@@ -260,6 +318,11 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     return this._rehydrating
   }
 
+  /** Whether it ever asked to mount: until then, `setInitialState()` works */
+  get begun(): boolean {
+    return this._begun
+  }
+
   /** Last error message */
   get error(): string | null {
     return this._error
@@ -283,7 +346,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
 
   /** Monta, ou retoma o último estado assinado, se houver. A falha chega por `onError`. */
   private resume(): void {
-    if (!this.wanted || this._mounted || this._mounting) return
+    if (!this.wanted || this._mounted || this._mounting || this.stopped) return
     this.underway = this.attempt()
     this.underway.catch(() => {})
   }
@@ -304,12 +367,13 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   private async rehydrate({ signedState, room, userId }: NonNullable<ReturnType<SavedState['read']>>): Promise<void> {
     this._mounting = true
     this._rehydrating = true
+    this._begun = true
     this.changed()
     const transport = this.connection.getTransport()
     const sameConnection = () => this.connection.state.connected && this.connection.getTransport() === transport
     const moved = this.movedFrom()
     // `unmount()` desiste deste estado: um `mount()` depois dele começa do zero, sem usar esta resposta.
-    const abandoned = () => this.fresh || moved()
+    const abandoned = () => this.fresh || this.stopped || moved()
     try {
       await this.connection.whenAuthSettled()
       if (!abandoned()) {
@@ -362,7 +426,11 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   }
 
   private get unwanted(): boolean {
-    return this.destroyed || this.gaveUp
+    return this.destroyed || this.gaveUp || this.stopped
+  }
+
+  private get stopped(): boolean {
+    return !!this.binding && !this.unsubConnection
   }
 
   /** Diz se a sala mudou desde agora: a resposta a um pedido feito antes é de um componente da sala antiga. */
@@ -391,6 +459,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this.signatures.arrived()
     this.wanted = true
     this.fresh = false
+    this.denied = false
     this.changed()
     this.bindBinaryDecoder()
     this.rooms.manager.setComponentId(componentId)
@@ -432,6 +501,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     }
 
     this._mounting = true
+    this._begun = true
     this.setFailure(null)
     this.log('Mounting...')
     const moved = this.movedFrom()
@@ -444,12 +514,16 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
         this.changed()
         return this.unwanted ? undefined : this.attempt()
       }
+      const { props, ...who } = this.binding?.mountWith?.() ?? {
+        props: this.options.initialState,
+        userId: this.options.userId,
+      }
       const response = await this.connection.sendMessageAndWait(
         clientMessages.mount(`mount-${this.componentName}`, {
           component: this.componentName,
-          props: toRecord(this.options.initialState),
+          props: toRecord(props),
           room,
-          userId: this.options.userId,
+          ...who,
           listOps: true,
         }),
         MOUNT_TIMEOUT_MS,
@@ -474,12 +548,16 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
 
       this.log('Mounted', { componentId: this._componentId })
       this.notifyStateChange(this._state, null)
+      guard(() => this.binding?.onMounted?.())
     } catch (err) {
       this._mounting = false
       this.changed()
       if (this.unwanted) return
       if (moved()) return this.attempt()
-      this.notifyError(this.setFailure(err))
+      const message = this.setFailure(err)
+      // Pelo texto também: servidores antigos não mandam `code`.
+      if (this._errorCode === 'AUTH_DENIED' || message.includes('AUTH_DENIED')) this.denied = true
+      this.notifyError(message)
       throw err
     }
   }
@@ -520,7 +598,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     }
     this.options.room = room
     this.rooms.manager.setDefaultRoom(room)
-    this.saved = this.binding?.saved?.(room) ?? null
+    this.saved = this.binding?.saved?.(room, this.options.initialState) ?? null
     // O estado assinado é da sala antiga, e nada dela fica na tela, mesmo que a nova recuse.
     this._signedState = null
     this.fields?.keepOnly(room)
@@ -528,6 +606,30 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this.resetState()
     this.notifyStateChange(this._state, null)
     if (this.connection.state.connected) this.resume()
+  }
+
+  /** Until it asks to mount, the component follows the initial state of the screen; afterwards this does nothing. */
+  setInitialState(state: Partial<TState>): void {
+    if (this._begun) return
+    this.options.initialState = state
+    if (this.pristine !== undefined) this.pristine = JSON.stringify(state)
+    // O registro salvo depende do estado inicial.
+    this.saved = this.binding?.saved?.(this.options.room, state) ?? null
+    this.resetState()
+    this.notifyStateChange(this._state, null)
+  }
+
+  /** Turning it off does not unmount what is mounted: it only stops mounting by itself. */
+  setAutoMount(autoMount: boolean): void {
+    this.wanted = autoMount || this._mounted || this._mounting
+    if (this.connection.state.connected) this.resume()
+  }
+
+  /** Changes the state of the screen only. The next change from the server is applied over it. */
+  updateLocal(updates: Partial<TState>): void {
+    if (this.binding?.state) Object.assign(this._state, updates)
+    else this._state = { ...this._state, ...updates }
+    this.notifyStateChange(this._state, updates)
   }
 
   /** Destroy the handle and clean up all resources */
@@ -546,6 +648,11 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   }
 
   // ── Rooms ──
+
+  /** For the package of a framework: `createProxy()` and `getJoinedRooms()`. */
+  get roomManager(): RoomManager {
+    return this.rooms.manager
+  }
 
   /**
    * A room this component is in: `state`, `on()`, `emit()`, and `presence` when the room keeps it.
@@ -605,11 +712,26 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   }
 
   /**
+   * Like `call()`, but resolves with the whole response of the server, sends the payload as it is, and a failure only
+   * rejects: it does not go to `error`.
+   */
+  async request(action: string, payload: unknown, timeout?: number): Promise<WebSocketResponse> {
+    if (!this._componentId) throw new LiveError('NOT_MOUNTED', `Cannot call '${action}': component not mounted`)
+    this.fields?.sendDue()
+    const response = await this.connection.sendMessageAndWait(
+      clientMessages.callAction(this._componentId, action, payload),
+      timeout,
+    )
+    if (!response.success) throw responseError(response, 'Action failed')
+    return response
+  }
+
+  /**
    * Fire an action without waiting for a response (fire-and-forget).
    * Useful for high-frequency operations like game input where the
    * server doesn't need to send back a result.
    */
-  fire(action: string, payload: unknown = {}): void {
+  fire(action: string, payload: unknown = this.binding ? undefined : {}): void {
     if (!this._mounted || !this._componentId) return
 
     this.fields?.sendDue()
@@ -657,8 +779,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this.unregisterBinary = this.connection.registerBinaryHandler(this._componentId, (payload: Uint8Array) => {
       try {
         const delta = decoder(payload)
-        this.apply(delta)
-        this.notifyStateChange(this._state, delta)
+        this.update(() => this.apply(delta), delta)
       } catch (e) {
         console.error('Binary decode error:', e)
       }
@@ -695,6 +816,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   /** O servidor mandou o estado inteiro: com um delta, o que ele removeu sobreviveria aqui. */
   private merge(state: object): void {
     if (this.binding?.state) Object.assign(this._state, state)
+    else if (this.binding?.replaceState) this._state = state as TState
     // As chaves são as do estado do componente.
     else this._state = { ...this._state, ...state } as TState
   }
@@ -702,6 +824,14 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   private apply(delta: object, onStale?: () => void): void {
     if (this.binding?.state) applyDeltaInPlace(this._state, delta, onStale)
     else this._state = applyDelta(this._state, delta, onStale)
+  }
+
+  /** Uma mudança que o servidor mandou a quem já está montado. */
+  private update(change: () => void, delta: Partial<TState> | null): void {
+    const previous = this._state
+    change()
+    this.notifyStateChange(this._state, delta)
+    guard(() => this.binding?.onUpdate?.(this._state, previous))
   }
 
   private resetState(): void {
@@ -728,10 +858,9 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
         const update = readStateUpdate(msg)
         if (update) {
           this.sync.arrived()
-          this.merge(update.state)
+          this.update(() => this.merge(update.state), null)
           if (update.signedState) this.remember(update.signedState)
           this.signatures.arrived()
-          this.notifyStateChange(this._state, null)
         }
         break
       }
@@ -754,10 +883,17 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       case 'STATE_DELTA': {
         const delta = readStateDelta(msg)
         if (delta) {
-          this.apply(delta, this.sync.ask)
           // Delta do servidor: chaves do estado deste componente.
-          this.notifyStateChange(this._state, delta as Partial<TState>)
+          this.update(() => this.apply(delta, this.sync.ask), delta as Partial<TState>)
         }
+        break
+      }
+
+      case 'BROADCAST': {
+        // A conexão entrega a todos os componentes da página, inclusive os de outras salas.
+        if (msg.room !== undefined && msg.room !== this.options.room) break
+        const broadcast = readBroadcast(msg)
+        if (broadcast) guard(() => this.binding?.onBroadcast?.(broadcast))
         break
       }
 
@@ -765,6 +901,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
         const error = this.setFailure(new LiveError(readErrorCode(msg), readErrorMessage(msg) || 'Unknown error'))
         if (msg.unmounted) {
           // O usuário mudou e perdeu o acesso: some com o que era dele. Volta depois de outro login.
+          this.denied = true
           this.cleanup()
           this.fields?.clear()
           this.resetState()

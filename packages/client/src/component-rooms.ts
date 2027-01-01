@@ -3,7 +3,7 @@
 // Joins a RoomManager to a LiveConnection. `LiveComponentHandle` and the Vue composable use it.
 
 import type { WebSocketResponse } from '@fluxstack/live'
-import type { LiveConnection } from './connection'
+import type { HandleConnection } from './component'
 import { RoomManager, type RoomManagerOptions, type RoomServerMessage } from './rooms'
 
 const ROOM_MESSAGES: ReadonlySet<string> = new Set([
@@ -23,7 +23,7 @@ export interface ComponentRooms {
 }
 
 export function componentRooms(
-  connection: LiveConnection,
+  connection: HandleConnection,
   options: Pick<RoomManagerOptions, 'defaultRoom' | 'onEvent' | 'onPresence' | 'onPresenceRead'> = {},
 ): ComponentRooms {
   const listeners = new Set<(message: RoomServerMessage) => void>()

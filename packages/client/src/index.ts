@@ -89,7 +89,7 @@ export type { FieldTarget, FieldTrigger, PendingFieldsHost } from './pendingFiel
 
 // Component Handle (vanilla JS equivalent of Live.use)
 export { LiveComponentHandle } from './component'
-export type { LiveBinding, LiveComponentOptions } from './component'
+export type { HandleConnection, LiveBinding, LiveComponentOptions } from './component'
 
 // Rooms
 export { RoomManager } from './rooms'

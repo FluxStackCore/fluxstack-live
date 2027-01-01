@@ -47,19 +47,19 @@ export class Chat extends LiveComponent<typeof Chat.defaultState> {
     this.state.joined = true
 
     // Join the shared chat room
-    this.$room('chat-global').join()
+    await this.$room('chat-global').join()
 
     // Listen for messages from other users
     this.$room('chat-global').on('chat:message', (msg: ChatMessage) => {
       this.setState({
-        messages: [...(this._rawState().messages), msg],
+        messages: [...this.state.messages, msg],
       })
     })
 
     // Listen for user join/leave notifications
     this.$room('chat-global').on('chat:system', (msg: ChatMessage) => {
       this.setState({
-        messages: [...(this._rawState().messages), msg],
+        messages: [...this.state.messages, msg],
       })
     })
 
@@ -108,7 +108,7 @@ export class Chat extends LiveComponent<typeof Chat.defaultState> {
 
     // Add to MY state
     this.setState({
-      messages: [...(this._rawState().messages), msg],
+      messages: [...this.state.messages, msg],
     })
 
     // Broadcast to others in the room
@@ -138,10 +138,5 @@ export class Chat extends LiveComponent<typeof Chat.defaultState> {
       this.$room('chat-global').emit('chat:user-left', this.state.username)
     }
     if (this._typingTimeout) clearTimeout(this._typingTimeout)
-  }
-
-  // Helper to read raw state (avoids proxy triggering emit when reading arrays)
-  private _rawState() {
-    return (this as any)._state as typeof Chat.defaultState
   }
 }

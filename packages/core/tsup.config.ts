@@ -36,8 +36,6 @@ export default defineConfig([
     ...shared,
     entry: { 'react/index': '../react/src/index.ts' },
     format: ['esm', 'cjs'],
-    // Pequeno, e pedi-lo à parte só daria trabalho a quem instala.
-    noExternal: [/^zustand/],
     // Tudo aqui é do navegador (Provider, hooks). O esbuild tira o 'use client' dos arquivos ao juntá-los; sem ele,
     // importar num server component quebra com "createContext is not a function".
     banner: { js: "'use client';" },

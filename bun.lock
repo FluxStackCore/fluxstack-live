@@ -28,9 +28,6 @@
       "name": "cluster-failover-demo",
       "dependencies": {
         "@fluxstack/live": "workspace:*",
-        "@fluxstack/live-client": "workspace:*",
-        "@fluxstack/live-elysia": "workspace:*",
-        "@fluxstack/live-redis": "workspace:*",
         "elysia": "^1.4.34",
         "ioredis": "^6.2.0",
       },
@@ -44,8 +41,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@fluxstack/live": "workspace:*",
-        "@fluxstack/live-client": "workspace:*",
-        "@fluxstack/live-express": "workspace:*",
         "express": "^5.3.0",
         "ws": "^8.23.4",
       },
@@ -60,7 +55,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@fluxstack/live": "workspace:*",
-        "@fluxstack/live-express": "workspace:*",
         "express": "^5.3.0",
         "ws": "^8.23.4",
       },
@@ -77,8 +71,6 @@
         "@fastify/static": "^11.0.0",
         "@fastify/websocket": "^11.3.8",
         "@fluxstack/live": "workspace:*",
-        "@fluxstack/live-client": "workspace:*",
-        "@fluxstack/live-fastify": "workspace:*",
         "fastify": "^5.12.10",
       },
       "devDependencies": {
@@ -90,9 +82,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@fluxstack/live": "workspace:*",
-        "@fluxstack/live-client": "workspace:*",
-        "@fluxstack/live-express": "workspace:*",
-        "@fluxstack/live-vue": "workspace:*",
         "express": "^5.3.0",
         "vue": "^3.5.48",
       },
@@ -232,7 +221,6 @@
         "react": "^19.3.1",
         "tsup": "^9.0.0",
         "typescript": "~6.0.3",
-        "zustand": "^5.1.1",
       },
       "peerDependencies": {
         "react": ">=18.0.0",

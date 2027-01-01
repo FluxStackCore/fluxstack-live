@@ -10,48 +10,22 @@
 //   clock.format = '12h'            // auto-syncs to server
 //   await clock.setTimeFormat({ format: '24h' })  // call action
 
-import { useRef, useMemo, useState, useEffect, useCallback } from 'react'
-import { create } from 'zustand'
-import { subscribeWithSelector } from 'zustand/middleware'
+import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLiveComponents } from '../LiveComponentsProvider'
 import {
+  type HandleConnection,
+  LiveComponentHandle,
+  LiveError,
   PendingFields,
-  RoomManager,
-  accessOf,
+  type RoomManager,
+  type RoomProxy,
+  clearPersistedState,
+  getRehydratableState,
   persistState,
   persistenceKey,
-  getRehydratableState,
-  clearPersistedState,
-  clientMessages,
-  readBroadcast,
-  readErrorMessage,
-  applyDelta,
-  signatureReader,
-  stateSync,
-  readErrorCode,
-  isLiveError,
-  LiveError,
-  MOUNT_TIMEOUT_MS,
-  responseError,
-  readMountResult,
-  readRehydrateResult,
-  readStateDelta,
-  readStateRehydrated,
-  readStateUpdate,
-  toRecord,
 } from '@fluxstack/live/client'
-import type { RoomProxy, RoomServerMessage } from '@fluxstack/live/client'
-import type {
-  ActionCallArgs,
-  ActionCallResult,
-  AnyLiveErrorCode,
-  SignedState,
-  WebSocketResponse,
-} from '@fluxstack/live'
-import { generateId } from '@fluxstack/live/client'
-import { computeStatus, isReady, notReadyError as makeNotReadyError } from './readiness'
-
-const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+import type { ActionCallArgs, ActionCallResult, AnyLiveErrorCode, WebSocketResponse } from '@fluxstack/live'
+import { computeStatus, isReady, notReadyError } from './readiness'
 
 // ===== Types =====
 
@@ -268,32 +242,112 @@ const RESERVED_PROPS = new Set([
 /** @internal Exposed for tests. Subject to change without notice. */
 export const _RESERVED_PROPS = RESERVED_PROPS
 
-// ===== Zustand Store =====
+// ===== O componente, fora do React =====
 
-interface Store<T> {
-  state: T
-  status: 'synced' | 'disconnected'
-  updateState: (newState: T) => void
+interface Latest<TState> extends UseLiveComponentOptions<TState> {
+  initialState: TState
 }
 
-function createStore<T>(initialState: T) {
-  return create<Store<T>>()(
-    subscribeWithSelector((set) => ({
-      state: initialState,
-      status: 'disconnected',
-      updateState: (newState: T) => set({ state: newState, status: 'synced' }),
-    })),
+/**
+ * Quem monta, retoma, troca de sala e guarda o estado é o `LiveComponentHandle` do cliente, o mesmo do Vue e de uma página
+ * sem framework. Aqui fica só o que é do React: avisar que há o que desenhar e chamar as funções do último render.
+ */
+function createScreen<TState extends object>(
+  connection: HandleConnection,
+  componentName: string,
+  latest: RefObject<Latest<TState>>,
+) {
+  let version = 0
+  const listeners = new Set<() => void>()
+  const redraw = () => {
+    version++
+    for (const listener of listeners) listener()
+  }
+  let onBroadcast: ((event: LiveBroadcastEvent) => void) | null = null
+  const { initialState, room, autoMount, debug } = latest.current
+
+  const handle: LiveComponentHandle<TState> = new LiveComponentHandle<TState>(
+    connection,
+    componentName,
+    { initialState, room, autoMount, debug },
+    {
+      replaceState: true,
+      onChange: redraw,
+      onPresence: redraw,
+      get saved() {
+        if (latest.current.persistState === false) return null
+        return (savedRoom: string | undefined, props: Partial<TState>) =>
+          savedBy(componentName, savedRoom, props, latest)
+      },
+      fields: (host) => new PendingFields<keyof TState>({ ...host, notReady: () => notReady('$sync') }),
+      mountWith: () => ({
+        props: latest.current.initialState,
+        userId: latest.current.userId,
+        debugLabel: latest.current.debugLabel,
+      }),
+      // Depois do render que mostra o componente montado.
+      onMounted: () => void setTimeout(() => latest.current.onMount?.(), 0),
+      onRehydrate: () => void setTimeout(() => latest.current.onRehydrate?.(), 0),
+      onLost: () => latest.current.onDisconnect?.(),
+      onUpdate: (state, previous) => latest.current.onStateChange?.(state, previous),
+      onBroadcast: (event) => onBroadcast?.(event),
+    },
   )
+  handle.onStateChange(redraw)
+  handle.onError((message) => latest.current.onError?.(message, handle.errorCode ?? 'UNKNOWN'))
+
+  /** O que o componente é agora, e não no último render. */
+  const readiness = () => ({
+    connected: connection.state.connected,
+    rehydrating: handle.rehydrating,
+    loading: handle.mounting && !handle.rehydrating,
+    error: null,
+    componentId: null,
+  })
+  const notReady = (action: string) => notReadyError(action, componentName, readiness())
+
+  return {
+    handle,
+    // Criado acima, sempre.
+    fields: handle.fields as PendingFields<keyof TState>,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    version: () => version,
+    setBroadcast(handler: (event: LiveBroadcastEvent) => void) {
+      onBroadcast = handler
+    },
+    /** Pronto de verdade: um handler pode ser de um render anterior à queda. */
+    isLive: () => handle.mounted && connection.state.connected,
+    notReady,
+  }
 }
 
-/** Falha exposta em `$error` / `$errorCode`. */
-interface Failure {
-  message: string
-  code: AnyLiveErrorCode
-}
-
-function toFailure(err: unknown): Failure {
-  return { message: errorMessage(err), code: isLiveError(err) ? err.code : 'UNKNOWN' }
+/** O registro no navegador. O nome acompanha `userId` e `persistKey`, que podem chegar depois. */
+function savedBy<TState extends object>(
+  component: string,
+  room: string | undefined,
+  props: Partial<TState>,
+  latest: RefObject<Latest<TState>>,
+) {
+  let known: { userId: string | undefined; persistKey: string | undefined; name: string } | undefined
+  const name = () => {
+    const { userId, persistKey } = latest.current
+    if (!known || known.userId !== userId || known.persistKey !== persistKey) {
+      known = { userId, persistKey, name: persistenceKey({ component, room, userId, props, persistKey }) }
+    }
+    return known.name
+  }
+  const enabled = () => latest.current.persistState !== false
+  return {
+    read: () => getRehydratableState(enabled(), name()),
+    write: (signed: unknown, large?: boolean) =>
+      persistState(enabled(), name(), signed, room, latest.current.userId, large),
+    clear: () => clearPersistedState(enabled(), name()),
+  }
 }
 
 // ===== Main Hook =====
@@ -313,457 +367,137 @@ export function useLiveComponent<
     debounce = 150,
     optimistic = true,
     syncMode = 'debounced',
-    persistState: persistEnabled = true,
-    persistKey,
     fallbackToLocal = true,
     room,
-    userId,
     autoMount = true,
-    debug = false,
-    onConnect,
-    onMount,
-    onDisconnect,
-    onRehydrate,
-    onError,
-    onStateChange,
     binaryDecoder,
+    onConnect,
   } = options
+  const { connected, authenticated, $auth, link } = useLiveComponents()
 
-  const {
-    connected,
-    authenticated: wsAuthenticated,
-    $auth: wsAuth,
-    sendMessage,
-    sendMessageAndWait,
-    registerComponent,
-    registerBinaryHandler,
-    registerRoomBinaryHandler,
-    sendRoomWrite,
-    whenAuthSettled,
-  } = useLiveComponents()
+  // As funções e as props do último render, para o que acontece fora dele.
+  const latest = useRef<Latest<TState>>({ ...options, initialState })
+  latest.current = { ...options, initialState }
 
-  // Refs
-  const instanceId = useRef(generateId())
-  const storeRef = useRef<ReturnType<typeof createStore<TState>> | null>(null)
-  if (!storeRef.current) storeRef.current = createStore(initialState)
-  const store = storeRef.current
+  const [screen] = useState(() => createScreen<TState>(link, componentName, latest))
+  const { handle, fields } = screen
+  const version = useSyncExternalStore(screen.subscribe, screen.version, screen.version)
 
-  const [localVersion, setLocalVersion] = useState(0)
-  const mountedRef = useRef(false)
-  /** Deve estar montado sempre que houver conexão; `$mount()`, `$unmount()` e a opção `autoMount` mudam. */
-  const wantedRef = useRef(autoMount)
-  /** Houve um `$unmount()` e nada montou depois: o próximo mount começa do zero, sem o estado assinado. */
-  const freshRef = useRef(false)
-  /** Mount ou retomada em andamento, enquanto `mountingRef` ou `rehydratingRef`. */
-  const underwayRef = useRef<Promise<void>>(Promise.resolve())
-  const mountingRef = useRef(false)
-  const rehydratingRef = useRef(false)
-  const lastComponentIdRef = useRef<string | null>(null)
-  const hookAliveRef = useRef(true)
-  /** Id com que o efeito registrou o componente na conexão. */
-  const registeredIdRef = useRef<string | null>(null)
-  const broadcastHandlerRef = useRef<((event: LiveBroadcastEvent) => void) | null>(null)
-  const roomMessageHandlers = useRef<Set<(msg: RoomServerMessage) => void>>(new Set())
-  const roomManagerRef = useRef<RoomManager<TRoomState, TRoomEvents> | null>(null)
-  const resumeFnRef = useRef<(() => Promise<void>) | null>(null)
-  // Handler refs — keep registration effect stable across state updates
-  const handlersRef = useRef({ onStateChange, onRehydrate, onError })
-  handlersRef.current = { onStateChange, onRehydrate, onError }
-  // Estado inicial com que o componente monta: até lá acompanha as props (um valor que
-  // só existe no navegador chega logo após a hidratação); depois, não muda quem ele é.
-  const mountStartedRef = useRef(false)
-  const mountPropsRef = useRef(initialState)
-  if (!mountStartedRef.current) mountPropsRef.current = initialState
-  const mountProps = mountPropsRef.current
-  const persistName = useMemo(
-    () => persistenceKey({ component: componentName, room, userId, props: mountProps, persistKey }),
-    [componentName, room, userId, mountProps, persistKey],
-  )
-  const propsDigest = useMemo(
-    () => persistenceKey({ component: componentName, props: mountProps }),
-    [componentName, mountProps],
-  )
-  // Assinatura mais recente desta instância: numa reconexão vale mais que o
-  // localStorage, que componentes idênticos na mesma página compartilham.
-  const latestSignedRef = useRef<SignedState | null>(null)
-  // Sala com que o componente atual foi montado: a prop `room` pode mudar depois.
-  const mountedRoomRef = useRef(room)
-  const roomRef = useRef(room)
-  roomRef.current = room
-  const rememberSigned = (signed: SignedState, large = false): boolean => {
-    // Já trocou de sala: seria o estado da sala antiga salvo na chave da nova.
-    if (mountedRoomRef.current !== room) return true
-    latestSignedRef.current = signed
-    return persistState(persistEnabled, persistName, signed, room, userId, large)
-  }
-  const forgetSigned = () => {
-    latestSignedRef.current = null
-    clearPersistedState(persistEnabled, persistName)
-  }
-  const rememberSignedRef = useRef(rememberSigned)
-  rememberSignedRef.current = rememberSigned
-  const binaryDecoderRef = useRef(binaryDecoder)
-  binaryDecoderRef.current = binaryDecoder
+  // ===== O que muda nas props =====
 
-  // State
-  const stateData = store((s) => s.state)
-  const updateState = store((s) => s.updateState)
-  const [componentId, setComponentId] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [failure, setFailure] = useState<Failure | null>(null)
-  const error = failure?.message ?? null
-  const [rehydrating, setRehydrating] = useState(false)
-  const [mountFailed, setMountFailed] = useState(false)
-  const [authDenied, setAuthDenied] = useState(false)
-
-  // Antes de montar, a tela mostra o estado inicial atual, não o do HTML.
-  const shownDigestRef = useRef(propsDigest)
+  // Antes de montar, a tela mostra o estado inicial atual, não o do HTML: um valor que só existe no navegador chega logo
+  // após a hidratação. Depois, não muda quem o componente é.
+  const digest = handle.begun ? null : persistenceKey({ component: componentName, props: initialState })
+  const shownDigest = useRef(digest)
   useEffect(() => {
-    if (shownDigestRef.current === propsDigest) return
-    shownDigestRef.current = propsDigest
-    updateState(mountPropsRef.current)
-  }, [propsDigest, updateState])
+    if (digest === null || digest === shownDigest.current) return
+    shownDigest.current = digest
+    handle.setInitialState(latest.current.initialState)
+  }, [digest, handle])
 
-  const log = useCallback(
-    (msg: string, data?: unknown) => {
-      if (debug) console.log(`[${componentName}] ${msg}`, data || '')
-    },
-    [debug, componentName],
-  )
-
-  // ===== Pending Fields =====
-  // Lido por timers: o valor no fechamento seria o de quando a tecla foi digitada.
-  const connectedRef = useRef(connected)
-  connectedRef.current = connected
-  /** Id do componente vivo no servidor. Pelos refs: um handler pode ser de um render anterior à reconexão. */
-  const liveId = useCallback(() => (mountedRef.current && connectedRef.current ? lastComponentIdRef.current : null), [])
-
-  /** A falha em `$error`, quando veio de um campo: some quando um envio posterior é aceito. */
-  const fieldFailureRef = useRef<Failure | null>(null)
-  const pendingRef = useRef<PendingFields<keyof TState> | null>(null)
-  pendingRef.current ??= new PendingFields<keyof TState>({
-    target: () => {
-      const id = liveId()
-      return id ? { id, room: mountedRoomRef.current } : null
-    },
-    send: (id, key, value) => sendMessageAndWait(clientMessages.callAction(id, 'setValue', { key, value }), 5000),
-    notReady: () => notReadyError('$sync'),
-    onChange: () => setLocalVersion((v) => v + 1),
-    onError: (err) => setFailure((fieldFailureRef.current = toFailure(err))),
-    onRecovered: () => setFailure((current) => (current === fieldFailureRef.current ? null : current)),
-  })
-  const pending = pendingRef.current
-
-  const setProperty = useCallback(
-    async <K extends keyof TState>(key: K, value: unknown) => {
-      const trigger = syncMode === 'manual' ? 'manual' : 'change'
-      pending.set(
-        key,
-        { value, room: roomRef.current, trigger, typed: false },
-        syncMode === 'debounced' ? debounce : undefined,
-      )
-      // A recusa aparece em `$error`.
-      if (syncMode === 'immediate') await pending.send(key).catch(() => {})
-    },
-    [pending, debounce, syncMode],
-  )
-
+  const hasDecoder = binaryDecoder !== undefined
   useEffect(() => {
-    if (componentId && connected) pending.sendDue()
-  }, [componentId, connected, pending])
+    if (!hasDecoder) return
+    return handle.setBinaryDecoder((buffer) => (latest.current.binaryDecoder?.(buffer) ?? {}) as Partial<TState>)
+  }, [handle, hasDecoder])
 
-  /** Entrega ao componente os campos pendentes e o desmonta no servidor. */
-  const release = useCallback(
-    (id: string) => {
-      pending.leave(mountedRoomRef.current, (key, value) => {
-        sendMessage(clientMessages.callAction(id, 'setValue', { key, value }, false)).catch(() => {})
-      })
-      sendMessage(clientMessages.unmount(id)).catch(() => {})
-    },
-    [pending, sendMessage],
-  )
+  useEffect(() => handle.setRoom(room), [handle, room])
 
-  // ===== Mount =====
-  const mount = useCallback(async () => {
-    if (!connected || mountedRef.current || mountingRef.current || rehydratingRef.current) return
+  const knownAutoMount = useRef(autoMount)
+  useEffect(() => {
+    if (knownAutoMount.current === autoMount) return
+    knownAutoMount.current = autoMount
+    handle.setAutoMount(autoMount)
+  }, [handle, autoMount])
 
-    mountStartedRef.current = true
-    mountedRoomRef.current = room
-    mountingRef.current = true
-    setLoading(true)
-    setFailure(null)
+  // ===== Entrar e sair da tela =====
 
-    try {
-      // Antes do login terminar, `onMount` veria um anônimo e o componente protegido seria recusado.
-      if (whenAuthSettled && !(await whenAuthSettled())) {
-        throw new LiveError('CONNECTION_LOST', 'Connection lost before mounting')
-      }
-      if (!hookAliveRef.current || !wantedRef.current) return
-      const response = await sendMessageAndWait(
-        clientMessages.mount(instanceId.current, {
-          component: componentName,
-          props: toRecord(initialState),
-          room,
-          userId,
-          debugLabel: options.debugLabel,
-          listOps: true,
-        }),
-        MOUNT_TIMEOUT_MS,
-      )
-
-      const result = response?.success ? readMountResult(response) : null
-      if (result) {
-        const newId = result.componentId
-        // A tela fechou (ou `$unmount()`) antes da resposta: sem isto o componente (e o lugar dele nas
-        // salas) ficaria no servidor até a conexão cair.
-        if (!hookAliveRef.current || !wantedRef.current) return release(newId)
-        setMountFailed(false)
-        freshRef.current = false
-        setComponentId(newId)
-        lastComponentIdRef.current = newId
-        mountedRef.current = true
-
-        if (result.signedState) {
-          rememberSignedRef.current(result.signedState)
-        }
-        if (result.initialState && roomRef.current === room) {
-          // Estado inicial vindo do servidor: chaves do estado deste componente.
-          updateState(result.initialState as TState)
-        }
-
-        log('Mounted', newId)
-        setTimeout(() => onMount?.(), 0)
-      } else {
-        throw response ? responseError(response, 'Mount failed') : new Error('Mount failed')
-      }
-    } catch (err) {
-      if (!wantedRef.current) return
-      const failed = toFailure(err)
-      setFailure(failed)
-      // Pelo texto também: servidores antigos não mandam `code`.
-      if (failed.code === 'AUTH_DENIED' || failed.message.includes('AUTH_DENIED')) setAuthDenied(true)
-      // Queda no meio do pedido não é recusa: a próxima conexão tenta de novo.
-      if (failed.code !== 'CONNECTION_LOST' && failed.code !== 'NOT_CONNECTED') setMountFailed(true)
-      onError?.(failed.message, failed.code)
-      if (!fallbackToLocal) throw err
-    } finally {
-      setLoading(false)
-      mountingRef.current = false
+  // A saída espera um instante: o Strict Mode desmonta e monta de novo na hora, e o componente do servidor não pode cair
+  // entre um e outro.
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => {
+    clearTimeout(leaving.current)
+    handle.start()
+    return () => {
+      leaving.current = setTimeout(() => handle.stop(), 0)
     }
-  }, [
-    connected,
-    componentName,
-    initialState,
-    room,
-    userId,
-    sendMessageAndWait,
-    whenAuthSettled,
-    updateState,
-    log,
-    onMount,
-    onError,
-    fallbackToLocal,
-    release,
-  ])
+  }, [handle])
 
-  // ===== Unmount =====
-  const unmount = useCallback(() => {
-    if (mountedRef.current && lastComponentIdRef.current) release(lastComponentIdRef.current)
-    mountedRef.current = false
-    lastComponentIdRef.current = null
-    setComponentId(null)
-  }, [release])
+  const wasConnected = useRef(connected)
+  useEffect(() => {
+    if (!wasConnected.current && connected) onConnect?.()
+    wasConnected.current = connected
+  }, [connected, onConnect])
 
-  const mountByHand = useCallback(async () => {
-    wantedRef.current = true
-    // Uma retomada abandonada por `$unmount()` monta do zero quando termina (ver `resume`).
-    if (!mountingRef.current && !rehydratingRef.current) underwayRef.current = mount()
-    await underwayRef.current
-  }, [mount])
+  // ===== O que a tela chama =====
 
-  const unmountByHand = useCallback(async () => {
-    wantedRef.current = false
-    freshRef.current = true
-    latestSignedRef.current = null
-    unmount()
-  }, [unmount])
-
-  /** O usuário mudou e perdeu o acesso: some com o que era dele. Volta depois de outro login. */
-  const dropForeignState = () => {
-    mountedRef.current = false
-    lastComponentIdRef.current = null
-    pending.clear()
-    updateState(mountPropsRef.current)
-    setComponentId(null)
-    setAuthDenied(true)
-    setMountFailed(true)
-  }
-  const dropForeignStateRef = useRef(dropForeignState)
-  dropForeignStateRef.current = dropForeignState
-
-  // ===== Rehydrate =====
-  /**
-   * `'retry'`: caiu ou demorou demais; o estado salvo continua bom e a próxima conexão tenta de novo.
-   * `false` também quando houve um `$unmount()` no meio: o estado não serve mais.
-   */
-  const rehydrate = useCallback(async (): Promise<boolean | 'retry'> => {
-    if (!connected || rehydratingRef.current || mountingRef.current || mountedRef.current) return false
-
-    mountStartedRef.current = true
-    if (!persistEnabled || freshRef.current) return false
-    const persisted = latestSignedRef.current
-      ? { signedState: latestSignedRef.current, room, userId }
-      : getRehydratableState(persistEnabled, persistName)
-    if (!persisted) return false
-
-    mountedRoomRef.current = room
-    rehydratingRef.current = true
-    setRehydrating(true)
-    try {
-      // O servidor só devolve o estado de um usuário logado a uma conexão que já fez login.
-      if (whenAuthSettled && !(await whenAuthSettled())) return 'retry'
-      if (!hookAliveRef.current) return 'retry'
-      if (freshRef.current) return false
-      // O servidor lê `payload.component` (antes ia `componentName` → sempre recusado).
-      const response = await sendMessageAndWait(
-        clientMessages.rehydrate(lastComponentIdRef.current || instanceId.current, {
-          component: componentName,
-          signedState: persisted.signedState,
-          room: persisted.room,
-          userId: persisted.userId,
-          listOps: true,
-        }),
-        MOUNT_TIMEOUT_MS,
-      )
-
-      const result = response?.success ? readRehydrateResult(response) : null
-      if (result) {
-        if (!hookAliveRef.current || freshRef.current) {
-          release(result.newComponentId)
-          return false
-        }
-        setFailure(null)
-        // O estado re-hidratado chega em STATE_REHYDRATED (entregue ao registrar o novo id);
-        // o de um singleton vem na resposta.
-        if (result.initialState) updateState(result.initialState as TState)
-        setComponentId(result.newComponentId)
-        lastComponentIdRef.current = result.newComponentId
-        mountedRef.current = true
-        setTimeout(() => onRehydrate?.(), 0)
-        return true
-      }
-      forgetSigned()
-      return false
-    } catch (err) {
-      if (freshRef.current) return false
-      if (isLiveError(err, 'CONNECTION_LOST') || isLiveError(err, 'NOT_CONNECTED')) return 'retry'
-      // Demorou, não recusou: montar do zero agora perderia o estado que ainda vale.
-      if (isLiveError(err, 'TIMEOUT')) {
-        setFailure(toFailure(err))
-        setMountFailed(true)
-        onError?.(err.message, err.code)
-        return 'retry'
-      }
-      // Sem permissão agora não quer dizer estado inválido: vale depois de um novo login.
-      if (!isLiveError(err, 'AUTH_DENIED')) forgetSigned()
-      return false
-    } finally {
-      rehydratingRef.current = false
-      setRehydrating(false)
+  const commands = useMemo(() => {
+    const request = async (action: string, payload: unknown, timeout: number): Promise<WebSocketResponse> => {
+      if (!screen.isLive()) throw screen.notReady(action)
+      return handle.request(action, payload, timeout)
     }
-  }, [
-    connected,
-    componentName,
-    persistEnabled,
-    persistName,
-    room,
-    userId,
-    sendMessageAndWait,
-    whenAuthSettled,
-    updateState,
-    onRehydrate,
-    onError,
-    release,
-  ])
-
-  /** Retoma o estado salvo; sem ele, ou se o servidor o recusar, monta do zero. */
-  const resume = useCallback(() => {
-    if (mountingRef.current || rehydratingRef.current) return underwayRef.current
-    const work = async () => {
-      const outcome = await rehydrate()
-      if (outcome === false && hookAliveRef.current && wantedRef.current && !mountedRef.current) await mount()
+    return {
+      request,
+      call: async (action: string, payload?: unknown) => {
+        await request(action, payload, 5000)
+      },
+      // Contrato histórico: devolve a resposta inteira; o chamador escolhe R.
+      callAndWait: async <R = WebSocketResponse>(action: string, payload?: unknown, timeout = 10000): Promise<R> =>
+        (await request(action, payload, timeout)) as R,
+      fire: (action: string, payload?: unknown) => {
+        if (screen.isLive()) handle.fire(action, payload)
+      },
+      unmount: () => handle.unmount(),
+      sync: () => fields.sendAll(),
+      /** Como `$sync`, mas a recusa só aparece em `$error`. */
+      refresh: () => fields.sendAll().catch(() => {}),
+      updateLocal: (updates: Partial<TState>) => handle.updateLocal(updates),
     }
-    return (underwayRef.current = work())
-  }, [rehydrate, mount])
-  resumeFnRef.current = resume
+  }, [screen, handle, fields])
 
-  // Build a precise error explaining WHY an action can't run right now.
-  // Differentiates "WebSocket down" from "component not mounted yet" (#35).
-  const notReadyError = (action: string): Error =>
-    makeNotReadyError(action, componentName, {
-      connected: connectedRef.current,
-      rehydrating: rehydratingRef.current,
-      loading: mountingRef.current,
-      error: null,
-      componentId: null,
-    })
-
-  // ===== Call Action =====
-  /** Os campos já agendados saem antes, para a action encontrar no servidor o que está na tela. */
-  const request = useCallback(
-    async (action: string, payload: unknown, timeout: number): Promise<WebSocketResponse> => {
-      const id = liveId()
-      if (!id) throw notReadyError(action)
-      pending.sendDue()
-      const response = await sendMessageAndWait(clientMessages.callAction(id, action, payload), timeout)
-      if (!response.success) throw responseError(response, 'Action failed')
-      return response
+  const mount = useMemo(
+    () => async () => {
+      await handle.mount()
+      if (!fallbackToLocal && !handle.mounted && handle.error !== null) {
+        throw new LiveError(handle.errorCode ?? 'UNKNOWN', handle.error)
+      }
     },
-    [liveId, pending, sendMessageAndWait],
+    [handle, fallbackToLocal],
   )
 
-  const call = useCallback(
-    async (action: string, payload?: unknown) => {
-      await request(action, payload, 5000)
-    },
-    [request],
+  const setProperty = useMemo(
+    () =>
+      async <K extends keyof TState>(key: K, value: unknown) => {
+        const trigger = syncMode === 'manual' ? 'manual' : 'change'
+        fields.set(
+          key,
+          { value, room: latest.current.room, trigger, typed: false },
+          syncMode === 'debounced' ? debounce : undefined,
+        )
+        // A recusa aparece em `$error`.
+        if (syncMode === 'immediate') await fields.send(key).catch(() => {})
+      },
+    [fields, debounce, syncMode],
   )
 
-  const callAndWait = useCallback(
-    // Contrato histórico: devolve a resposta inteira; o chamador escolhe R.
-    async <R = WebSocketResponse>(action: string, payload?: unknown, timeout = 10000): Promise<R> =>
-      (await request(action, payload, timeout)) as R,
-    [request],
-  )
+  // ===== Proxy =====
 
-  // ===== Fire (fire-and-forget, no response) =====
-  const fire = useCallback(
-    (action: string, payload?: unknown) => {
-      const id = liveId()
-      if (!id) return
-      pending.sendDue()
-      sendMessage(clientMessages.callAction(id, action, payload, false)).catch(() => {})
-    },
-    [liveId, pending, sendMessage],
-  )
+  // `version` muda a cada coisa que o handle tem de novo; o resto é o que este render mostra.
+  return useMemo(() => {
+    const { componentId, error, errorCode, rehydrating } = handle
+    const stateData = handle.state as TState
+    const readiness = { connected, rehydrating, loading: handle.mounting && !rehydrating, error, componentId }
+    // Os genéricos da sala vêm da classe do servidor, escolhida por quem chama.
+    const rooms = handle.roomManager as unknown as RoomManager<TRoomState, TRoomEvents>
 
-  // ===== Sync =====
-  const sync = useCallback(() => pending.sendAll(), [pending])
-  /** Como `$sync`, mas a recusa só aparece em `$error`. */
-  const refresh = useCallback(() => pending.sendAll().catch(() => {}), [pending])
-
-  // ===== Field Binding =====
-  const createFieldBinding = useCallback(
-    <K extends keyof TState>(key: K, opts: FieldOptions = {}): FieldBinding => {
+    const fieldBinding = <K extends keyof TState>(key: K, opts: FieldOptions = {}): FieldBinding => {
       const { syncOn = 'change', debounce: fieldDebounce = debounce, transform } = opts
-      const field = pending.get(key)
-      // Digitado e ainda não aceito pelo servidor vale mais que o estado: sem isto o
-      // texto sumia do campo quando o envio não podia sair (componente não montado).
-      const currentValue = field ? field.value : stateData[key]
-
+      const field = fields.get(key)
       return {
         name: String(key),
-        value: toInputValue(currentValue),
+        // Digitado e ainda não aceito pelo servidor vale mais que o estado: sem isto o
+        // texto sumia do campo quando o envio não podia sair (componente não montado).
+        value: toInputValue(field ? field.value : stateData[key]),
 
         onChange: (e: FieldChangeEvent) => {
           let value: unknown = e.target.value
@@ -771,333 +505,17 @@ export function useLiveComponent<
           if (transform) value = transform(value)
 
           const trigger = syncMode === 'manual' ? 'manual' : syncOn
-          pending.set(
+          fields.set(
             key,
-            { value, room: roomRef.current, trigger, typed: true },
+            { value, room: latest.current.room, trigger, typed: true },
             trigger === 'change' ? fieldDebounce : undefined,
           )
         },
 
-        onBlur: () => pending.blur(key, store.getState().state[key]),
-      }
-    },
-    [stateData, debounce, syncMode, pending, store, localVersion],
-  )
-
-  // Tracks whether this hook instance is still mounted. Async callbacks
-  // (resume(), setTimeout) and the message callback consult it, so a
-  // fast unmount (Strict Mode, route change mid-flight) cannot resurrect state
-  // on a disposed instance.
-  // Efeito próprio, sem deps e ANTES do registro: registerComponent entrega na
-  // hora o que chegou antes (STATE_REHYDRATED, ROOM_JOINED); se a flag só fosse
-  // religada depois, essas mensagens seriam descartadas.
-  useEffect(() => {
-    hookAliveRef.current = true
-    return () => {
-      hookAliveRef.current = false
-    }
-  }, [])
-
-  // ===== Register with WebSocket =====
-  // Minimal deps — this effect must only re-run when componentId changes.
-  // All other values are read from refs (handlersRef, rememberSignedRef, binaryDecoderRef)
-  // to prevent unregister/register churn on every state update.
-  useEffect(() => {
-    if (!componentId) return
-
-    // Uma rajada de operações que não encaixam pede o estado inteiro uma vez só.
-    const sync = stateSync(() => {
-      sendMessage(clientMessages.sync(componentId)).catch(() => {})
-    })
-    const signatures = signatureReader((payload) => {
-      sendMessage(clientMessages.signaturePatches(componentId, payload)).catch(() => {})
-    })
-    // Register binary handler if a binaryDecoder is provided. Before registerComponent,
-    // which delivers what arrived earlier (read via ref so
-    // swapping the decoder does not force re-registration).
-    let unregisterBinary: (() => void) | undefined
-    if (binaryDecoderRef.current) {
-      unregisterBinary = registerBinaryHandler(componentId, (payload: Uint8Array) => {
-        try {
-          const decoder = binaryDecoderRef.current
-          if (!decoder) return
-          const delta = decoder(payload)
-          const oldState = store.getState().state
-          const mergedState = applyDelta(oldState, delta)
-          updateState(mergedState)
-          handlersRef.current.onStateChange?.(mergedState, oldState)
-        } catch (e) {
-          console.error('Binary decode error:', e)
-        }
-      })
-    }
-
-    registeredIdRef.current = componentId
-    const unregister = registerComponent(componentId, (message: WebSocketResponse) => {
-      // Message routed via connection's map may arrive in the gap between
-      // unmount and unregister(). Dropping it avoids poisoning zustand with
-      // state that will resurface on the next mount.
-      if (!hookAliveRef.current || lastComponentIdRef.current !== componentId) return
-      const persistSigned = (signedState: SignedState) => {
-        rememberSignedRef.current(signedState)
-      }
-      switch (message.type) {
-        case 'STATE_UPDATE': {
-          const update = readStateUpdate(message)
-          if (update) {
-            sync.arrived()
-            const oldState = store.getState().state
-            // Estado completo vindo do servidor: chaves do estado deste componente.
-            const newState = update.state as TState
-            updateState(newState)
-            handlersRef.current.onStateChange?.(newState, oldState)
-            if (update.signedState) persistSigned(update.signedState)
-            signatures.arrived()
-          }
-          break
-        }
-        case 'STATE_DELTA': {
-          const delta = readStateDelta(message)
-          if (delta) {
-            const oldState = store.getState().state
-            // Operação de lista que não encaixa no que há aqui: o servidor manda o estado inteiro.
-            const mergedState = applyDelta(oldState, delta, sync.ask)
-            updateState(mergedState)
-            handlersRef.current.onStateChange?.(mergedState, oldState)
-          }
-          break
-        }
-        case 'STATE_SIGNATURE': {
-          // Renovação throttled da assinatura (depois de deltas). Persistir a mais
-          // recente: a re-hidratação reenvia o que estiver salvo — com a do mount o
-          // componente voltaria ao estado inicial.
-          signatures.read(message, latestSignedRef.current, (signed, large) => rememberSignedRef.current(signed, large))
-          break
-        }
-        case 'STATE_REHYDRATED': {
-          const rehydrated = readStateRehydrated(message)
-          if (rehydrated) {
-            setComponentId(rehydrated.newComponentId)
-            lastComponentIdRef.current = rehydrated.newComponentId
-            updateState(rehydrated.state as TState)
-            // Nova assinatura (versão+1): a próxima re-hidratação parte dela.
-            if (rehydrated.signedState) persistSigned(rehydrated.signedState)
-            setRehydrating(false)
-            handlersRef.current.onRehydrate?.()
-          }
-          break
-        }
-        case 'BROADCAST': {
-          // A conexão entrega a todos os componentes da página, inclusive os de outras salas.
-          if (message.room !== undefined && message.room !== mountedRoomRef.current) break
-          const broadcast = readBroadcast(message)
-          if (broadcast) broadcastHandlerRef.current?.(broadcast)
-          break
-        }
-        case 'ERROR': {
-          // O servidor põe `error` no topo; eventos emit('ERROR') trazem em payload.error.
-          const errorText = readErrorMessage(message) || 'Unknown error'
-          const code = readErrorCode(message)
-          // A recusa de uma escrita numa sala: `onError` já vê o estado desfeito.
-          for (const handler of roomMessageHandlers.current) {
-            handler(message as WebSocketResponse & RoomServerMessage)
-          }
-          setFailure({ message: errorText, code })
-          if (message.unmounted) dropForeignStateRef.current()
-          handlersRef.current.onError?.(errorText, code)
-          break
-        }
-        case 'ROOM_EVENT':
-        case 'ROOM_STATE':
-        case 'ROOM_SYSTEM':
-        case 'ROOM_JOINED':
-        case 'ROOM_LEFT':
-          // Frames de sala (JSON) chegam com roomId/event/data no topo.
-          for (const handler of roomMessageHandlers.current) {
-            handler(message as WebSocketResponse & RoomServerMessage)
-          }
-          break
-      }
-    })
-
-    return () => {
-      sync.arrived()
-      registeredIdRef.current = null
-      unregister()
-      unregisterBinary?.()
-    }
-  }, [componentId, registerComponent, registerBinaryHandler, updateState, sendMessage])
-
-  // ===== Room Change =====
-  // A sala é definida no mount: mudou a prop `room`, sai o componente antigo e
-  // entra outro. Uma troca durante o mount é tratada quando ele termina. Fica antes da
-  // montagem automática: ela não pode levar para a sala nova o estado assinado da antiga.
-  useEffect(() => {
-    if (mountedRoomRef.current === room) return
-    // O estado assinado é da sala antiga; o da nova, se houver, está no navegador.
-    latestSignedRef.current = null
-    if (componentId) {
-      // O efeito de montagem automática remonta ao ver que não há componente.
-      unmount()
-    } else if (mountFailed) {
-      mountedRoomRef.current = room
-      setMountFailed(false)
-      setFailure(null)
-    }
-    // Nada da sala anterior fica na tela, mesmo que a nova recuse.
-    pending.keepOnly(room)
-    updateState(mountPropsRef.current)
-  }, [room, componentId, mountFailed, unmount, pending, updateState])
-
-  // ===== Auto Mount =====
-  const autoMountRef = useRef(autoMount)
-  useEffect(() => {
-    if (autoMountRef.current !== autoMount) {
-      autoMountRef.current = autoMount
-      // Desligar não desmonta o que já está montado, só evita montar.
-      wantedRef.current = autoMount || mountedRef.current || mountingRef.current || rehydratingRef.current
-    }
-    if (
-      connected &&
-      wantedRef.current &&
-      !mountedRef.current &&
-      !componentId &&
-      !mountingRef.current &&
-      !rehydrating &&
-      !mountFailed
-    ) {
-      void resume()
-    }
-  }, [connected, autoMount, resume, componentId, rehydrating, mountFailed])
-
-  // ===== Auto Re-mount on Auth Change =====
-  // Com os papéis e permissões: quem perdeu o acesso volta quando ele é devolvido. É só um novo pedido de mount: quem
-  // decide é o servidor.
-  const identity = accessOf(wsAuthenticated, wsAuth.session)
-  const prevIdentityRef = useRef(identity)
-  useEffect(() => {
-    const changed = prevIdentityRef.current !== identity
-    prevIdentityRef.current = identity
-
-    if (changed && identity !== null && authDenied) {
-      log('User or roles changed, retrying mount...')
-      setAuthDenied(false)
-      setMountFailed(false)
-      setFailure(null)
-      mountedRef.current = false
-      mountingRef.current = false
-      const timer = setTimeout(() => {
-        if (!hookAliveRef.current) return
-        void resumeFnRef.current?.()
-      }, 50)
-      return () => clearTimeout(timer)
-    }
-    return undefined
-  }, [identity, authDenied, log])
-
-  // ===== Connection Changes =====
-  const prevConnected = useRef(connected)
-  useEffect(() => {
-    if (prevConnected.current && !connected && mountedRef.current) {
-      mountedRef.current = false
-      setComponentId(null)
-      onDisconnect?.()
-    }
-    // Conexão nova, tentativa nova. Recusa por falta de login espera o login.
-    if (prevConnected.current && !connected && !authDenied) setMountFailed(false)
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-    if (!prevConnected.current && connected) {
-      onConnect?.()
-      if (wantedRef.current && !mountedRef.current && !mountingRef.current) {
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null
-          if (!hookAliveRef.current) return
-          void resume()
-        }, 100)
+        onBlur: () => fields.blur(key, handle.state[key]),
       }
     }
-    prevConnected.current = connected
-    return () => {
-      if (reconnectTimer) clearTimeout(reconnectTimer)
-    }
-  }, [connected, resume, componentName, onConnect, onDisconnect, authDenied])
 
-  // ===== Room Manager =====
-  const roomManager = useMemo(() => {
-    if (roomManagerRef.current) {
-      roomManagerRef.current.setDefaultRoom(room)
-      roomManagerRef.current.setComponentId(componentId)
-      return roomManagerRef.current
-    }
-
-    const manager = new RoomManager<TRoomState, TRoomEvents>({
-      componentId,
-      defaultRoom: room,
-      sendMessage,
-      sendMessageAndWait,
-      sendWrite: sendRoomWrite,
-      onMessage: (handler) => {
-        roomMessageHandlers.current.add(handler)
-        return () => {
-          roomMessageHandlers.current.delete(handler)
-        }
-      },
-      onBinaryMessage: (handler) => {
-        // O id já vale no render, mas o JSON só chega depois do registro: receber os quadros antes
-        // dele inverteria a ordem. Recusados aqui, a conexão os guarda junto com o JSON.
-        return registerRoomBinaryHandler((frame) =>
-          registeredIdRef.current !== null && registeredIdRef.current === lastComponentIdRef.current
-            ? handler(frame)
-            : false,
-        )
-      },
-      onPresence: () => {
-        if (hookAliveRef.current) setLocalVersion((v) => v + 1)
-      },
-    })
-
-    roomManagerRef.current = manager
-    return manager
-  }, [componentId, room, sendMessage, sendMessageAndWait, sendRoomWrite, registerRoomBinaryHandler])
-
-  useEffect(() => {
-    roomManagerRef.current?.setComponentId(componentId)
-  }, [componentId])
-
-  // ===== Room Manager Subscriptions (survives React Strict Mode remount) =====
-  useEffect(() => {
-    roomManagerRef.current?.resubscribe()
-    return () => {
-      roomManagerRef.current?.destroy()
-    }
-  }, [roomManager])
-
-  // ===== Cleanup =====
-  // Defer unmount via microtask/timeout so React Strict Mode's
-  // mount → unmount → remount cycle doesn't tear down the server-side
-  // component between the two mounts. If the component remounts before
-  // the timeout fires, we cancel the pending unmount.
-  const pendingUnmountRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => {
-    // Remount: cancel any pending unmount.
-    if (pendingUnmountRef.current) {
-      clearTimeout(pendingUnmountRef.current)
-      pendingUnmountRef.current = null
-    }
-    return () => {
-      pendingUnmountRef.current = setTimeout(() => {
-        pendingUnmountRef.current = null
-        unmount()
-      }, 0)
-    }
-  }, [unmount])
-
-  // ===== Status =====
-  const readiness = { connected, rehydrating, loading, error, componentId }
-  const getStatus = () => computeStatus(readiness)
-
-  // ===== Proxy =====
-  const proxy = useMemo(() => {
     return new Proxy({} as LiveProxyWithBroadcasts<TState, TActions, TBroadcasts, TRoomState, TRoomEvents>, {
       get(_, prop: string | symbol) {
         if (typeof prop === 'symbol') {
@@ -1107,58 +525,53 @@ export function useLiveComponent<
 
         switch (prop) {
           case '$state':
-            return storeRef.current?.getState().state ?? stateData
+            return handle.state
           case '$connected':
             return connected
           case '$ready':
             return isReady(readiness)
           case '$loading':
-            return loading
+            return readiness.loading
           case '$error':
             return error
           case '$errorCode':
-            return failure?.code ?? null
+            return errorCode
           case '$status':
-            return getStatus()
+            return computeStatus(readiness)
           case '$componentId':
             return componentId
           case '$dirty':
-            return pending.size > 0
+            return fields.size > 0
           case '$authenticated':
-            return wsAuthenticated
+            return authenticated
           case '$auth':
-            return wsAuth
+            return $auth
           case '$call':
-            return call
+            return commands.call
           case '$callAndWait':
-            return callAndWait
+            return commands.callAndWait
           case '$fire':
-            return fire
+            return commands.fire
           case '$mount':
-            return mountByHand
+            return mount
           case '$unmount':
-            return unmountByHand
+            return commands.unmount
           case '$refresh':
-            return refresh
+            return commands.refresh
           case '$set':
             return setProperty
           case '$field':
-            return createFieldBinding
+            return fieldBinding
           case '$sync':
-            return sync
+            return commands.sync
           case '$onBroadcast':
-            return (handler: (event: LiveBroadcastEvent) => void) => {
-              broadcastHandlerRef.current = handler
-            }
+            return screen.setBroadcast
           case '$updateLocal':
-            return (updates: Partial<TState>) => {
-              const currentState = storeRef.current?.getState().state
-              if (currentState) updateState({ ...currentState, ...updates } as TState)
-            }
+            return commands.updateLocal
           case '$room':
-            return roomManager.createProxy()
+            return rooms.createProxy()
           case '$rooms':
-            return roomManager.getJoinedRooms()
+            return rooms.getJoinedRooms()
           // Não são actions: o JavaScript os procura sozinho (await, JSON.stringify, texto).
           case 'then':
           case 'valueOf':
@@ -1171,7 +584,7 @@ export function useLiveComponent<
 
         // State property
         if (prop in stateData) {
-          const field = pending.get(prop as keyof TState)
+          const field = fields.get(prop as keyof TState)
           if (field && (optimistic || field.typed)) return field.value
           return stateData[prop as keyof TState]
         }
@@ -1189,7 +602,7 @@ export function useLiveComponent<
                 `Use a single object: ${String(prop)}({ ... }) and read it as the first parameter on the server.`,
             )
           }
-          return (await request(prop, args[0], 10000)).result
+          return (await commands.request(prop, args[0], 10000)).result
         }
       },
 
@@ -1235,30 +648,21 @@ export function useLiveComponent<
       },
     })
   }, [
-    stateData,
+    version,
+    handle,
+    fields,
+    screen,
     connected,
-    wsAuthenticated,
-    loading,
-    error,
-    failure,
-    componentId,
-    call,
-    callAndWait,
-    fire,
-    mountByHand,
-    unmountByHand,
-    refresh,
+    authenticated,
+    $auth,
+    commands,
+    mount,
     setProperty,
     optimistic,
-    pending,
-    request,
-    createFieldBinding,
-    sync,
-    localVersion,
-    roomManager,
+    debounce,
+    syncMode,
+    componentName,
   ])
-
-  return proxy
 }
 
 /** Converte o valor do estado para o que `<input value>` aceita (o React stringifica o resto). */

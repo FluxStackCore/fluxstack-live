@@ -17,10 +17,10 @@ import type {
   LiveConnectionOptions,
   LiveClientAuth,
   LiveOutgoingMessage,
-  RoomManagerOptions,
 } from '@fluxstack/live/client'
 import { LiveError } from '@fluxstack/live/client'
 import type { WebSocketResponse } from '@fluxstack/live'
+import { ConnectionLink } from './connectionLink'
 import { acquire as poolAcquire, poolKey, rekey, releaseConnection } from './connectionPool'
 
 export interface LiveComponentsContextValue {
@@ -47,14 +47,9 @@ export interface LiveComponentsContextValue {
   /** Disconnect the WebSocket */
   disconnect: () => void
   authenticate: (credentials: LiveAuthSource) => Promise<boolean>
-  /**
-   * @internal Espera o login automático da conexão atual (com prazo). `false` se ela caiu
-   * ou foi trocada durante a espera.
-   */
-  whenAuthSettled?: () => Promise<boolean>
   getWebSocket: () => WebSocket | null
-  /** @internal Ver `LiveConnection.sendRoomWrite`. */
-  sendRoomWrite?: RoomManagerOptions['sendWrite']
+  /** @internal A conexão, para o `LiveComponentHandle` de cada componente. */
+  link: ConnectionLink
 }
 
 const LiveComponentsContext = createContext<LiveComponentsContextValue | null>(null)
@@ -86,17 +81,9 @@ export function LiveComponentsProvider({
   http1TabLimit,
 }: LiveComponentsProviderProps) {
   const connectionRef = useRef<import('@fluxstack/live/client').LiveConnection | null>(null)
-  // Depois do unmount, a conexão devolvida ao pool. Os componentes avisam o servidor
-  // que saíram logo depois do provider, e outra página pode reaproveitar a conexão:
-  // sem este envio eles ficariam lá (e nas salas) até ela fechar.
-  const releasedConnRef = useRef<import('@fluxstack/live/client').LiveConnection | null>(null)
-  // Pending registrations captured before the async LiveConnection import resolves.
-  // Drained once connectionRef.current is set. Without this, any handler
-  // registered synchronously in a child useEffect during the first render gets
-  // silently dropped (the early-return `() => {}` stub), and frames arriving
-  // later go nowhere — which manifests as "chat handler never fires".
-  const pendingRoomBinaryHandlersRef = useRef<Set<(frame: Uint8Array) => void>>(new Set())
-  const pendingRoomBinaryUnsubsRef = useRef<Map<(frame: Uint8Array) => void, () => void>>(new Map())
+  const [link] = useState(() => new ConnectionLink())
+  /** Já houve uma conexão, e o Provider saiu. */
+  const goneRef = useRef(false)
 
   const [connected, setConnected] = useState(false)
   const [connecting, setConnecting] = useState(false)
@@ -141,6 +128,7 @@ export function LiveComponentsProvider({
     // unmount), we must not create the connection at all. Otherwise the
     // unmount's disconnect() runs against a null ref and leaks the socket.
     let cancelled = false
+    goneRef.current = false
     let localConn: import('@fluxstack/live/client').LiveConnection | null = null
     let localUnsub: (() => void) | null = null
     let localLoadCleanup: (() => void) | null = null
@@ -179,14 +167,6 @@ export function LiveComponentsProvider({
       connectionRef.current = conn
       for (const resolve of awaitingConnRef.current.splice(0)) resolve(conn)
 
-      // Drain any handlers registered before the connection existed.
-      // Each pending handler is subscribed now and its real unsub stored so
-      // a future call to the stub unsub performs the actual cleanup.
-      for (const handler of pendingRoomBinaryHandlersRef.current) {
-        const realUnsub = conn.registerRoomBinaryHandler(handler)
-        pendingRoomBinaryUnsubsRef.current.set(handler, realUnsub)
-      }
-
       const applyState = (state: typeof conn.state) => {
         setConnected(state.connected)
         setConnecting(state.connecting)
@@ -202,6 +182,7 @@ export function LiveComponentsProvider({
       // só dispara em mudanças futuras — sem isto o novo Provider ficaria preso
       // em "Offline" mesmo com a conexão ativa.
       applyState(conn.state)
+      link.attach(conn)
 
       if (autoConnect) {
         // Wait for DOM to be fully loaded before connecting.
@@ -229,10 +210,12 @@ export function LiveComponentsProvider({
       // Release the pooled connection. The pool handles the actual
       // disconnect after a short grace window — see connectionPool.ts.
       if (localConn) releaseConnection(localConn)
-      releasedConnRef.current = localConn
-      if (connectionRef.current === localConn) connectionRef.current = null
+      if (connectionRef.current !== localConn) return
+      goneRef.current = localConn !== null
+      connectionRef.current = null
+      link.detach()
     }
-  }, [])
+  }, [link])
 
   // Token que chega depois, muda ou some: a mesma conexão troca de usuário, sem reconectar.
   useEffect(() => {
@@ -248,51 +231,10 @@ export function LiveComponentsProvider({
   // Helper to get current connection (may be null during SSR or before useEffect runs)
   const getConn = () => connectionRef.current
 
-  const sendMessage = useCallback(async (message: LiveOutgoingMessage) => {
-    const conn = getConn() ?? releasedConnRef.current
-    if (!conn) throw new LiveError('NOT_CONNECTED', 'Not connected')
-    return conn.sendMessage(message)
-  }, [])
-
-  const sendMessageAndWait = useCallback(async (message: LiveOutgoingMessage, timeout?: number) => {
-    const conn = getConn()
-    if (!conn) throw new LiveError('NOT_CONNECTED', 'Not connected')
-    return conn.sendMessageAndWait(message, timeout)
-  }, [])
-
   const sendBinaryAndWait = useCallback(async (data: ArrayBuffer, requestId: string, timeout?: number) => {
     const conn = getConn()
     if (!conn) throw new LiveError('NOT_CONNECTED', 'Not connected')
     return conn.sendBinaryAndWait(data, requestId, timeout)
-  }, [])
-
-  const registerComponent = useCallback((componentId: string, callback: (message: WebSocketResponse) => void) => {
-    const conn = getConn()
-    if (!conn) return () => {}
-    return conn.registerComponent(componentId, callback)
-  }, [])
-
-  const registerBinaryHandler = useCallback((componentId: string, callback: (payload: Uint8Array) => void) => {
-    const conn = getConn()
-    if (!conn) return () => {}
-    return conn.registerBinaryHandler(componentId, callback)
-  }, [])
-
-  const registerRoomBinaryHandler = useCallback((callback: (frame: Uint8Array) => void) => {
-    const conn = getConn()
-    if (conn) return conn.registerRoomBinaryHandler(callback)
-    // Connection not yet created (async dynamic import pending). Queue the
-    // handler so it gets subscribed once the connection is available, and
-    // return an unsub that handles both the queued and post-drain states.
-    pendingRoomBinaryHandlersRef.current.add(callback)
-    return () => {
-      pendingRoomBinaryHandlersRef.current.delete(callback)
-      const realUnsub = pendingRoomBinaryUnsubsRef.current.get(callback)
-      if (realUnsub) {
-        realUnsub()
-        pendingRoomBinaryUnsubsRef.current.delete(callback)
-      }
-    }
   }, [])
 
   const unregisterComponent = useCallback((componentId: string) => {
@@ -319,29 +261,16 @@ export function LiveComponentsProvider({
     let conn = getConn()
     if (!conn) {
       // Já saiu da página; senão, os efeitos dos filhos rodam antes de a conexão ser criada.
-      if (releasedConnRef.current) return false
+      if (goneRef.current) return false
       conn = await new Promise<LiveConnection>((resolve) => awaitingConnRef.current.push(resolve))
     }
     return conn.authenticate(credentials)
-  }, [])
-
-  const whenAuthSettled = useCallback(async () => {
-    const conn = getConn()
-    if (!conn) return false
-    const transport = conn.getTransport()
-    await conn.whenAuthSettled()
-    return conn.state.connected && conn.getTransport() === transport
   }, [])
 
   const getWebSocket = useCallback(() => {
     const conn = getConn()
     return conn?.getWebSocket() ?? null
   }, [])
-
-  const sendRoomWrite = useCallback<NonNullable<RoomManagerOptions['sendWrite']>>(
-    (message) => getConn()?.sendRoomWrite(message) ?? false,
-    [],
-  )
 
   const value: LiveComponentsContextValue = {
     connected,
@@ -351,20 +280,19 @@ export function LiveComponentsProvider({
     authenticated,
     transport: activeTransport,
     $auth,
-    sendMessage,
-    sendMessageAndWait,
+    link,
+    sendMessage: link.sendMessage,
+    sendMessageAndWait: link.sendMessageAndWait,
     sendBinaryAndWait,
-    registerComponent,
-    registerBinaryHandler,
-    registerRoomBinaryHandler,
+    registerComponent: link.registerComponent,
+    registerBinaryHandler: link.registerBinaryHandler,
+    registerRoomBinaryHandler: link.registerRoomBinaryHandler,
     unregisterComponent,
     connect,
     disconnect,
     reconnect,
     authenticate,
-    whenAuthSettled,
     getWebSocket,
-    sendRoomWrite,
   }
 
   return <LiveComponentsContext.Provider value={value}>{children}</LiveComponentsContext.Provider>
@@ -385,6 +313,7 @@ const SSR_NOOP_CONTEXT: LiveComponentsContextValue = {
   authenticated: false,
   transport: null,
   $auth: { authenticated: false, session: null },
+  link: new ConnectionLink(),
   sendMessage: async () => {},
   sendMessageAndWait: async () => ({ success: false }) as WebSocketResponse,
   sendBinaryAndWait: async () => ({ success: false }) as WebSocketResponse,

@@ -14,17 +14,21 @@ import { join } from 'path'
 import { clientMessages } from '@fluxstack/live/client'
 
 const HOOK_SRC = readFileSync(join(__dirname, '..', 'hooks', 'useLiveComponent.ts'), 'utf-8')
+// Quem fala com o servidor é o handle do cliente.
+const HANDLE_SRC = readFileSync(join(__dirname, '../../../client/src/component.ts'), 'utf-8')
 
 describe('mensagens do useLiveComponent', () => {
   it('não monta mensagens de protocolo à mão', () => {
-    const literal = HOOK_SRC.match(/type:\s*'(COMPONENT_\w+|CALL_ACTION|ROOM_\w+|AUTH|PROPERTY_UPDATE)'/g)
+    const literal = (HOOK_SRC + HANDLE_SRC.replace(/case '\w+'/g, '')).match(
+      /type:\s*'(COMPONENT_\w+|CALL_ACTION|ROOM_\w+|AUTH|PROPERTY_UPDATE)'/g,
+    )
     expect(literal).toBeNull()
   })
 
   it('rehydrate usa o builder com `component: componentName`', () => {
-    expect(HOOK_SRC).toMatch(/clientMessages\.rehydrate\([^)]*\{\s*component:\s*componentName/)
+    expect(HANDLE_SRC).toMatch(/clientMessages\.rehydrate\([^)]*\{\s*component:\s*this\.componentName/)
     // forma antiga: shorthand `componentName,` logo antes de signedState no payload
-    expect(HOOK_SRC).not.toMatch(/^\s+componentName,\s*\r?\n\s*signedState/m)
+    expect(HANDLE_SRC).not.toMatch(/^\s+componentName,\s*\r?\n\s*signedState/m)
   })
 
   it('o builder de rehydrate gera payload.component', () => {
