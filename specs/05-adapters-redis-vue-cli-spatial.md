@@ -87,6 +87,8 @@ e continua do estado atual; `rehydrating: Ref<boolean>` durante o pedido.
   cliente puro e no React; `__tests__/integration/unmount-while-mounting.test.tsx` (#67).
 - Ordem no mount: `initialState` é aplicado **antes** de registrar o componente, para
   que mensagens bufferizadas (delta do `onMount`, `STATE_SIGNATURE`) prevaleçam.
+- Com `stateSignature.renewAsPatch` no servidor, a renovação é lida por `signatureReader` (spec 03 §1.2.2) e o registro é
+  o texto sem compressão, cerca de 4 vezes maior.
 - Testes: `vue/src/__tests__/use-live.test.ts` (harness sem DOM: rehydrate com o token
   renovado, recusa → mount, `persistState:false`, troca de `connectionId`, localStorage)
   e `integration-sse.test.ts` (LiveServer real via SSE em memória: 0→5, renovação, queda

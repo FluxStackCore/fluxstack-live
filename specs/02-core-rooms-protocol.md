@@ -96,6 +96,9 @@ em O(subs da component) via reverse index. `clearRoom()` por prefixo.
   enviadas como operações (`$list` dentro do `STATE_DELTA`). Servidor antigo ignora.
 - `COMPONENT_SYNC { componentId }` (cliente → servidor): pede o estado inteiro de um componente da
   própria conexão. A resposta é um `STATE_UPDATE` assinado, sem `requestId`.
+- `SIGNATURE_PATCHES { componentId, payload: { accept, resend? } }` (cliente → servidor): resposta a um
+  `STATE_SIGNATURE { signedState, patches: true }`, que só sai com `stateSignature.renewAsPatch`. Sem resposta direta;
+  com `resend`, o servidor manda na hora a assinatura inteira só para quem pediu. Spec 03 §1.2.2.
 
 ### 1.6.1.1 Escrita do navegador numa sala (#66)
 

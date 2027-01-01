@@ -139,6 +139,7 @@ export {
 
 // ===== Security =====
 export { StateSignatureManager, type SignedState, type StateSignatureConfig } from './security/StateSignature'
+export type { PatchOp, SignaturePatch, SignatureRenewal } from './security/SignedPatches'
 
 // ===== Performance =====
 export {

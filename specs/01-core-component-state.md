@@ -184,7 +184,8 @@ que já foi trocada ao menos uma vez (memória da ordem do tamanho da lista, por
 nunca muda depois do mount não paga nada.
 
 **Fica de fora:** `STATE_SIGNATURE` (o estado assinado inteiro, renovado no máximo uma vez por
-`renewInterval`) passa a ser a maior mensagem de um componente com lista grande. É assunto próprio.
+`renewInterval`) passa a ser a maior mensagem de um componente com lista grande. Ver
+`stateSignature.renewAsPatch` na spec 03 §1.2.2.
 
 Testes: `__tests__/integration/list-ops*.test.ts`: memória, 25.000 rodadas ao acaso na função, os três
 transportes em porta de rede, React e Vue, as regressões da revisão (`list-ops-base`) e um teste ao

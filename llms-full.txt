@@ -517,6 +517,7 @@ interface LiveMessage {
     | 'COMPONENT_MOUNT'      // Mount a component
     | 'COMPONENT_UNMOUNT'    // Unmount a component
     | 'COMPONENT_REHYDRATE'  // Rehydrate from signed state
+    | 'SIGNATURE_PATCHES'    // { accept, resend? }: receive renewed signatures as patches, or stop
     | 'CALL_ACTION'          // Call a server action
     | 'PROPERTY_UPDATE'      // Update a property
     | 'STATE_UPDATE'         // Full state update
@@ -943,6 +944,23 @@ interface StateSignatureConfig {
   maxBackups?: number           // Default: 3
   nonceTTL?: number             // ms. Default: 10 seconds
   renewInterval?: number        // ms. Re-sign + send STATE_SIGNATURE after state changes. 0 disables. Default: 1000
+  renewAsPatch?: boolean        // Send renewals as a patch over the signed text the client has. Default: false
+}
+
+// STATE_SIGNATURE payload. The last two only with renewAsPatch, after the client answers
+// SIGNATURE_PATCHES { accept: true } to an offer (patches: true).
+type SignatureRenewal =
+  | { signedState: SignedState; patches?: true }
+  | { signedState: SignedState; plain: { data: string; signature: string } } // the same state, uncompressed
+  | { patch: SignaturePatch }
+interface SignaturePatch {
+  base: string                          // Signature of the text the ops apply to
+  ops: ([start: number, length: number] | string)[] // Copy from that text, or new text
+  len: number
+  timestamp: number
+  version: number
+  nonce?: string
+  signature: string
 }
 
 interface SignedState {
@@ -1462,12 +1480,29 @@ interface PersistedState {
   lastUpdate: number
 }
 
-function persistState(enabled: boolean, name: string, signedState: unknown, room?: string, userId?: string): void
+/** false: the browser did not save it. large: the uncompressed copy, refused over 1M characters in the origin */
+function persistState(enabled: boolean, name: string, signedState: unknown, room?: string, userId?: string, large?: boolean): boolean
 function getPersistedState(enabled: boolean, name: string): PersistedState | null
 function clearPersistedState(enabled: boolean, name: string): void
 /** signedState ready for COMPONENT_REHYDRATE, or null (drops entries older than maxAge, default 1h) */
 function getRehydratableState(enabled: boolean, name: string, maxAge?: number): { signedState: SignedState; room?: string; userId?: string } | null
 ```
+
+#### Renewed signatures
+
+With `stateSignature.renewAsPatch` on the server, each renewal carries only what changed in the signed text. Trade-off: the record in `localStorage` and the resume message are the uncompressed text, about 4 times larger. Off by default. `LiveComponentHandle`, React and Vue read it with `signatureReader`; your own bindings can too:
+
+```typescript
+function signatureReader(answer: (payload: { accept: boolean; resend?: boolean }) => void): {
+  /** keep() stores the signature and returns false if the browser did not save it */
+  read(message, current: SignedState | null, keep: (signed: SignedState, large: boolean) => boolean): void
+  /** Call it on each mount and on each STATE_UPDATE */
+  arrived(): void
+}
+// answer: (payload) => connection.sendMessage(clientMessages.signaturePatches(componentId, payload))
+```
+
+`readStateSignature(message)` still reads the whole signature, and is enough for a client that never answers the offer.
 
 ---
 

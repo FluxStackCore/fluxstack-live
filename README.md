@@ -194,7 +194,7 @@ Register both: `new LiveServer({ transport, components: [LiveChat], rooms: [Chat
 
 - **Transports.** WebSocket is always on. `sse: true` adds Server-Sent Events with POST, and `http: true` adds long-polling. The client takes one of them, a list in order of preference, or `'auto'` (WebSocket, then SSE, then HTTP). Auth, rooms and limits work the same on all three. Details in [transports](./specs/07-transports.md).
 - **Small messages.** State changes are sent as a diff. Room messages are encoded in msgpack once and delivered to every member.
-- **Reconnection.** The client keeps trying, and restores the component from a copy of its state signed by the server. A tampered copy is refused.
+- **Reconnection.** The client keeps trying, and restores the component from a copy of its state signed by the server. A tampered copy is refused. For large states that change often, [`renewAsPatch`](./packages/core/README.md#large-states-that-change-often) sends only what changed in that copy.
 
 ## Security
 

@@ -213,7 +213,22 @@ Every member receives the whole list, with the ids of the logged-in users. Keep 
 | `rateLimitMaxTokens`, `rateLimitRefillRate` | `100`, `10`    | Messages per connection: burst, and refill per second                                                            |
 | `cluster`, `roomPubSub`                     |                | [Redis adapters](https://github.com/FluxStackCore/fluxstack-live/tree/main/packages/redis#readme) (experimental) |
 | `relayRoomEvents`                           | `false`        | Room events also reach the members on other servers. Needs `roomPubSub`                                          |
+| `stateSignature`                            |                | The signed copy of the state: `secret`, `renewInterval`, [`renewAsPatch`](#large-states-that-change-often)       |
 | `debug`                                     | `false`        | Logs                                                                                                             |
+
+### Large states that change often
+
+The browser keeps a signed copy of the state of each component, to continue after a lost connection or a reload. It is renewed at most once per second while the state changes, and each renewal carries the whole state: with a list of 1,000 items and one edit per second, 1,650 KB per minute, against 10 KB of changes.
+
+```ts
+new LiveServer({ transport, components, stateSignature: { renewAsPatch: true } })
+```
+
+With this option a renewal carries only what changed: 280 KB in the first minute, then about 42 KB per minute. Resuming works as before, also on another server with the same `secret`.
+
+**What it costs.** The copy is kept uncompressed, in `localStorage` and in the message that resumes the component: about 4 times larger for that list (28 KB to 104 KB), and more for text that repeats itself. If it does not fit, or would take the `localStorage` of your site over 1 million characters, the component goes back to the compressed copy by itself. The server keeps digests of the last copy, about a tenth of its size and at most 128 KB per user (per connection without login), and drops them after a minute without changes.
+
+It makes no difference for states up to 1 KB, for states that change almost whole each time, with `encryptionEnabled`, and for copies over 512 KB or over half of `maxMessageSize`. Clients older than the option keep receiving the whole copy, and so does everyone on a singleton while one of them is connected to it.
 
 ### Finding components by folder
 

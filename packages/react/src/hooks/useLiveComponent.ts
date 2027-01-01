@@ -25,6 +25,7 @@ import {
   readBroadcast,
   readErrorMessage,
   applyDelta,
+  signatureReader,
   stateSync,
   readErrorCode,
   isLiveError,
@@ -35,7 +36,6 @@ import {
   readRehydrateResult,
   readStateDelta,
   readStateRehydrated,
-  readStateSignature,
   readStateUpdate,
   toRecord,
 } from '@fluxstack/live-client'
@@ -390,11 +390,11 @@ export function useLiveComponent<
   const mountedRoomRef = useRef(room)
   const roomRef = useRef(room)
   roomRef.current = room
-  const rememberSigned = (signed: SignedState) => {
+  const rememberSigned = (signed: SignedState, large = false): boolean => {
     // Já trocou de sala: seria o estado da sala antiga salvo na chave da nova.
-    if (mountedRoomRef.current !== room) return
+    if (mountedRoomRef.current !== room) return true
     latestSignedRef.current = signed
-    persistState(persistEnabled, persistName, signed, room, userId)
+    return persistState(persistEnabled, persistName, signed, room, userId, large)
   }
   const forgetSigned = () => {
     latestSignedRef.current = null
@@ -809,6 +809,9 @@ export function useLiveComponent<
     const sync = stateSync(() => {
       sendMessage(clientMessages.sync(componentId)).catch(() => {})
     })
+    const signatures = signatureReader((payload) => {
+      sendMessage(clientMessages.signaturePatches(componentId, payload)).catch(() => {})
+    })
     // Register binary handler if a binaryDecoder is provided. Before registerComponent,
     // which delivers what arrived earlier (read via ref so
     // swapping the decoder does not force re-registration).
@@ -849,6 +852,7 @@ export function useLiveComponent<
             updateState(newState)
             handlersRef.current.onStateChange?.(newState, oldState)
             if (update.signedState) persistSigned(update.signedState)
+            signatures.arrived()
           }
           break
         }
@@ -867,8 +871,7 @@ export function useLiveComponent<
           // Renovação throttled da assinatura (depois de deltas). Persistir a mais
           // recente: a re-hidratação reenvia o que estiver salvo — com a do mount o
           // componente voltaria ao estado inicial.
-          const signed = readStateSignature(message)
-          if (signed) persistSigned(signed)
+          signatures.read(message, latestSignedRef.current, (signed, large) => rememberSignedRef.current(signed, large))
           break
         }
         case 'STATE_REHYDRATED': {

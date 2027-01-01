@@ -6,6 +6,8 @@ import { isRecord, isSignedState } from './protocol'
 import type { SignedState } from '@fluxstack/live'
 
 const STORAGE_KEY_PREFIX = 'fluxstack_component_'
+/** Largest this origin may make `localStorage`, in characters, with an uncompressed record in it. Browsers allow 2.5 to 5 million. */
+const ROOM_FOR_LARGE = 1024 * 1024
 const STATE_MAX_AGE = 24 * 60 * 60 * 1000 // 24 hours
 /** Idade máxima de um signedState persistido para tentar re-hidratar (mesma regra do hook React). */
 export const REHYDRATE_MAX_AGE = 60 * 60 * 1000 // 1 hora
@@ -77,31 +79,49 @@ export interface PersistedState {
   lastUpdate: number
 }
 
+/** Quanto a origem inteira ocupa, com este registro: o que sobra é dos outros componentes e do app. */
+function fitsAsLarge(key: string, record: string): boolean {
+  let used = key.length + record.length
+  for (let i = 0; i < localStorage.length; i++) {
+    const other = localStorage.key(i)
+    if (other !== null && other !== key) used += other.length + (localStorage.getItem(other)?.length ?? 0)
+  }
+  return used <= ROOM_FOR_LARGE
+}
+
+/**
+ * `false`: o navegador não gravou, e o registro anterior, se houver, continua lá. Com persistência
+ * desligada ou sem `localStorage` não há o que gravar, e é `true`. `large`: o texto sem compressão
+ * (ver `signatureReader`), gravado só se o navegador ficar com bastante espaço livre.
+ */
 export function persistState(
   enabled: boolean,
   name: string,
   signedState: unknown,
   room?: string,
   userId?: string,
-): void {
-  if (!enabled || !hasStorage()) return
+  large = false,
+): boolean {
+  if (!enabled || !hasStorage()) return true
   try {
+    const key = `${STORAGE_KEY_PREFIX}${name}`
     // Só ao criar um registro; as renovações (até uma por segundo) não varrem nada.
-    if (localStorage.getItem(`${STORAGE_KEY_PREFIX}${name}`) === null) pruneExpired()
-    localStorage.setItem(
-      `${STORAGE_KEY_PREFIX}${name}`,
-      JSON.stringify({
-        componentName: name,
-        signedState,
-        room,
-        userId,
-        lastUpdate: Date.now(),
-      }),
-    )
+    if (localStorage.getItem(key) === null) pruneExpired()
+    const record = JSON.stringify({
+      componentName: name,
+      signedState,
+      room,
+      userId,
+      lastUpdate: Date.now(),
+    })
+    if (large && !fitsAsLarge(key, record)) return false
+    localStorage.setItem(key, record)
+    return true
   } catch (e) {
     if (typeof console !== 'undefined') {
       console.warn(`[fluxstack] Failed to persist state for '${name}':`, e instanceof Error ? e.message : e)
     }
+    return false
   }
 }
 

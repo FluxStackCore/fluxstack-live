@@ -18,9 +18,11 @@ import type {
   RegistryClientMessage,
 } from '../protocol/messages'
 import { isRecord } from '../protocol/validation'
+import { MAX_MESSAGE_SIZE } from '../protocol/constants'
 import { ANONYMOUS_CONTEXT } from '../auth/LiveAuthContext'
 import type { LiveAuthManager } from '../auth/LiveAuthManager'
 import type { StateSignatureManager, SignedState } from '../security/StateSignature'
+import { SIGNED_PATCHES_LIMITS, SignedPatches } from '../security/SignedPatches'
 import type { PerformanceMonitor } from '../monitoring/PerformanceMonitor'
 import { liveLog, liveWarn, registerComponentLogging, unregisterComponentLogging } from '../debug/LiveLogger'
 import type {
@@ -108,6 +110,8 @@ export interface ComponentRegistryDeps {
   generateId?: (() => string) | undefined
   wrapAction?: WrapAction | undefined
   onRefused?: ((refusal: LiveRefusal) => void) | undefined
+  /** Maior mensagem que o servidor aceita: a retomada precisa caber nela. */
+  maxMessageSize?: number | undefined
 }
 
 /** Remote singleton proxy — represents a singleton owned by another server instance. */
@@ -189,6 +193,9 @@ function withClearedFields(state: object, defaultState: object | undefined): Rec
 
 const MAX_REFUSED_WRITES_LOGGED = 200
 
+/** Sem mudança por esse tempo, o que se guarda para mandar remendos da assinatura é esquecido. */
+const PATCH_BASE_IDLE_MS = 60_000
+
 /** A linha a escrever na classe para liberar `field`, com o que a lista já tem. */
 function fieldsLine(
   list: 'updatableFields' | 'mountFields',
@@ -235,6 +242,10 @@ export class ComponentRegistry {
   private signatureRenewer: SignedStateRenewer
   /** Por componente: nome usado em `__componentName`, última versão assinada e dono do estado. */
   private signatureMeta = new Map<string, { name: string; version: number; owner: string | undefined }>()
+  /** Só com `stateSignature.renewAsPatch`. */
+  private signedPatches: SignedPatches | null = null
+  /** Por componente, quem respondeu se aceita renovações como remendo. */
+  private patchChoices = new Map<string, WeakMap<GenericWebSocket, boolean>>()
   /** Avisos de desenvolvimento já dados (`componente.campo`). */
   private warnedProps = new Set<string>()
 
@@ -253,6 +264,12 @@ export class ComponentRegistry {
       intervalMs: typeof renewInterval === 'number' ? renewInterval : 0,
       renew: (componentId) => this.renewSignedState(componentId),
     })
+
+    if (deps.stateSignature.renewsAsPatch) {
+      // Metade: a retomada leva também o resto da mensagem, e o texto cresce entre uma renovação e outra.
+      const maxTextBytes = Math.min(SIGNED_PATCHES_LIMITS.maxTextBytes, (deps.maxMessageSize ?? MAX_MESSAGE_SIZE) / 2)
+      this.signedPatches = new SignedPatches({ ...SIGNED_PATCHES_LIMITS, maxTextBytes })
+    }
 
     this.setupHealthMonitoring()
     this.setupClusterHandlers()
@@ -554,6 +571,8 @@ export class ComponentRegistry {
           this.ensureWsData(ws, options?.userId)
           ws.data.components.set(existing.instance.id, existing.instance)
 
+          // Pode ser outra tela da mesma conexão: ela diz de novo se entende remendos.
+          this.patchChoices.get(existing.instance.id)?.delete(ws)
           const currentState = existing.instance.getSerializableState()
           const signedState = this.signComponentState(existing.instance, componentName, currentState)
 
@@ -1604,6 +1623,10 @@ export class ComponentRegistry {
           return null
         }
 
+        case 'SIGNATURE_PATCHES':
+          this.choosePatches(ws, message.componentId, message.payload)
+          return null
+
         case 'CALL_ACTION': {
           // Posse: a mesma resposta de "não existe" para não vazar quais ids existem.
           if (!this.ownsComponent(ws, message.componentId)) {
@@ -1831,8 +1854,10 @@ export class ComponentRegistry {
     component: AnyLiveComponent,
     componentName: string,
     state: object,
-    opts: { version?: number; backup?: boolean } = {},
+    opts: { version?: number; backup?: boolean; plain?: boolean } = {},
   ): SignedState {
+    // Assinado por outro caminho: o que o cliente guarda deixa de ser a base dos remendos.
+    if (!opts.plain) this.signedPatches?.forget(component.id)
     const previous = this.signatureMeta.get(component.id)
     const version = opts.version ?? (previous ? previous.version + 1 : 1)
     // Dono: só quem estava logado pode retomar este estado (ver rehydrateComponent). Fica o
@@ -1851,7 +1876,7 @@ export class ComponentRegistry {
         __stateVersion: (component.constructor as LiveComponentClass).stateVersion,
       },
       version,
-      { compress: true, backup: opts.backup ?? true },
+      { compress: !opts.plain, backup: opts.backup ?? true },
     )
     this.signatureMeta.set(component.id, { name: componentName, version, owner })
     this.signatureRenewer.markSigned(component.id)
@@ -1876,10 +1901,56 @@ export class ComponentRegistry {
     const component = this.components.get(componentId)
     const meta = this.signatureMeta.get(componentId)
     if (!component || !meta) return
-    const signedState = this.signComponentState(component, meta.name, component.getSerializableState(), {
-      backup: false,
-    })
-    internals(component).emit('STATE_SIGNATURE', { signedState })
+    const state = component.getSerializableState()
+    const choices = this.signedPatches ? this.patchChoicesOf(component, meta.name) : []
+    if (!this.signedPatches || choices.length === 0 || !choices.every(Boolean)) {
+      const signedState = this.signComponentState(component, meta.name, state, { backup: false })
+      // Comprimido: grande o bastante para um remendo compensar.
+      const offer = signedState.compressed === true && choices.includes(undefined)
+      internals(component).emit('STATE_SIGNATURE', offer ? { signedState, patches: true } : { signedState })
+      return
+    }
+    const signed = this.signComponentState(component, meta.name, state, { backup: false, plain: true })
+    const shared = (component.constructor as LiveComponentClass).singleton === true
+    const ws = this.wsConnections.get(componentId)
+    const owner = shared ? component : (ws?.data?.userId ?? ws)
+    const renewal = this.signedPatches.renew(componentId, owner, signed, () =>
+      this.stateSignature.compressSigned(signed),
+    )
+    internals(component).emit('STATE_SIGNATURE', renewal)
+  }
+
+  /** O que cada conexão que recebe o componente respondeu sobre remendos; `undefined`: ainda nada. */
+  private patchChoicesOf(component: AnyLiveComponent, name: string): (boolean | undefined)[] {
+    const shared = (component.constructor as LiveComponentClass).singleton === true
+    const ws = this.wsConnections.get(component.id)
+    const connections = shared ? [...(this.singletons.get(name)?.connections.values() ?? [])] : ws ? [ws] : []
+    const choices = this.patchChoices.get(component.id)
+    return connections.map((connection) => choices?.get(connection))
+  }
+
+  private choosePatches(
+    ws: GenericWebSocket,
+    componentId: string,
+    { accept, resend }: { accept: boolean; resend?: boolean | undefined },
+  ): void {
+    const component = this.components.get(componentId)
+    const meta = this.signatureMeta.get(componentId)
+    // Sem erro: a resposta pode cruzar com a saída do componente.
+    if (!this.signedPatches || !component || !meta || !this.ownsComponent(ws, componentId)) return
+    let choices = this.patchChoices.get(componentId)
+    if (!choices) this.patchChoices.set(componentId, (choices = new WeakMap()))
+    choices.set(ws, accept)
+    if (!resend) return
+    // Só para quem pediu: num singleton, os outros recebem a deles na próxima renovação.
+    const state = component.getSerializableState()
+    const signedState = this.signComponentState(component, meta.name, state, { backup: false })
+    sendImmediate(ws, JSON.stringify({ type: 'STATE_SIGNATURE', componentId, payload: { signedState } }))
+  }
+
+  /** Quanto se guarda para mandar as renovações como remendo. */
+  get signedPatchUsage(): { components: number; bytes: number } {
+    return this.signedPatches?.usage ?? { components: 0, bytes: 0 }
   }
 
   /** Components with a state signature scheduled and not sent yet. */
@@ -1889,6 +1960,8 @@ export class ComponentRegistry {
 
   private forgetSignedState(componentId: string): void {
     this.signatureRenewer.forget(componentId)
+    this.signedPatches?.forget(componentId)
+    this.patchChoices.delete(componentId)
     this.signatureMeta.delete(componentId)
     this.stateSignature.clearBackups?.(componentId)
   }
@@ -2033,6 +2106,7 @@ export class ComponentRegistry {
   private performHealthChecks(): void {
     // Metade da validade: numa queda, ainda sobra a outra metade para voltar.
     this.signatureRenewer.renewOlderThan(this.stateSignature.maxStateAge / 2)
+    this.signedPatches?.sweep(PATCH_BASE_IDLE_MS)
     for (const [componentId, metadata] of this.metadata) {
       if (!this.components.get(componentId)) continue
       if (metadata.metrics.errorCount > 10) metadata.healthStatus = 'unhealthy'

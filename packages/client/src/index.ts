@@ -75,8 +75,10 @@ export type {
   HeartbeatMessage,
   MountPayload,
   RehydratePayload,
+  SignaturePatchesPayload,
   MountResult,
 } from './protocol'
+export { signatureReader, type SignatureReader } from './signature'
 
 // Applying a state change sent by the server
 export { applyDelta, applyDeltaInPlace, stateSync } from './state'

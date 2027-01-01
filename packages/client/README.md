@@ -132,6 +132,7 @@ What the React and Vue packages are made of, for when you write your own binding
 | `RoomManager`                                              | Rooms of a mounted component: `createHandle(roomId)` gives `join`, `leave`, `on` and `emit`                   |
 | `ChunkedUploader`                                          | Sends a file in pieces, with progress: `new ChunkedUploader(componentId, { sendMessageAndWait, onProgress })` |
 | `persistState`, `getPersistedState`, `clearPersistedState` | The signed state kept in `localStorage`, used to continue after a page reload                                 |
+| `signatureReader`                                          | Reads the renewals of the signed state, also as patches (`stateSignature.renewAsPatch` on the server)         |
 
 ## Links
 

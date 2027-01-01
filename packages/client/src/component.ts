@@ -20,10 +20,10 @@ import {
   readRehydrateResult,
   readStateDelta,
   readStateRehydrated,
-  readStateSignature,
   readStateUpdate,
   toRecord,
 } from './protocol'
+import { signatureReader } from './signature'
 import { applyDelta, stateSync } from './state'
 import { componentRooms, type ComponentRooms } from './component-rooms'
 import type { InferRoomEvents, InferRoomPresence, InferRoomState, RoomHandle } from './rooms'
@@ -83,6 +83,10 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
   /** Uma operação de lista não encaixou no que há aqui: pede o estado inteiro, uma vez por rajada. */
   private sync = stateSync(() => {
     if (this._componentId) this.connection.sendMessage(clientMessages.sync(this._componentId)).catch(() => {})
+  })
+  private signatures = signatureReader((payload) => {
+    if (this._componentId)
+      this.connection.sendMessage(clientMessages.signaturePatches(this._componentId, payload)).catch(() => {})
   })
   private unregisterComponent: (() => void) | null = null
   private rooms: ComponentRooms
@@ -244,6 +248,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
     this._componentId = componentId
     this._mounted = true
     this.sync.arrived()
+    this.signatures.arrived()
     this.wanted = true
     this.lostConnection = false
     this.bindBinaryDecoder()
@@ -501,6 +506,7 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
           // Estado inteiro, não delta: com merge, o que o servidor removeu sobreviveria aqui.
           this._state = { ...this._state, ...update.state } as TState
           if (update.signedState) this._signedState = update.signedState
+          this.signatures.arrived()
           this.notifyStateChange(this._state, null)
         }
         break
@@ -517,8 +523,10 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       }
 
       case 'STATE_SIGNATURE': {
-        const signed = readStateSignature(msg)
-        if (signed) this._signedState = signed
+        this.signatures.read(msg, this._signedState, (signed) => {
+          this._signedState = signed
+          return true
+        })
         break
       }
 

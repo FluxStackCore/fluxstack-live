@@ -123,6 +123,34 @@ Arquivos: `component/SignedStateRenewer.ts` (throttle), `ComponentRegistry.ts`
   backups (`backup: false`), e `clearBackups` agora é chamado no cleanup (antes os
   backups vazavam por componente destruído).
 
+#### 1.2.2 Renovação como remendo — `stateSignature.renewAsPatch` (#60)
+
+Desligada por padrão; sem ela nada muda no fio nem no que é guardado. Arquivos: `security/SignedPatches.ts`
+(corte, resumos, cota), `ComponentRegistry.renewSignedState` / `choosePatches`, `client/src/signature.ts`.
+
+1. Quem ainda não respondeu recebe a renovação de sempre com `patches: true`, se o estado assinado é grande o bastante
+   para ter sido comprimido. O cliente responde `SIGNATURE_PATCHES { accept: true }`. Cliente antigo ignora a oferta;
+   servidor antigo nunca a faz, e o cliente novo não manda nada a ele. Num singleton, todos precisam ter aceitado.
+2. O servidor assina o JSON sem compressão, corta o texto pelo conteúdo e guarda resumo e fim de cada pedaço. As
+   renovações seguem comprimidas até o que os remendos teriam poupado somar o tamanho do texto; então vai uma vez
+   `{ signedState, plain: { data, signature } }`, as duas formas do mesmo estado.
+3. Daí em diante vai `{ patch: { base, ops, len, timestamp, version, nonce?, signature } }`. O cliente remonta um
+   `SignedState` comum com `compressed: false`, que todo servidor com o mesmo segredo já aceitava: queda, reload,
+   deploy e troca de servidor não dependem de nada guardado. Uma mudança grande volta à mensagem comprimida.
+
+- **Confiança:** a assinatura é sempre sobre o texto que o servidor montou do estado. Do navegador só se usam dois
+  booleanos, e só de quem é dono do componente. `base` é comparada no cliente: assinatura igual é texto igual.
+- **Remendo que não encaixa:** nada é guardado; o cliente pede a inteira (`resend`) uma vez, e de novo a cada 5 s se
+  ela não vier. Qualquer assinatura por outro caminho (mount, `STATE_UPDATE`, resync) descarta a base no servidor.
+- **`localStorage`:** o texto sem compressão só é gravado se a origem inteira ficar abaixo de 1M de caracteres. Se não
+  entra, vale o comprimido da mesma mensagem. Se um remendo não pôde ser gravado depois, o cliente pede a inteira e não
+  aceita mais remendos nesse componente; até ela chegar (uma ida e volta) o registro é o da renovação anterior.
+- **Limites:** texto até 512 KB em JSON e até metade de `maxMessageSize` (a retomada precisa caber); resumos até 128 KB
+  por usuário, ou por conexão sem login, ou por singleton; soltos ao desmontar, ao cair e após 60 s sem mudança.
+- **Não se aplica** com `encryptionEnabled`: cifrado, o texto muda inteiro a cada vez.
+
+Testes: `__tests__/integration/signature-patches.test.ts` e `signature-screens.test.tsx`.
+
 ### 1.3 `LiveServer` — orquestrador — `server/LiveServer.ts`
 
 ```ts

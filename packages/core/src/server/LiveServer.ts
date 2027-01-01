@@ -26,6 +26,8 @@ function laneOf(message: ClientMessage): LaneKind {
     // O componente ainda não existe; o id que vem aqui é provisório e se repete.
     case 'COMPONENT_MOUNT':
     case 'COMPONENT_REHYDRATE':
+    // Não mexe no estado: esperar uma action longa só deixaria o cliente mais tempo sem a assinatura dele.
+    case 'SIGNATURE_PATCHES':
       return 'free'
     case 'COMPONENT_UNMOUNT':
       return { lane: message.componentId, last: true }
@@ -301,6 +303,7 @@ export class LiveServer {
       generateId: options.generateId,
       wrapAction: options.wrapAction,
       onRefused: options.onRefused,
+      maxMessageSize: options.maxMessageSize,
     })
 
     // Recover connections that dropped outgoing messages to backpressure: the

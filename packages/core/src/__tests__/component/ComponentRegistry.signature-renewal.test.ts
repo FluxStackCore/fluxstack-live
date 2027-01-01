@@ -25,8 +25,21 @@ afterEach(() => {
   for (const r of registries.splice(0)) r.cleanup()
 })
 
-function setup(renewInterval: number) {
-  const stateSignature = new StateSignatureManager({ secret: 'test-secret-32chars-minimum-ok!', renewInterval })
+class Notes extends LiveComponent<{ text: string }> {
+  static componentName = 'Notes'
+  static defaultState = { text: Array.from({ length: 300 }, (_, i) => `linha ${i * 7919}`).join(' ') }
+  static publicActions = ['write'] as const
+  write(payload: { text: string }) {
+    this.state.text += payload.text
+  }
+}
+
+function setup(renewInterval: number, renewAsPatch = false) {
+  const stateSignature = new StateSignatureManager({
+    secret: 'test-secret-32chars-minimum-ok!',
+    renewInterval,
+    renewAsPatch,
+  })
   const registry = new ComponentRegistry({
     authManager: new LiveAuthManager(),
     stateSignature,
@@ -39,6 +52,7 @@ function setup(renewInterval: number) {
   })
   registries.push(registry)
   registry.registerComponentClass('Counter', Counter as never)
+  registry.registerComponentClass('Notes', Notes as never)
   return { registry, stateSignature }
 }
 
@@ -145,6 +159,27 @@ describe('ComponentRegistry — renovação do signedState', () => {
       const signatures = signaturesOf(ws)
       expect(signatures).toHaveLength(4) // uma a cada 15 min
       expect(stateSignature.validateState(signatures.at(-1)!).valid).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('renewAsPatch: o que se guarda para os remendos some depois de um minuto parado', async () => {
+    vi.useFakeTimers()
+    try {
+      const { registry } = setup(1000, true)
+      const ws = createMockWS()
+      const { componentId } = await registry.mountComponent(ws, 'Notes')
+      await registry.handleMessage(ws, { type: 'SIGNATURE_PATCHES', componentId, payload: { accept: true } })
+      const change = async () => {
+        await registry.executeAction(componentId, 'write', { text: '.' })
+        await vi.advanceTimersByTimeAsync(20_000)
+      }
+      // Enquanto muda, fica.
+      for (let i = 0; i < 6; i++) await change()
+      expect(registry.signedPatchUsage.components).toBe(1)
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(registry.signedPatchUsage).toEqual({ components: 0, bytes: 0 })
     } finally {
       vi.useRealTimers()
     }

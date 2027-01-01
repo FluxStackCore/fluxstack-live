@@ -39,6 +39,7 @@ import {
   readErrorMessage,
   applyDeltaInPlace,
   componentRooms,
+  signatureReader,
   stateSync,
   readErrorCode,
   LiveError,
@@ -49,7 +50,6 @@ import {
   readRehydrateResult,
   readStateDelta,
   readStateRehydrated,
-  readStateSignature,
   readStateUpdate,
   toRecord,
 } from '@fluxstack/live-client'
@@ -359,10 +359,10 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   }
 
   /** Guarda o signedState mais recente (memória + localStorage, se ligado). */
-  function rememberSigned(signed: SignedState | undefined | null) {
-    if (!signed) return
+  function rememberSigned(signed: SignedState | undefined | null, large = false): boolean {
+    if (!signed) return true
     latestSigned.value = signed
-    persistState(persistEnabled, persistName, signed, room, userId)
+    return persistState(persistEnabled, persistName, signed, room, userId, large)
   }
 
   function forgetSigned() {
@@ -374,6 +374,10 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   const sync = stateSync(() => {
     const id = componentId.value
     if (id) connection.sendMessage(clientMessages.sync(id)).catch(() => {})
+  })
+  const signatures = signatureReader((payload) => {
+    const id = componentId.value
+    if (id) connection.sendMessage(clientMessages.signaturePatches(id, payload)).catch(() => {})
   })
 
   /** Lida e alterada junto com a presença das salas: é o que a torna reativa. */
@@ -397,6 +401,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
           Object.assign(state, update.state)
           sync.arrived()
           rememberSigned(update.signedState)
+          signatures.arrived()
           log('State update', update.state)
         }
         break
@@ -412,7 +417,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
       }
       case 'STATE_SIGNATURE': {
         // Renovação throttled: sem ela a re-hidratação voltaria ao estado do mount.
-        rememberSigned(readStateSignature(msg))
+        signatures.read(msg, latestSigned.value, rememberSigned)
         break
       }
       case 'STATE_REHYDRATED': {
@@ -441,6 +446,7 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
     lastComponentId = id
     boundConnectionId = connection.state.connectionId
     isMounted.value = true
+    signatures.arrived()
     rooms.manager.setComponentId(id)
     // Mensagens que chegaram antes do registro (ex.: STATE_REHYDRATED) são entregues aqui.
     unregisterComponent = connection.registerComponent(id, handleServerMessage)

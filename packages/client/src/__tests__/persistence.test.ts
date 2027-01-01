@@ -247,3 +247,35 @@ describe('persistenceKey', () => {
     expect(fake.getItem('outra-coisa')).toBe('fica')
   })
 })
+
+describe('persistState: o que foi gravado (#60)', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const record = (chars: number) => ({ data: 'x'.repeat(chars) })
+
+  it('diz se o navegador gravou; sem persistência não há o que gravar', () => {
+    vi.stubGlobal('localStorage', new FakeStorage())
+    expect(persistState(true, 'A', record(10))).toBe(true)
+    expect(persistState(false, 'A', record(10))).toBe(true)
+    vi.stubGlobal('localStorage', undefined)
+    expect(persistState(true, 'A', record(10))).toBe(true)
+    vi.stubGlobal('localStorage', new ThrowingStorage())
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(persistState(true, 'A', record(10))).toBe(false)
+  })
+
+  it('o registro sem compressão só entra se a origem inteira ficar abaixo de 1M de caracteres', () => {
+    const fake = new FakeStorage()
+    vi.stubGlobal('localStorage', fake)
+    const large = (name: string, chars: number) => persistState(true, name, record(chars), undefined, undefined, true)
+    expect(large('A', 500_000)).toBe(true)
+    // O próprio registro, que vai ser trocado, não conta.
+    expect(large('A', 600_000)).toBe(true)
+    fake._setRaw('do-app', 'y'.repeat(300_000))
+    expect(large('B', 200_000)).toBe(false)
+    expect(getPersistedState(true, 'B')).toBeNull()
+    expect(large('B', 100_000)).toBe(true)
+    // Os comprimidos seguem até onde o navegador deixar.
+    expect(persistState(true, 'C', record(900_000))).toBe(true)
+  })
+})
