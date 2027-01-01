@@ -778,7 +778,19 @@ interface IRoomPubSubAdapter {
   publish(roomId: string, event: string, data: any): Promise<void>
   subscribe(roomId: string, handler: (event: string, data: any) => void): Promise<() => void>
   publishMembership(roomId: string, action: 'join' | 'leave', componentId: string): Promise<void>
-  publishStateChange(roomId: string, updates: any): Promise<void>
+  /** `updates` is the difference sent to the members. `write` is what an adapter that keeps the state must store. */
+  publishStateChange(roomId: string, updates: any, write?: RoomStateWrite): Promise<void>
+  /** Optional. The room closed on this server. */
+  closeRoom?(roomId: string, life: string): Promise<void>
+}
+
+interface RoomStateWrite {
+  /** The top-level fields that changed, whole. `undefined`: removed. Live objects: serialize before the first await. */
+  values: Record<string, unknown>
+  /** The whole state of the room, also live. */
+  state: Record<string, unknown>
+  /** Changes each time the room opens on this server. */
+  life: string
 }
 
 /** Default in-memory adapter (single-instance, no external dependencies) */
@@ -1803,7 +1815,7 @@ interface RedisRoomAdapterOptions {
   subscriber?: Redis
   /** Key prefix for all Redis keys. Default: 'fluxstack:room:' */
   prefix?: string
-  /** Room state TTL in seconds. Default: 86400 (24h). Set to 0 to disable. */
+  /** Room state TTL in seconds, counted from the last change. Default: 86400 (24h). Set to 0 to disable. */
   stateTtl?: number
 }
 
@@ -1814,7 +1826,8 @@ class RedisRoomAdapter implements IRoomPubSubAdapter {
   async publish(roomId: string, event: string, data: unknown): Promise<void>
   async subscribe(roomId: string, handler: (event: string, data: unknown) => void): Promise<() => void>
   async publishMembership(roomId: string, action: 'join' | 'leave', componentId: string): Promise<void>
-  async publishStateChange(roomId: string, updates: unknown): Promise<void>
+  async publishStateChange(roomId: string, updates: unknown, write?: RoomStateWrite): Promise<void>
+  async closeRoom(roomId: string, life: string): Promise<void>
 
   // Additional utilities
   async getPersistedState<T = Record<string, unknown>>(roomId: string): Promise<T | null>
@@ -1845,7 +1858,10 @@ await server.start()
 - Each server instance gets a unique `instanceId`
 - Room events, state changes, and membership changes are published to Redis channels
 - Messages from the same instance are filtered out (echo prevention)
-- Room state is persisted in Redis with configurable TTL
+- Room state is persisted in Redis with configurable TTL, each top-level field whole. Nothing reads it by itself: call
+  `getPersistedState(this.id)` in `onCreate` and pass the result to `setState()` to restore a room
+- Servers that change different fields do not erase each other; in the same field the last one wins
+- A room that closed and opens again without restoring replaces what was saved on its first change
 - On shutdown, all subscriptions are cleaned up
 
 ---

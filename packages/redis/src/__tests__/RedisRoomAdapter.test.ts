@@ -190,6 +190,19 @@ describe.skipIf(!REDIS_UP)('RedisRoomAdapter', () => {
       expect(state).toEqual({ count: 5, name: 'test' })
     })
 
+    it('should replace whole fields and keep lists, nulls and large integers', async () => {
+      await adapter.publishStateChange('room-1', {
+        players: { ana: 1, bia: 2 },
+        log: ['a'],
+        big: Number.MAX_SAFE_INTEGER,
+      })
+      await adapter.publishStateChange('room-1', { players: { ana: 3 }, log: [], none: null, skipped: undefined })
+      const state = await adapter.getPersistedState('room-1')
+
+      expect(state).toEqual({ players: { ana: 3 }, log: [], none: null, big: Number.MAX_SAFE_INTEGER })
+      expect(state).not.toHaveProperty('skipped')
+    })
+
     it('should return null for non-existent room state', async () => {
       const state = await adapter.getPersistedState('non-existent')
       expect(state).toBeNull()

@@ -33,9 +33,19 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
 - Action forwarding via `publish()` em canais por-instância; deltas no canal global — `:234-257, 335-338`.
 
 **`RedisRoomAdapter`** (`IRoomPubSubAdapter`) — pub/sub de rooms:
-- Pub/sub por sala (`fluxstack:room:ch:{roomId}`); persiste state (TTL 24h) → instância
-  nova que entra recupera o state anterior; tracking de membership; echo prevention
-  via `instanceId` de origem — `:121-213`.
+- Pub/sub por sala (`fluxstack:room:ch:{roomId}`); tracking de membership; echo prevention via `instanceId` de origem.
+- **Estado salvo** (TTL 24h desde a última mudança): hash `fluxstack:room:fields:{roomId}`, um JSON por campo de primeiro
+  nível (`f:<campo>`), sempre inteiro. Ninguém o lê sozinho: quem quer restaurar chama `getPersistedState()` no `onCreate`.
+  - O core passa a diferença (`updates`, a mesma de `$state:update`) e, à parte, o que guardar: `RoomStateWrite`
+    `{ values, state, life }`. A diferença não basta: é relativa ao `defaultState`, que não estava salvo.
+  - Campos diferentes, de servidores diferentes, não se apagam. No mesmo campo vale o último, para o campo inteiro: não há
+    dono do estado (#59).
+  - `life` muda a cada abertura da sala. A primeira gravação de uma abertura apaga o que havia e salva o estado inteiro,
+    a menos que outro servidor no ar também grave nela (`w:<servidor>` no hash). "No ar" é estar inscrito no canal
+    `server:<instanceId>`: a inscrição some com a conexão, também num `SIGKILL`. `closeRoom` tira a marca.
+  - A chave venceu, foi apagada ou uma gravação falhou: a mudança seguinte salva o estado inteiro. Se outro servidor
+    também grava na sala, só a mudança: o que falhou espera o campo mudar de novo.
+  - A chave antiga (`state:{roomId}`, até 0.13.0) não é lida: podia estar com partes faltando (#65).
 - O core só escuta o canal da presença (`$presence:<sala>`, ver `02` §1.6.2). Eventos e estado são publicados e nenhum
   servidor os lê.
 
@@ -111,6 +121,8 @@ outra instância podia modificar o state e o SET o **sobrescrevia silenciosament
 > **Teste:** `redis/src/__tests__/RedisRoomAdapter.test.ts` — 50×2 escritas concorrentes
 > de duas instâncias; todos os 100 campos sobrevivem. Sanity TDD: falhava (`undefined`)
 > com a versão GET+assign+SET. Requer Redis (Docker :16379).
+> **Substituído (#65):** o merge era da diferença, um nível só, e passava por `cjson`: apagava o resto do objeto, trocava
+> `[]` por `{}` e arredondava inteiros. Agora cada campo é salvo inteiro, em um hash (§1.2), também num script atômico.
 
 ### 🟡 FP-2 — Cluster delta sem versão/dedup  ✅ CORRIGIDO (2026-06-10)
 Era: `publishDelta()` sem version → redelivery do pub/sub (reconexão) ou reordenação
@@ -142,7 +154,7 @@ Era: decoder recursivo sem limite → frame com aninhamento profundo estourava a
 
 | Prio | Item | Detalhe |
 |---|---|---|
-| ✅ | ~~**Atomicidade no `RedisRoomAdapter`**~~ | FP-1 — **CORRIGIDO** via Lua script (`MERGE_STATE_LUA`). |
+| ✅ | ~~**Atomicidade no `RedisRoomAdapter`**~~ | FP-1 — **CORRIGIDO** via Lua script (hoje `SAVE_FIELDS_LUA`). |
 | ✅ | ~~**Build scripts faltando**~~ | **CORRIGIDO (2026-06-10):** adicionados `build:redis`, `build:vue`, `build:spatial` ao `package.json` e incluídos no `bun run build` agregado. |
 | 🟠 | **Documentar estes pacotes** | `CLAUDE.md`/`llms.txt` mencionam só core/client/react. Adapters (GenericWebSocket), Redis (atomicidade/heartbeat/failover), Vue, CLI e `spatial-room` precisam de seção própria. |
 | ✅ | ~~Versionar/deduplicar cluster deltas~~ | FP-2 — CORRIGIDO (seq monotônico). |

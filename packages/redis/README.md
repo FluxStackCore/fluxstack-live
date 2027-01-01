@@ -57,6 +57,29 @@ Run it on two servers with the same Redis. Any adapter works, not just Elysia.
 
 `RedisRoomAdapter` shares who is in each room between servers. Events, membership and state are only published: members on other instances are not notified. If another process needs the events, call `adapter.subscribe()` there yourself. The two adapters can be used together, each created with `{ redis }`.
 
+## Room state kept in Redis
+
+`RedisRoomAdapter` keeps the state of each room for 24 h after its last change. The server does not read it by itself: to continue from there when a room opens, load it in `onCreate`.
+
+```ts
+class GameRoom extends LiveRoom<{ players: Record<string, { x: number }>; log: string[] }> {
+  static roomName = 'game'
+  static defaultState = { players: {}, log: [] }
+
+  async onCreate() {
+    const saved = await roomAdapter.getPersistedState<typeof this.state>(this.id)
+    if (saved) this.setState(saved)
+  }
+}
+```
+
+- **Each field of the state is saved whole**, as JSON: what JSON cannot hold, like a `Date` or a `Uint8Array`, does not come back the same.
+- **Two servers with the same room open** do not erase each other when they change different fields. In the same field the last one wins, for the whole field: if both add a person to `players`, one of the two is lost. What is saved is then a combination of the two, because each server has a state of its own.
+- **A room that closed and opens again** without loading what was saved replaces it, whole, on its first change. Until then `getPersistedState()` returns the previous one. A server that crashed does not count as having the room open, as soon as Redis notices that its connection is gone.
+- **What 0.13.0 and earlier saved is not read**: it could have parts missing. Those keys (`{prefix}state:{roomId}`) expire by themselves, unless you use `stateTtl: 0`.
+
+`deletePersistedState(roomId)` deletes it.
+
 ## How a singleton is shared
 
 1. **A client mounts it on server A.** A claims ownership with `SET NX EX`: atomic, with an expiry.
@@ -89,7 +112,18 @@ The new owner is a new instance with the saved state: `onMount()` runs again, an
 | `heartbeatInterval` | `10000`                | Interval between ownership checks, in ms. At most a third of `stateTtl` |
 | `actionTimeout`     | `5000`                 | How long to wait for a forwarded action, in ms                          |
 
+`RedisRoomAdapter`:
+
+| Option       | Default             | Purpose                                                                    |
+| ------------ | ------------------- | -------------------------------------------------------------------------- |
+| `redis`      | required            | `ioredis` client for commands                                              |
+| `subscriber` | created for you     | Separate client for subscriptions                                          |
+| `prefix`     | `'fluxstack:room:'` | Prefix of the keys                                                         |
+| `stateTtl`   | `86400`             | How long the state is kept after the last change, in seconds. `0`: forever |
+
 ## Redis keys
+
+`RedisClusterAdapter`:
 
 | Key                                       | Expiry         | Content                                         |
 | ----------------------------------------- | -------------- | ----------------------------------------------- |
@@ -98,6 +132,14 @@ The new owner is a new instance with the saved state: `onMount()` runs again, an
 | `{prefix}state:{componentId}`             | `stateTtl`     | State of each component                         |
 | `{prefix}delta` (pub/sub)                 |                | Channel of state changes                        |
 | `{prefix}actions:{instanceId}` (pub/sub)  |                | Channel of forwarded actions, one per instance  |
+
+`RedisRoomAdapter`:
+
+| Key                                     | Expiry     | Content                                                                                       |
+| --------------------------------------- | ---------- | --------------------------------------------------------------------------------------------- |
+| `{prefix}fields:{roomId}`               | `stateTtl` | Hash: `f:{field}` is a field of the state, as JSON; `w:{instanceId}` a server that changes it |
+| `{prefix}ch:{roomId}` (pub/sub)         |            | Channel of the events, membership and state changes of a room                                 |
+| `{prefix}server:{instanceId}` (pub/sub) |            | Nothing is sent: being subscribed tells the others that the server is running                 |
 
 ## Another backend
 

@@ -24,6 +24,7 @@ import {
   type RoomCodec,
 } from './RoomCodec'
 import { errorMessage } from '../utils/errors'
+import { generateId } from '../utils/generateId'
 import { outsideRequests } from '../utils/outsideRequests'
 import { logWarn } from '../debug/log'
 
@@ -115,6 +116,8 @@ interface RoomMember {
 
 interface Room {
   id: string
+  /** Muda a cada abertura: separa o que esta sala salva do que ficou de uma anterior com o mesmo id. */
+  life: string
   /** State público da sala (em salas tipadas, é o mesmo objeto de `instance.state`). */
   state: Record<string, unknown>
   members: Map<string, RoomMember>
@@ -268,6 +271,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
       room = {
         id: roomId,
+        life: generateId(),
         // LiveRoom.state é um objeto plano (TState extends object)
         state: instance.state as Record<string, unknown>,
         members: new Map(),
@@ -288,6 +292,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       const state = fromClient ? this.filterClientRoomStateKeys(initialState) : initialState
       room = {
         id: roomId,
+        life: generateId(),
         // initialState vem de ROOM_JOIN (payload do cliente) ou do servidor
         state: isPlainRecord(state) ? toOwned(undefined, state) : {},
         members: new Map(),
@@ -385,7 +390,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     for (const key of Object.keys(room.state)) if (!(key in state)) changes[key] = null
     room.state = state
     room.stateSize = undefined
-    this.pubsub?.publishStateChange(room.id, changes)?.catch(() => {})
+    this.publishState(room, changes, Object.keys(changes))
     this.broadcastToRoom(room.id, {
       type: 'ROOM_STATE',
       componentId: '',
@@ -595,6 +600,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     clearTimeout(room.emptyTimer)
     room.presence?.close()
     if (this.rooms.get(room.id) === room) this.rooms.delete(room.id)
+    this.pubsub?.closeRoom?.(room.id, room.life)?.catch(() => {})
   }
 
   /** Sem membros nem entradas em andamento: some já se nunca foi usada, ou após o prazo. */
@@ -963,7 +969,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     room.lastActivity = now
 
     // Propagate state change to other instances (fire-and-forget)
-    this.pubsub?.publishStateChange(roomId, actualChanges)?.catch(() => {})
+    this.publishState(room, actualChanges, Object.keys(owned))
 
     this.broadcastToRoom(
       roomId,
@@ -977,6 +983,15 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       },
       excludeComponentId,
     )
+  }
+
+  /** A diferença vai para quem escuta; para guardar, vai cada campo alterado inteiro. */
+  private publishState(room: Room, updates: Record<string, unknown>, fields: string[]): void {
+    if (!this.pubsub) return
+    const values: Record<string, unknown> = {}
+    for (const field of fields) values[field] = room.state[field]
+    const { id, state, life } = room
+    this.pubsub.publishStateChange(id, updates, { values, state, life })?.catch(() => {})
   }
 
   /**

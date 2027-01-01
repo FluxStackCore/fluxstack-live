@@ -40,6 +40,19 @@ export interface IRoomStorageAdapter {
   getStats(): Promise<{ totalRooms: number; rooms: Record<string, RoomStorageStats> }>
 }
 
+/** What an adapter that stores the state of the rooms needs, besides the difference sent to the members. */
+export interface RoomStateWrite {
+  /**
+   * The top-level fields that changed, each one whole, after the change. `undefined`: the field was removed.
+   * These are the live objects of the room: serialize them before the first `await`.
+   */
+  values: Record<string, unknown>
+  /** The whole state of the room, also live. */
+  state: Record<string, unknown>
+  /** Changes each time the room opens on this server: what an earlier one stored is not part of this one. */
+  life: string
+}
+
 /**
  * Adapter for cross-instance pub/sub (horizontal scaling).
  *
@@ -57,6 +70,15 @@ export interface IRoomPubSubAdapter {
   /** Publish a membership change (join/leave) to other instances. */
   publishMembership(roomId: string, action: 'join' | 'leave', componentId: string): Promise<void>
 
-  /** Publish a state change to other instances. */
-  publishStateChange(roomId: string, updates: unknown): Promise<void>
+  /**
+   * Publish a state change to other instances.
+   *
+   * @param updates - The difference, as sent to the members. With `deepDiff` (the default) it has only the nested
+   *   fields that changed, and `null` for a nested key that was removed: it is not enough to rebuild a field.
+   * @param write - What to store, for adapters that keep the state. Absent when the caller is not the core.
+   */
+  publishStateChange(roomId: string, updates: unknown, write?: RoomStateWrite): Promise<void>
+
+  /** Optional. The room closed on this server; `life` is the one of its state writes. */
+  closeRoom?(roomId: string, life: string): Promise<void>
 }
