@@ -3,12 +3,7 @@
 // Enhanced component registry with lifecycle management, health monitoring,
 // state signing, singleton support, and auto-discovery.
 
-import type {
-  AnyLiveComponent,
-  LiveComponentClass,
-  LiveComponentConstructorOptions,
-  LiveComponentStatics,
-} from './LiveComponent'
+import type { AnyLiveComponent, LiveComponentClass, LiveComponentConstructorOptions } from './LiveComponent'
 import { clientWritableFields, EMIT_OVERRIDE_KEY, inheritsSetValue, isFieldWrite } from './LiveComponent'
 import { STATE_DELTA_HOOK_KEY } from './managers/ComponentMessaging'
 import { SignedStateRenewer } from './SignedStateRenewer'
@@ -86,7 +81,7 @@ function constructorOptions(
 
 /** Envolve a execução de cada action: medir, registrar erros, criar um contexto. Precisa chamar `run` e devolver o que ele devolve. */
 export type WrapAction = (
-  /** `action` é `(rejected)` se o navegador pediu um nome fora de `publicActions`. */
+  /** `action` é `(rejected)` se o navegador pediu um nome fora de `publicActions`, ou gravar um campo fora de `updatableFields`. */
   call: { component: string; action: string },
   run: () => Promise<unknown>,
 ) => Promise<unknown>
@@ -1029,10 +1024,16 @@ export class ComponentRegistry {
 
     const run = () => this.runAction(component, action, payload, caller)
     if (!this.wrapAction) return await run()
-    const { componentName, name, publicActions } = component.constructor as LiveComponentClass
-    const allowed = publicActions?.includes(action) || isFieldWrite(component, action, payload)
-    const known = allowed ? action : '(rejected)'
+    const { componentName, name } = component.constructor as LiveComponentClass
+    const known = this.knownAction(component, action, payload)
     return this.wrapAction({ component: componentName || name, action: known }, run)
+  }
+
+  /** O nome vem do navegador: só os que existem chegam às métricas e ao `wrapAction`. */
+  private knownAction(component: AnyLiveComponent | undefined, action: string, payload: unknown): string {
+    if (!component) return '(rejected)'
+    const { publicActions } = component.constructor as LiveComponentClass
+    return publicActions?.includes(action) || isFieldWrite(component, action, payload) ? action : '(rejected)'
   }
 
   private async runAction(
@@ -1358,10 +1359,8 @@ export class ComponentRegistry {
 
           this.recordComponentMetrics(message.componentId, undefined, message.action)
           const actionStart = Date.now()
-          // O nome vem do cliente: só os que existem ganham métricas próprias.
-          const { publicActions } = (this.components.get(message.componentId)?.constructor ??
-            {}) as LiveComponentStatics
-          const metric = publicActions?.includes(message.action) ? message.action : '(rejected)'
+          const component = this.components.get(message.componentId)
+          const metric = this.knownAction(component, message.action, message.payload)
           try {
             const actionResult = await this.executeAction(message.componentId, message.action, message.payload, caller)
             this.performanceMonitor.recordActionTime(message.componentId, metric, Date.now() - actionStart)

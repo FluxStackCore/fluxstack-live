@@ -43,7 +43,8 @@ upload), para sessões que renovam com o uso. O core não chama sozinho: quem sa
 
 **Observar as actions:** `LiveServer({ wrapAction: ({ component, action }, run) => run() })` envolve `ComponentRegistry.executeAction`,
 incluindo a autorização e as chamadas vindas do cluster. O nome que não está em `publicActions` chega como `(rejected)`: vem do navegador
-e, usado como rótulo de métrica, cresceria sem fim.
+e, usado como rótulo de métrica, cresceria sem fim. Um campo liberado em `updatableFields` (`$field`, `$set`) chega como `setValue`; um
+recusado, como `(rejected)`. O `performanceMonitor` usa os mesmos nomes.
 
 **Log:** no core nada chama `console` direto: passa por `debug/log.ts` (`logInfo`, `logWarn`, `logError`), que escreve cada registro numa
 linha, com quebras e controles à mostra (`\n`). Nome de componente, action e sala vêm do navegador, e uma quebra de linha neles forjava
