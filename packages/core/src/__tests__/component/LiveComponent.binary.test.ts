@@ -166,3 +166,81 @@ describe('LiveComponent.sendBinaryDelta', () => {
     expect(comp.state.x).toBe(0)
   })
 })
+
+type Player = { x: number; bag?: Record<string, number> | undefined }
+class Game extends LiveComponent<{ players: Record<string, Player>; tick: number }> {
+  static componentName = 'TestBinaryGame'
+  static defaultState = {
+    players: { a: { x: 1 }, b: { x: 2, bag: { gold: 1, ruby: 2 } } } as Record<string, Player>,
+    tick: 0,
+  }
+}
+
+describe('sendBinaryDelta com um objeto que perdeu chaves', () => {
+  function setup() {
+    const ws = createMockWs()
+    const game = new Game({}, ws)
+    /** Cada envio, em ordem: o JSON como objeto, e do quadro binário o que o decoder devolve. */
+    const sent = () =>
+      (ws.send as any).mock.calls.map(([data]: [string | Uint8Array]) =>
+        typeof data === 'string' ? JSON.parse(data) : testDecoder(data.subarray(2 + data[1]!)),
+      )
+    return { ws, game, sent }
+  }
+
+  it('as remoções vão antes, em JSON, e o encoder recebe o objeto inteiro, sem null', () => {
+    const { game, sent } = setup()
+    const { a, ...players } = game.state.players
+    game.sendBinaryDelta({ players }, testEncoder)
+
+    const [removals, frame] = sent()
+    expect(removals).toMatchObject({ type: 'STATE_DELTA', componentId: game.id, payload: { delta: {} } })
+    expect(removals.payload.delta).toEqual({ players: { a: null } })
+    expect(frame).toEqual({ players: { b: { x: 2, bag: { gold: 1, ruby: 2 } } } })
+    expect(game.state.players).toEqual(players)
+  })
+
+  it('também nos níveis de dentro, e uma chave com undefined conta como removida', () => {
+    const { game, sent } = setup()
+    game.sendBinaryDelta({ players: { a: { x: 1 }, b: { x: 3, bag: { gold: 1 } } } }, testEncoder)
+    game.sendBinaryDelta({ players: { a: { x: 1 }, b: { x: 3, bag: undefined } } }, testEncoder)
+
+    expect(sent().map((m: any) => m.payload?.delta ?? 'binário')).toEqual([
+      { players: { b: { bag: { ruby: null } } } },
+      'binário',
+      { players: { b: { bag: null } } },
+      'binário',
+    ])
+  })
+
+  it('sem chave removida vai só o quadro binário', () => {
+    const { ws, game } = setup()
+    game.sendBinaryDelta({ tick: 1 }, testEncoder)
+    game.sendBinaryDelta({ players: { ...game.state.players, c: { x: 5 } } }, testEncoder)
+    expect((ws.send as any).mock.calls.every(([data]: [unknown]) => data instanceof Uint8Array)).toBe(true)
+  })
+
+  it('encoder que lança: nem o estado muda nem as remoções saem', async () => {
+    const { ws, game } = setup()
+    const broken = () => {
+      throw new Error('não cabe')
+    }
+    expect(() => game.sendBinaryDelta({ players: {} }, broken)).toThrow('não cabe')
+    await Promise.resolve() // a fila em JSON sai na microtask seguinte
+    expect(ws.send).not.toHaveBeenCalled()
+    expect(Object.keys(game.state.players)).toEqual(['a', 'b'])
+  })
+
+  it('referência circular não trava', () => {
+    const { game, sent } = setup()
+    const loop = (extra: object) => {
+      const node: Record<string, unknown> = { x: 1, ...extra }
+      node.self = node
+      return node as unknown as Player
+    }
+    const encoder = () => new Uint8Array([123, 125]) // `{}`
+    game.sendBinaryDelta({ players: { a: loop({ old: 1 }) } }, encoder)
+    game.sendBinaryDelta({ players: { a: loop({}) } }, encoder)
+    expect(sent().at(-2).payload.delta).toEqual({ players: { a: { old: null } } })
+  })
+})

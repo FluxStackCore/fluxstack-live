@@ -112,6 +112,10 @@ Guarda contra referência circular via `seen` Set.
 > **Footgun documentado:** updates nested têm de ser **objetos completos**. Passar
 > parcial faz os campos ausentes virarem removals. Use spread `{...value}`.
 
+**`sendBinaryDelta`:** o encoder recebe cada campo alterado inteiro, sem `null`. Se um objeto perdeu chaves
+(em qualquer nível), um `STATE_DELTA` em JSON só com as remoções (`computeRemovals`) vai logo antes do quadro
+binário: o navegador faz merge do que o decoder devolve, e elas sobreviveriam.
+
 ### 1.5.1 Listas com `id` viajam como operações (0.13.0) — `utils/listSync.ts`
 
 Sem API nova: o dev continua escrevendo `this.state.messages = [...]`. Uma lista **do topo do estado**

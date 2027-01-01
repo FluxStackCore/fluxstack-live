@@ -343,7 +343,11 @@ abstract class LiveComponent<
   /** Update state and push delta to all connected clients */
   setState(updates: Partial<TState> | ((prev: TState) => Partial<TState>)): void
 
-  /** Send binary state delta for high-frequency updates (games, real-time viz) */
+  /**
+   * Send binary state delta for high-frequency updates (games, real-time viz).
+   * The encoder receives each changed field whole. Keys removed from an object go
+   * right before the frame, in a JSON STATE_DELTA.
+   */
   sendBinaryDelta(delta: Partial<TState>, encoder: (delta: Partial<TState>) => Uint8Array): void
 
   /** Set a single state value (called by client SET_VALUE messages) */

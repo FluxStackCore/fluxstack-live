@@ -481,6 +481,10 @@ export abstract class LiveComponent<
    * as a binary frame: [0x01][idLen:u8][id_bytes:utf8][payload_bytes].
    * Bypasses the JSON batcher — ideal for high-frequency updates.
    *
+   * The encoder receives each changed field whole. When an object lost keys, a JSON
+   * STATE_DELTA that removes them goes right before the frame: the browser merges
+   * what the decoder returns, and would keep them.
+   *
    * On a singleton it behaves like `setState`: the binary frame has a single
    * recipient, and every connected client must receive the change.
    */

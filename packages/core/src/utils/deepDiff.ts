@@ -206,6 +206,33 @@ function markRemovals(
   return result
 }
 
+/** Só as chaves de `prev` que `next` não tem, marcadas com `null`, em qualquer nível. `null` se nenhuma saiu. */
+export function computeRemovals(
+  prev: Record<string, unknown>,
+  next: Record<string, unknown>,
+  path: Set<object> = new Set(),
+): Record<string, unknown> | null {
+  if (prev === next || path.has(next)) return null
+  path.add(next)
+  let removals: Record<string, unknown> | null = null
+  for (const key of Object.keys(prev)) {
+    const oldVal = prev[key]
+    const newVal = next[key]
+    if (!(key in next)) {
+      removals ??= {}
+      removals[key] = null
+    } else if (isPlainObject(oldVal) && isPlainObject(newVal)) {
+      const nested = computeRemovals(oldVal, newVal, path)
+      if (nested) {
+        removals ??= {}
+        removals[key] = nested
+      }
+    }
+  }
+  path.delete(next)
+  return removals
+}
+
 /**
  * Recursively merge source into target (mutates target).
  *
