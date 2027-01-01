@@ -469,5 +469,6 @@ describe('mudanças ao acaso', () => {
       await dora.mount(component.componentName!)
       expect(screen(dora)).toEqual(json(shared.state))
     })
-  })
+    // São 300 rodadas: leva uns 4 s, perto demais do limite padrão de 5 s.
+  }, 30_000)
 })
