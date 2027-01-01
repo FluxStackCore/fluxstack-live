@@ -637,8 +637,7 @@ export class ComponentRegistry {
       this.wireBroadcast(component)
 
       // Metadata
-      const metadata = this.createComponentMetadata(component.id, componentName, options?.version)
-      this.metadata.set(component.id, metadata)
+      const metadata = this.startMetrics(component.id, componentName, options?.version)
 
       this.components.set(component.id, component)
       this.wsConnections.set(component.id, ws)
@@ -721,7 +720,6 @@ export class ComponentRegistry {
       const renderTime = Date.now() - startTime
       this.recordComponentMetrics(component.id, renderTime)
       registerComponentLogging(component.id, ComponentClass.logging)
-      this.performanceMonitor.initializeComponent(component.id, componentName)
       this.performanceMonitor.recordRenderTime(component.id, renderTime)
 
       // Sign initial state (versão 1) e liga a renovação: deltas posteriores
@@ -861,6 +859,7 @@ export class ComponentRegistry {
       this.trackLists(component, ws, null)
       this.wireBroadcast(component)
 
+      this.startMetrics(component.id, componentName).state = 'active'
       this.components.set(component.id, component)
       this.wsConnections.set(component.id, ws)
       if (options?.room) this.subscribeToRoom(component.id, options.room)
@@ -1688,6 +1687,14 @@ export class ComponentRegistry {
       if (component) found.push(component)
     }
     return found
+  }
+
+  /** Metadados e métricas de um componente que acabou de nascer, montado ou retomado; saem em `cleanupComponent`. */
+  private startMetrics(componentId: string, componentName: string, version?: string): ComponentMetadata {
+    const metadata = this.createComponentMetadata(componentId, componentName, version)
+    this.metadata.set(componentId, metadata)
+    this.performanceMonitor.initializeComponent(componentId, componentName)
+    return metadata
   }
 
   private createComponentMetadata(componentId: string, componentName: string, version = '1.0.0'): ComponentMetadata {

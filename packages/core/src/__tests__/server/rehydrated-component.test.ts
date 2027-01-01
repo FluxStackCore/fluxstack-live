@@ -27,9 +27,27 @@ class Banner extends LiveComponent<Notice> {
   }
 }
 
+class Hits extends LiveComponent<{ n: number }> {
+  static componentName = 'Hits'
+  static defaultState = { n: 0 }
+  static publicActions = ['hit'] as const
+  hit() {
+    return ++this.state.n
+  }
+}
+class SharedHits extends Hits {
+  static override componentName = 'SharedHits'
+  static singleton = true
+}
+
 let app: Awaited<ReturnType<typeof startServer>>
 beforeEach(async () => {
-  app = await startServer({ components: [Chat, Banner], stateSignature: { renewInterval: 1 } })
+  app = await startServer({
+    components: [Chat, Banner, Hits, SharedHits],
+    stateSignature: { renewInterval: 1 },
+    // Toda action conta como lenta.
+    performance: { slowActionThreshold: -1 },
+  })
 })
 afterEach(() => app.server.shutdown())
 
@@ -74,5 +92,62 @@ describe('componente retomado depois de uma queda', () => {
     // O que já nasce `undefined` continua assim.
     const { newComponentId } = back.received.find((m) => m.requestId === 'r').result
     expect((await back.call(newComponentId, 'types')).result).toEqual(['object', 'undefined'])
+  })
+})
+
+describe('métricas do componente retomado', () => {
+  type Client = Awaited<ReturnType<typeof app.connect>>
+  const mount = async (client: Client, component: string) => {
+    await client.send({ type: 'COMPONENT_MOUNT', payload: { component, props: {} }, requestId: 'm' })
+    return client.received.find((m) => m.requestId === 'm').result
+  }
+  const resume = async (client: Client, component: string, componentId: string, signedState: unknown) => {
+    await client.send({
+      type: 'COMPONENT_REHYDRATE',
+      componentId,
+      payload: { component, signedState },
+      requestId: 'r',
+    })
+    return client.received.find((m) => m.requestId === 'r').result.newComponentId as string
+  }
+  const monitor = () => app.server.performanceMonitor
+
+  it('segue no monitor depois de cada queda, uma vez só, e sai dele no fim', async () => {
+    let client = await app.connect()
+    const first = await mount(client, 'Hits')
+    let id: string = first.componentId
+    await client.call(id, 'hit')
+    for (let drops = 1; drops <= 3; drops++) {
+      await client.close()
+      client = await app.connect()
+      id = await resume(client, 'Hits', id, first.signedState)
+      await client.call(id, 'hit')
+      expect(monitor().getAlerts()).toHaveLength(drops + 1)
+      expect(monitor().getStats().components).toMatchObject([{ id, name: 'Hits', actionCount: 1 }])
+    }
+    await client.close()
+    expect(monitor().getStats().totalComponents).toBe(0)
+  })
+
+  it('o navegador volta antes de o servidor notar a queda: a entrada antiga sai com a conexão dela', async () => {
+    const old = await app.connect()
+    const { componentId, signedState } = await mount(old, 'Hits')
+    const back = await app.connect()
+    const id = await resume(back, 'Hits', componentId, signedState)
+    await old.close()
+    expect(monitor().getStats().components).toMatchObject([{ id }])
+  })
+
+  it('a aba que volta a um singleton não zera o que já foi contado', async () => {
+    const ana = await app.connect()
+    const bia = await app.connect()
+    const { componentId } = await mount(ana, 'SharedHits')
+    const { signedState } = await mount(bia, 'SharedHits')
+    await ana.call(componentId, 'hit')
+    await bia.close()
+    const back = await app.connect()
+    expect(await resume(back, 'SharedHits', componentId, signedState)).toBe(componentId)
+    await back.call(componentId, 'hit')
+    expect(monitor().getStats().components).toMatchObject([{ id: componentId, actionCount: 2 }])
   })
 })
