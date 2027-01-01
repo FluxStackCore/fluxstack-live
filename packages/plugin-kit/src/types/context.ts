@@ -8,21 +8,22 @@
 import type { Logger } from './logger'
 
 /**
- * API that plugins use to inject client-side JavaScript at hook points.
- * The concrete registry implementation lives in the host app (in FluxStack,
- * `core/server/plugin-client-hooks.ts`) and is passed into plugin-kit via
+ * API that plugins used to send client-side JavaScript, as text, to the browser.
+ * The implementation belongs to the host app, which passes it into plugin-kit as
  * `PluginContext.clientHooks`.
+ *
+ * FluxStack 1.27 no longer sends this text: `register` is still there, so an old
+ * plugin does not stop the server, but it sends nothing and the server logs an
+ * error that names the plugin. Publish browser code as a module that the project
+ * imports instead.
  */
 export interface PluginClientHooksAPI {
   /**
-   * Register JavaScript code to be executed on the client at a specific
-   * hook point.
+   * Register JavaScript code, as text, for the host app to run in the browser at
+   * a hook point it defines.
    *
-   * FluxStack built-in hook points:
-   * - 'onEdenInit'    — runs after the Eden Treaty client is created
-   * - 'onLiveConnect' — runs when the LiveComponents WebSocket connects
-   *
-   * Other host apps can define their own hook points.
+   * @deprecated FluxStack ran 'onEdenInit' and 'onLiveConnect' until 1.26. Since
+   * 1.27 it ignores the call and logs an error.
    */
   register(hookName: string, jsCode: string): void
 }
