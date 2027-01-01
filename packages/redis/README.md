@@ -81,6 +81,7 @@ const live = new LiveServer({
 What it does **not** do:
 
 - **State and counting.** That is `shareRoomState`, below. Without it, `setState()`, `memberCount`, `maxMembers` and the join and leave notices are of one server: put in the event what the others need, instead of pointing to `room.state`.
+- **Access rules that change while the room is open.** Each server checks `onJoin` against its own `state` and `meta`. A password or a ban set on one server is not known by the others, and who enters there still receives the events of this one. If who may enter depends on them, turn on `shareRoomState` too.
 - **One order for everybody.** Two servers that emit at the same time may be seen in a different order by each member.
 - **Delivery while Redis reconnects.** What is sent in the meantime is lost or arrives late, and is not sent again. If Redis does not answer, joining a room waits up to 2 seconds and goes on without the events of the other servers, which start to arrive when Redis is back.
 
