@@ -10,10 +10,12 @@ import { liveLog } from '../debug/LiveLogger'
 import { MAX_ROOM_STATE_SIZE, ROOM_NAME_REGEX } from '../protocol/constants'
 import type { IRoomPubSubAdapter } from './adapters'
 import { assignOwned, computeDeepDiff, isSameValue, toOwned } from '../utils/deepDiff'
-import type { AnyLiveRoom, LiveRoom, LiveRoomClass, LiveRoomOptions, RoomLeaveContext } from './LiveRoom'
+import { LiveRoom, type AnyLiveRoom, type LiveRoomClass, type LiveRoomOptions, type RoomLeaveContext } from './LiveRoom'
 import type { LiveRoomManagerInterface, RoomJoinExtra, RoomJoinOptions, RoomJoinOutcome } from '../component/context'
 import { RoomRegistry } from './RoomRegistry'
 import { RoomPresence, type PresencePerson } from './RoomPresence'
+import { RoomEventRelay } from './RoomEventRelay'
+import { SharedRoom, sharedRoomStore, type SharedRoomHost, type SharedRoomStore } from './SharedRoom'
 import type { LiveAuthSession } from '../auth/types'
 import {
   resolveCodec,
@@ -24,6 +26,7 @@ import {
   type RoomCodec,
 } from './RoomCodec'
 import { errorMessage } from '../utils/errors'
+import { generateId } from '../utils/generateId'
 import { outsideRequests } from '../utils/outsideRequests'
 import { logWarn } from '../debug/log'
 
@@ -115,6 +118,8 @@ interface RoomMember {
 
 interface Room {
   id: string
+  /** Muda a cada abertura: separa o que esta sala salva do que ficou de uma anterior com o mesmo id. */
+  life: string
   /** State público da sala (em salas tipadas, é o mesmo objeto de `instance.state`). */
   state: Record<string, unknown>
   members: Map<string, RoomMember>
@@ -146,6 +151,14 @@ interface Room {
   entering: Map<string, PendingEntry>
   /** Quem está na sala, quando a classe tem `static presence`. */
   presence?: RoomPresence
+  /** Eventos de e para os outros servidores, com `relayEvents`. */
+  relay?: RoomEventRelay
+  /** Estado, `meta` e contagem de membros comuns a todos os servidores, com `shareState`. */
+  shared?: SharedRoom
+  /** Alguém pediu estado só do servidor, com este estado inicial: vale também depois de conhecer a sala dos outros. */
+  protectWith?: { state: unknown }
+  /** Entraram sem o Redis responder: as regras podem ter mudado em outro servidor. */
+  unchecked?: Map<string, RoomJoinExtra | undefined>
   /** Já teve algum membro (senão, some assim que a última entrada é recusada). */
   used?: boolean
   /** O estado atual tem dados gravados pelo cliente. */
@@ -156,6 +169,8 @@ interface PendingEntry {
   holdsSlot: boolean
   /** A pessoa saiu enquanto o `onJoin` ainda não tinha terminado. */
   cancelled: boolean
+  /** As regras que o `onJoin` leu, sem o Redis, mudaram antes de ele terminar. */
+  outdated?: boolean
   member?: RoomMember
 }
 
@@ -165,6 +180,8 @@ interface HookFrame {
   componentId: string | undefined
   running: boolean
   parent: HookFrame | undefined
+  /** O que este hook grava no estado não vale: a sala já existe, ou continua, em outro servidor. */
+  muted: boolean
 }
 
 /** Quem a conexão é agora: o login pode ter mudado durante o `onJoin`. */
@@ -180,6 +197,9 @@ const connectionOf = ({ ws, componentId }: RoomMember): string => ws?.data?.conn
 
 /** Prazo para esperar um hook de sala. Depois dele a sala segue sem o hook, com aviso. */
 const HOOK_WAIT_MS = 30_000
+
+/** Ao desligar: prazo de cada passo de `closeSharedRooms`. */
+const SHUTDOWN_WAIT_MS = 2000
 
 /** Erro em código de sala: sempre visível, porque para o cliente só chega "recusado". */
 function warnRoom(message: string): void {
@@ -206,19 +226,37 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
   /** Room registry for LiveRoom class lookup. Set by LiveServer. */
   public roomRegistry?: RoomRegistry
-  /** Avisa o componente tirado de uma sala comum que passou a ter classe. Set by LiveServer. */
-  public onEvicted?: (componentId: string, roomId: string) => void
+  /** Avisa o componente tirado de uma sala: a comum que passou a ter classe, ou a que o recusou depois. Set by LiveServer. */
+  public onEvicted?: (componentId: string, roomId: string, reason?: string) => void
 
   /**
    * @param roomEvents - Local server-side event bus
    * @param pubsub - Optional cross-instance pub/sub adapter (e.g. Redis).
    *                 When provided, room events/state/membership are propagated
    *                 to other server instances in the background.
+   * @param options.relayEvents - Deliver here the events emitted in the same room on other servers.
+   * @param options.shareState - Keep the state, `meta` and member count of each room equal on all servers.
    */
   constructor(
     private roomEvents: RoomEventBus,
     private pubsub?: IRoomPubSubAdapter,
-  ) {}
+    private options: {
+      relayEvents?: boolean | undefined
+      shareState?: boolean | { serverTimeoutMs?: number | undefined } | undefined
+    } = {},
+  ) {
+    if (!options.shareState || !pubsub) return
+    this.sharedStore = sharedRoomStore(pubsub)
+    if (!this.sharedStore) {
+      logWarn(
+        '[live] shareRoomState is off: this roomPubSub adapter has no syncSharedRoom() and subscribeSharedRoom(). ' +
+          'Each server keeps its own room state.',
+      )
+    }
+  }
+  private sharedStore: SharedRoomStore | undefined
+  /** Salas fechadas que ainda avisam os outros servidores. */
+  private leaving = new Map<string, Promise<void>>()
 
   /**
    * Component joins a room.
@@ -268,6 +306,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
       room = {
         id: roomId,
+        life: generateId(),
         // LiveRoom.state é um objeto plano (TState extends object)
         state: instance.state as Record<string, unknown>,
         members: new Map(),
@@ -288,6 +327,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       const state = fromClient ? this.filterClientRoomStateKeys(initialState) : initialState
       room = {
         id: roomId,
+        life: generateId(),
         // initialState vem de ROOM_JOIN (payload do cliente) ou do servidor
         state: isPlainRecord(state) ? toOwned(undefined, state) : {},
         members: new Map(),
@@ -299,17 +339,24 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         codec: null,
         entering: new Map(),
         clientState: fromClient,
+        ...(options?.serverOnlyState ? { protectWith: { state: initialState } } : {}),
       }
     }
 
     this.rooms.set(roomId, room)
+    if (this.pubsub && this.options.relayEvents) room.relay = this.createRelay(room, this.pubsub)
+    if (this.sharedStore) room.shared = this.createShared(room, this.sharedStore)
     liveLog('rooms', componentId, `Room '${roomId}' created`)
 
     // onCreate runs BEFORE the first onJoin so the first member sees any state
     // the room seeds during creation (#5 H7). A broken onCreate tears the room
     // down and rejects the join instead of leaking an exception out of joinRoom.
-    const { instance } = room
-    if (instance) {
+    const { instance, shared } = room
+    if (shared) {
+      room.ready = this.openShared(room, shared).then(() => {
+        room.ready = undefined
+      })
+    } else if (instance) {
       const fail = (err: unknown) => {
         warnRoom(`Room '${roomId}' onCreate threw: ${errorMessage(err)}`)
         room.failure ??= 'Room initialization failed'
@@ -346,6 +393,224 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     )
   }
 
+  /**
+   * O que foi emitido em outro servidor chega aos navegadores e aos `.on()` daqui. `onEvent` não roda de novo: costuma
+   * gravar alguma coisa, e já rodou onde o evento foi emitido.
+   */
+  private createRelay(room: Room, pubsub: IRoomPubSubAdapter): RoomEventRelay {
+    const roomId = room.id
+    const deliver = (event: string, data: unknown) => {
+      const now = Date.now()
+      room.lastActivity = now
+      this.roomEvents.emit('room', roomId, event, data)
+      this.broadcastToRoom(roomId, { type: 'ROOM_EVENT', componentId: '', roomId, event, data, timestamp: now })
+    }
+    return new RoomEventRelay(
+      roomId,
+      room.instance !== undefined,
+      pubsub,
+      // A conexão do adapter pode ter sido aberta no pedido de alguém.
+      (event, data) => {
+        const run = () => outsideRequests(() => deliver(event, data))
+        // O que é dos outros não chega a quem ainda não passou pelas regras atuais.
+        if (room.shared) room.shared.afterReading(run, !!room.unchecked?.size)
+        else run()
+      },
+      (problem) => {
+        // Com o Redis fora do ar, todas as salas falham juntas: um aviso só.
+        if (problem && !this.relayDown) {
+          warnRoom(`Room '${roomId}' gets no events from other servers for now: ${problem}. It will keep trying.`)
+        }
+        this.relayDown = problem !== undefined
+      },
+    )
+  }
+  private relayDown = false
+
+  private sharedKey(room: Room): string {
+    // Sala com classe e sala comum não se misturam: na comum, qualquer um entra e escreve.
+    return `${room.instance ? 'class' : 'plain'}:${room.id}`
+  }
+
+  private createShared(room: Room, store: SharedRoomStore): SharedRoom {
+    const { instance, id: roomId } = room
+    const options = this.options.shareState
+    const key = this.sharedKey(room)
+    const system = (event: string, componentId: string) =>
+      this.broadcastToRoom(roomId, {
+        type: 'ROOM_SYSTEM',
+        componentId,
+        roomId,
+        event,
+        data: { subscriberId: componentId, count: this.getMemberCount(roomId) },
+        timestamp: Date.now(),
+      })
+    const host: SharedRoomHost = {
+      state: () => room.state,
+      meta: () => instance?.meta as Record<string, unknown> | undefined,
+      counts: () => {
+        let slots = room.members.size
+        for (const entry of room.entering.values()) if (entry.holdsSlot) slots++
+        return { members: room.members.size, slots, max: this.maxMembersOf(room) }
+      },
+      beforeOthers: () => this.recheckMembers(room),
+      changed: (delta) => {
+        if (delta) {
+          room.lastActivity = Date.now()
+          if (room.stateSize !== undefined) room.stateSize += estimateJsonSize(delta)
+          outsideRequests(() => this.broadcastState(room, delta))
+        }
+        if (room.protectWith) this.protectShared(room)
+        room.serverOnlyState = room.shared?.serverOnly ?? room.serverOnlyState
+      },
+      joinedElsewhere: (componentId) => outsideRequests(() => system('$sub:join', componentId)),
+      leftElsewhere: (componentId) => outsideRequests(() => system('$sub:leave', componentId)),
+      answered: (granted) => {
+        if (granted < room.members.size) this.recheckMembers(room)
+        else room.unchecked?.clear()
+      },
+      status: (problem) => {
+        if (problem && !this.sharedDown) {
+          warnRoom(`Room '${roomId}' does not follow the other servers for now: ${problem}. It will keep trying.`)
+        }
+        this.sharedDown = problem !== undefined
+      },
+      localMeta: (field) => {
+        const name = `${instance?.constructor.name}.${field}`
+        if (this.warnedMeta.has(name)) return
+        this.warnedMeta.add(name)
+        warnRoom(
+          `meta.${field} of ${instance?.constructor.name} stays on each server: only plain objects, lists, strings, ` +
+            'numbers, booleans and null are shared. A rule in onJoin that depends on it is not the same everywhere.',
+        )
+      },
+    }
+    return new SharedRoom(
+      key,
+      store,
+      {
+        state: room.state,
+        meta: (instance?.meta as Record<string, unknown> | undefined) ?? {},
+        serverOnly: room.serverOnlyState,
+        client: room.clientState === true,
+        hasCreate: instance !== undefined && instance.onCreate !== LiveRoom.prototype.onCreate,
+      },
+      host,
+      typeof options === 'object' ? options.serverTimeoutMs : undefined,
+      this.leaving.get(key),
+    )
+  }
+  private sharedDown = false
+  private warnedMeta = new Set<string>()
+
+  /**
+   * Carrega a sala e só então roda o `onCreate`. Ele roda em cada servidor, porque prepara a instância (timers, campos);
+   * o que grava no estado e em `meta` só vale no que abriu a sala primeiro.
+   */
+  private async openShared(room: Room, shared: SharedRoom): Promise<void> {
+    await shared.open()
+    if (room.failure) return
+    try {
+      shared.holdMeta()
+      await this.runHook(room.id, undefined, () => room.instance?.onCreate())
+      shared.created()
+    } catch (err) {
+      warnRoom(`Room '${room.id}' onCreate threw: ${errorMessage(err)}`)
+      room.failure ??= 'Room initialization failed'
+      this.dropRoom(room)
+    }
+  }
+
+  private protectShared(room: Room): void {
+    const initialState = room.protectWith?.state
+    const changes = room.shared?.protect(isPlainRecord(initialState) ? initialState : {})
+    if (!changes) return
+    room.stateSize = undefined
+    this.broadcastState(room, changes)
+  }
+
+  private broadcastState(room: Room, state: Record<string, unknown>, exclude?: string, only?: string): void {
+    this.broadcastToRoom(
+      room.id,
+      {
+        type: 'ROOM_STATE',
+        componentId: '',
+        roomId: room.id,
+        event: '$state:update',
+        data: { state },
+        timestamp: Date.now(),
+      },
+      exclude,
+      only,
+    )
+  }
+
+  /**
+   * Quem entrou sem o Redis responder passou pelas regras que este servidor conhecia. Antes de receber o que é dos
+   * outros, sai e entra de novo, com as regras atuais (`meta`, estado e `maxMembers`).
+   */
+  private recheckMembers(room: Room): void {
+    const { shared, unchecked } = room
+    if (!unchecked?.size || !shared) return
+    const seen = shared.seen
+    for (const [componentId, extra] of unchecked) {
+      const member = room.members.get(componentId)
+      const entry = room.entering.get(componentId)
+      if (entry) entry.outdated = true
+      if (!member) continue
+      room.members.delete(componentId)
+      const again = async () => {
+        room.presence?.leave(componentId, true)
+        await this.runOnLeave(room, member, 'cleanup')
+        const result = await this.enterRoom(room, componentId, member.ws, undefined, undefined, extra)
+        if (!result.rejected) {
+          const missed = shared.since(seen)
+          if (missed) this.broadcastState(room, missed, undefined, componentId)
+          return
+        }
+        warnRoom(`'${componentId}' had joined '${room.id}' without an answer from Redis, and left: ${result.reason}`)
+        const rooms = this.componentRooms.get(componentId)
+        rooms?.delete(room.id)
+        if (rooms?.size === 0) this.componentRooms.delete(componentId)
+        this.releaseConnectionRoom(room, member.ws)
+        this.onEvicted?.(componentId, room.id, result.reason)
+      }
+      // Depois do que está sendo aplicado agora.
+      void this.inOrder(componentId, room.id, () => Promise.resolve().then(() => outsideRequests(again)))
+    }
+    unchecked.clear()
+  }
+
+  private maxMembersOf({ instance }: Room): number {
+    return (instance?.constructor as { $options?: LiveRoomOptions } | undefined)?.$options?.maxMembers ?? 0
+  }
+
+  /**
+   * As regras de entrada leem `meta` e o estado: antes delas, vem o que os outros servidores já gravaram. `false` se a
+   * sala está cheia, contando todos os servidores.
+   */
+  private async catchUp(
+    room: Room,
+    shared: SharedRoom,
+    entry: PendingEntry,
+    extra: RoomJoinExtra | undefined,
+  ): Promise<boolean> {
+    const { instance } = room
+    const max = this.maxMembersOf(room)
+    if (!instance || (!max && instance.onJoin === LiveRoom.prototype.onJoin)) return true
+    if (!(await shared.sync())) {
+      if (entry.member) (room.unchecked ??= new Map()).set(entry.member.componentId, extra)
+      return true
+    }
+    if (!max) return true
+    let ahead = room.members.size
+    for (const other of room.entering.values()) {
+      if (other === entry) break
+      if (other.holdsSlot) ahead++
+    }
+    return ahead < shared.places
+  }
+
   /** O que um membro recebe ao entrar: o estado e, se a sala tem, quem está nela. */
   joinedState(componentId: string, roomId: string): Record<string, unknown> {
     const room = this.rooms.get(roomId)
@@ -366,9 +631,51 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     })
   }
 
-  /** O servidor vai desligar: avisa os outros, que esperam a volta de quem estava aqui. */
+  /** O servidor vai desligar: avisa os outros, que esperam a volta de quem estava aqui, e para de escutá-los. */
   closePresence(): void {
-    for (const room of this.rooms.values()) room.presence?.close()
+    for (const room of this.rooms.values()) {
+      room.presence?.close()
+      if (!room.shared) room.relay?.close()
+    }
+  }
+
+  /**
+   * O servidor vai desligar, com salas compartilhadas: quem está aqui sai delas (o `onLeave` tira do estado o que é
+   * seu) e os outros servidores recebem o que falta. Não espera para sempre por um Redis fora do ar.
+   */
+  closeSharedRooms(): Promise<void> | undefined {
+    const rooms = [...this.rooms.values()].filter(({ shared }) => shared)
+    return rooms.length > 0 ? this.closeShares(rooms) : undefined
+  }
+
+  private async closeShares(rooms: Room[]): Promise<void> {
+    const within = (work: Promise<unknown>) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const limit = new Promise((resolve) => (timer = setTimeout(resolve, SHUTDOWN_WAIT_MS)))
+      return Promise.race([work, limit]).finally(() => clearTimeout(timer))
+    }
+    await within(
+      Promise.all(
+        rooms.flatMap(({ id, members }) =>
+          [...members.keys()].map((componentId) => this.leaveRoom(componentId, id, 'disconnect')),
+        ),
+      ),
+    )
+    for (const room of rooms) {
+      clearTimeout(room.emptyTimer)
+      this.closeShared(room)
+      room.relay?.close()
+    }
+    await within(Promise.all(this.leaving.values()))
+  }
+
+  private closeShared(room: Room): void {
+    if (!room.shared) return
+    const key = this.sharedKey(room)
+    const left = room.shared.close().then(() => {
+      if (this.leaving.get(key) === left) this.leaving.delete(key)
+    })
+    this.leaving.set(key, left)
   }
 
   /**
@@ -378,6 +685,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    */
   private protectState(room: Room, initialState: unknown): void {
     room.serverOnlyState = true
+    if (room.shared) {
+      room.protectWith = { state: initialState }
+      this.protectShared(room)
+      return
+    }
     if (!room.clientState) return
     room.clientState = false
     const state = isPlainRecord(initialState) ? toOwned(undefined, initialState) : {}
@@ -385,7 +697,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     for (const key of Object.keys(room.state)) if (!(key in state)) changes[key] = null
     room.state = state
     room.stateSize = undefined
-    this.pubsub?.publishStateChange(room.id, changes)?.catch(() => {})
+    this.publishState(room, changes, Object.keys(changes))
     this.broadcastToRoom(room.id, {
       type: 'ROOM_STATE',
       componentId: '',
@@ -427,7 +739,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     if (stale) stale.cancelled = true
     room.entering.set(componentId, entry)
     const reject = (reason: string): RoomJoinOutcome<TState> => {
-      if (room.entering.get(componentId) === entry) room.entering.delete(componentId)
+      if (room.entering.get(componentId) === entry) {
+        room.entering.delete(componentId)
+        room.unchecked?.delete(componentId)
+        if (entry.holdsSlot) room.shared?.touch()
+      }
       this.releaseIfEmpty(room)
       return { rejected: true, reason }
     }
@@ -437,7 +753,9 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       room.failure = 'Room initialization timed out'
       this.dropRoom(room)
     }
+    if (waits && room.relay?.ready) await room.relay.ready
     if (room.failure) return reject(room.failure)
+    if (entry.cancelled) return reject('Left the room before the join finished')
 
     // Membership bag: threaded into onJoin and attached to the RoomMember, so
     // onLeave gets it back even on abrupt disconnects (#36).
@@ -465,6 +783,11 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         if (taken >= maxMembers) return reject('Room is full')
       }
       entry.holdsSlot = true
+      if (waits && room.shared && !(await this.catchUp(room, room.shared, entry, joinContext))) {
+        room.unchecked?.delete(componentId)
+        return reject('Room is full')
+      }
+      if (entry.cancelled) return reject('Left the room before the join finished')
 
       // A throw is an implicit rejection (same path as `return false`).
       try {
@@ -481,6 +804,10 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
         // O onJoin já contou a pessoa: o onLeave desfaz.
         await this.runOnLeave(room, member, 'leave')
         return reject('Left the room before the join finished')
+      }
+      if (entry.outdated) {
+        await this.runOnLeave(room, member, 'cleanup')
+        return this.enterRoom(room, componentId, ws, initialState, options, joinContext)
       }
     }
 
@@ -502,7 +829,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     }
     compRooms.add(roomId)
 
-    const memberCount = room.members.size
+    const memberCount = this.getMemberCount(roomId)
     liveLog('rooms', componentId, `Component '${componentId}' joined room '${roomId}' (${memberCount} members)`)
 
     // Notify other members
@@ -524,6 +851,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
     // Propagate to other instances (fire-and-forget)
     this.pubsub?.publishMembership(roomId, 'join', componentId)?.catch(() => {})
+    room.shared?.joined(componentId)
 
     // O chamador escolhe TState (é o state que ele mesmo semeou/espera).
     return { state: this.joinedState(componentId, roomId) as TState }
@@ -564,12 +892,13 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     return result
   }
 
-  private runHook<T>(roomId: string, componentId: string | undefined, hook: () => T): T {
+  private runHook<T>(roomId: string, componentId: string | undefined, hook: () => T, muted = false): T {
     let parent = this.hookStack.getStore()
     while (parent && !parent.running) parent = parent.parent
-    const frame: HookFrame = { roomId, componentId, running: true, parent }
+    const frame: HookFrame = { roomId, componentId, running: true, parent, muted }
     const finish = () => {
       frame.running = false
+      this.rooms.get(roomId)?.shared?.touch()
     }
     try {
       const result = this.hookStack.run(frame, hook)
@@ -591,10 +920,21 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     return false
   }
 
+  /** A chamada atual vem de um hook cujas gravações não valem (`HookFrame.muted`)? */
+  private isMuted(roomId: string): boolean {
+    for (let frame = this.hookStack.getStore(); frame; frame = frame.parent) {
+      if (frame.running && frame.roomId === roomId && frame.muted) return true
+    }
+    return false
+  }
+
   private dropRoom(room: Room): void {
     clearTimeout(room.emptyTimer)
     room.presence?.close()
+    this.closeShared(room)
+    room.relay?.close()
     if (this.rooms.get(room.id) === room) this.rooms.delete(room.id)
+    this.pubsub?.closeRoom?.(room.id, room.life)?.catch(() => {})
   }
 
   /** Sem membros nem entradas em andamento: some já se nunca foi usada, ou após o prazo. */
@@ -635,6 +975,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     const member = room.members.get(componentId)
     if (!member) return
     room.members.delete(componentId)
+    room.unchecked?.delete(componentId)
     room.presence?.leave(componentId, reason === 'disconnect')
     const compRooms = this.componentRooms.get(componentId)
     compRooms?.delete(roomId)
@@ -646,7 +987,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     const now = Date.now()
     room.lastActivity = now
 
-    const memberCount = room.members.size
+    const memberCount = this.getMemberCount(roomId)
     liveLog('rooms', componentId, `Component '${componentId}' left room '${roomId}' (${memberCount} members)`)
 
     // Notify other members
@@ -664,6 +1005,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
     // Propagate to other instances (fire-and-forget)
     this.pubsub?.publishMembership(roomId, 'leave', componentId)?.catch(() => {})
+    room.shared?.left(componentId)
 
     this.releaseIfEmpty(room)
   }
@@ -729,6 +1071,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
   private destroyRoom(room: Room): void {
     const finish = (keep: unknown) => {
       room.destroying = undefined
+      room.shared?.releaseMeta()
       if (keep === false || room.members.size > 0 || room.entering.size > 0) return
       this.dropRoom(room)
       liveLog('rooms', null, `Room '${room.id}' destroyed (empty)`)
@@ -737,7 +1080,9 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       warnRoom(`Room '${room.id}' onDestroy threw: ${errorMessage(err)}. Destroying anyway.`)
     }
     try {
-      const destroying = this.runHook(room.id, undefined, () => room.instance?.onDestroy())
+      const inUse = room.shared !== undefined && !room.shared.alone
+      if (inUse) room.shared?.holdMeta()
+      const destroying = this.runHook(room.id, undefined, () => room.instance?.onDestroy(), inUse)
       if (destroying instanceof Promise) room.destroying = destroying.catch(fail).then(finish)
       else finish(destroying)
     } catch (err) {
@@ -801,6 +1146,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
     // 2. Propagate to other instances (fire-and-forget)
     this.pubsub?.publish(roomId, event, data)?.catch(() => {})
+    if (room.relay) this.relayEvent(room, room.relay, event, data)
 
     // 3. Broadcast via WebSocket to frontends
     return this.broadcastToRoom(
@@ -815,6 +1161,16 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       },
       excludeComponentId,
     )
+  }
+
+  private relayEvent({ shared }: Room, relay: RoomEventRelay, event: string, data: unknown): void {
+    if (!shared) {
+      relay.publish(event, data)
+      return
+    }
+    // Quem emitiu pode mudar o objeto enquanto o estado ainda não saiu.
+    const copy: unknown = data === undefined ? undefined : JSON.parse(JSON.stringify(data) ?? 'null')
+    shared.afterWriting(() => relay.publish(event, copy))
   }
 
   /**
@@ -889,12 +1245,38 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * normal setRoomState. Use this on the path that processes ROOM_STATE_SET
    * messages — server-internal callers should keep using setRoomState
    * directly so they retain full authority over the state shape.
+   *
+   * Returns what really changed (`null`: nothing), to confirm the write to who made it.
    */
-  setRoomStateFromClient(roomId: string, updates: unknown, excludeComponentId?: string): void {
+  setRoomStateFromClient(
+    roomId: string,
+    updates: unknown,
+    excludeComponentId?: string,
+  ): Record<string, unknown> | null {
     const safe = this.filterClientRoomStateKeys(updates)
     const room = this.rooms.get(roomId)
     if (room) room.clientState = true
-    this.setRoomState(roomId, safe, excludeComponentId)
+    if (room?.shared) return this.writeShared(room, room.shared, safe, excludeComponentId, true)
+    return this.setRoomState(roomId, safe, excludeComponentId)
+  }
+
+  /** A cópia visível muda já; o lugar desta escrita entre as dos outros servidores vem depois, do Redis. */
+  private writeShared(
+    room: Room,
+    shared: SharedRoom,
+    updates: object,
+    excludeComponentId?: string,
+    client = false,
+  ): Record<string, unknown> | null {
+    if (this.isMuted(room.id)) return null
+    // No `onCreate`: o estado é semeado uma vez só, pelo servidor que abriu a sala primeiro.
+    const seed = room.ready !== undefined && this.isInsideHook(room.id)
+    if (seed && !shared.isCreator) return null
+    const changes = shared.write(updates, { client, seed }, (delta) => this.assertStateFits(room, delta))
+    if (!changes) return null
+    room.lastActivity = Date.now()
+    this.broadcastState(room, changes, excludeComponentId)
+    return changes
   }
 
   private applyChanges(room: Room, state: Record<string, unknown>, owned: Record<string, unknown>): void {
@@ -929,10 +1311,12 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * Update room state.
    * When deepDiff is enabled (default), deep-diffs plain objects to send only changed fields.
    * When disabled, uses shallow diff (reference equality) like classic behavior.
+   * Returns what changed, as sent to the members, or `null`.
    */
-  setRoomState(roomId: string, updates: object, excludeComponentId?: string): void {
+  setRoomState(roomId: string, updates: object, excludeComponentId?: string): Record<string, unknown> | null {
     const room = this.rooms.get(roomId)
-    if (!room) return
+    if (!room) return null
+    if (room.shared) return this.writeShared(room, room.shared, updates, excludeComponentId)
     const patch = updates as Record<string, unknown>
 
     let actualChanges: Record<string, unknown>
@@ -940,7 +1324,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     if (room.deepDiff) {
       // Deep diff: only send fields that actually changed
       const diff = computeDeepDiff(room.state, patch, 0, room.deepDiffDepth)
-      if (diff === null) return // nothing changed
+      if (diff === null) return null // nothing changed
       actualChanges = diff
     } else {
       // Shallow diff: reference equality
@@ -952,7 +1336,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
           hasChanges = true
         }
       }
-      if (!hasChanges) return
+      if (!hasChanges) return null
     }
 
     const owned = toOwned(room.state, actualChanges)
@@ -963,7 +1347,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
     room.lastActivity = now
 
     // Propagate state change to other instances (fire-and-forget)
-    this.pubsub?.publishStateChange(roomId, actualChanges)?.catch(() => {})
+    this.publishState(room, actualChanges, Object.keys(owned))
 
     this.broadcastToRoom(
       roomId,
@@ -977,6 +1361,16 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
       },
       excludeComponentId,
     )
+    return actualChanges
+  }
+
+  /** A diferença vai para quem escuta; para guardar, vai cada campo alterado inteiro. */
+  private publishState(room: Room, updates: Record<string, unknown>, fields: string[]): void {
+    if (!this.pubsub) return
+    const values: Record<string, unknown> = {}
+    for (const field of fields) values[field] = room.state[field]
+    const { id, state, life } = room
+    this.pubsub.publishStateChange(id, updates, { values, state, life })?.catch(() => {})
   }
 
   /**
@@ -996,7 +1390,12 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * When no codec (legacy rooms), uses JSON with serialize-once optimization:
    * builds the JSON string template once, then inserts each member's componentId.
    */
-  private broadcastToRoom(roomId: string, message: RoomBroadcastFrame, excludeComponentId?: string): number {
+  private broadcastToRoom(
+    roomId: string,
+    message: RoomBroadcastFrame,
+    excludeComponentId?: string,
+    onlyComponentId?: string,
+  ): number {
     const room = this.rooms.get(roomId)
     if (!room || room.members.size === 0) return 0
 
@@ -1012,6 +1411,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
       for (const [memberComponentId, member] of room.members) {
         if (memberComponentId === excludeComponentId) continue
+        if (onlyComponentId !== undefined && memberComponentId !== onlyComponentId) continue
         if (member.ws.readyState !== 1) continue
         const frame = prependMemberHeader(frameType, memberComponentId, tail)
         sendBinaryImmediate(member.ws, frame)
@@ -1029,6 +1429,7 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
 
       for (const [memberComponentId, member] of room.members) {
         if (memberComponentId === excludeComponentId) continue
+        if (onlyComponentId !== undefined && memberComponentId !== onlyComponentId) continue
         if (member.ws.readyState !== 1) continue
         queuePreSerialized(member.ws, prefix + memberComponentId + suffix)
         sent++
@@ -1114,7 +1515,8 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * Get member count for a room
    */
   getMemberCount(roomId: string): number {
-    return this.rooms.get(roomId)?.members.size ?? 0
+    const room = this.rooms.get(roomId)
+    return room ? room.members.size + (room.shared?.membersElsewhere ?? 0) : 0
   }
 
   /**
@@ -1122,7 +1524,22 @@ export class LiveRoomManager implements LiveRoomManagerInterface {
    * Used by ComponentRoomProxy to expose custom methods.
    */
   getRoomInstance(roomId: string): AnyLiveRoom | undefined {
-    return this.rooms.get(roomId)?.instance
+    const room = this.rooms.get(roomId)
+    // Quem pede a instância costuma mudar `meta`, aqui ou em um método da sala.
+    room?.shared?.touch()
+    return room?.instance
+  }
+
+  watchRoomMethod(roomId: string, method: (...args: unknown[]) => unknown): typeof method {
+    const { shared } = this.rooms.get(roomId) ?? {}
+    if (!shared) return method
+    const touch = () => shared.touch()
+    return (...args) => {
+      const result = method(...args)
+      touch()
+      if (result instanceof Promise) result.then(touch, touch)
+      return result
+    }
   }
 
   /**

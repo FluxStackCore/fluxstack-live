@@ -17,23 +17,45 @@ Adapters implementam `LiveTransport`: `registerWebSocket(config)`,
 | Adapter | Padrão | Evidência |
 |---|---|---|
 | **elysia** | wrappa `ServerWebSocket` do Bun (data slot), serve client bundle | `elysia/src/index.ts:166-198` |
-| **express** | cria `WebSocketServer` (lib `ws`) + hook em `app.listen()`; `live()` middleware plug-and-play; shutdown SIGINT/SIGTERM | `express/src/index.ts:163-193, 328-387` |
+| **express** | cria `WebSocketServer` (lib `ws`) + hook em `app.listen()`; `live()` middleware plug-and-play, com um `Router` por `listen()` que responde da posição do `app.use()`; shutdown SIGINT/SIGTERM | `express/src/index.ts:163-193, 328-387` |
 | **fastify** | plugin via `fastify-plugin` + `@fastify/websocket`; decora `FastifyInstance.liveServer`; module augmentation | `fastify/src/index.ts:151-180, 317-335` |
 
 ### 1.2 Redis — dois adapters — `packages/redis/src`
 
 **`RedisClusterAdapter`** (`IClusterAdapter`) — coordenação de singletons:
 - Claim atômico via **`SET NX EX`** (`instanceId:componentId`, TTL 30s) — `:173-185`.
-- **Heartbeat** a cada 10s renova via `EXPIRE`, **verifica ownership antes** (split-brain) — `:384-414`.
-- Crash → claim expira → novo owner recupera state de `singleton-state:{name}`.
+- **Heartbeat** a cada 10s (ou `stateTtl / 3`, se menor) renova via `EXPIRE` a posse e as duas chaves do estado,
+  **verifica ownership antes** (split-brain) — `renewSingletonClaims`. Estado que sumiu do Redis, ou cuja gravação
+  falhou, é regravado. Sem dono, tudo vence.
+- **Devolução** só apaga a própria posse (Lua de uma chave), no `releaseSingleton` e no `shutdown`.
+- Crash → claim expira → novo owner recupera state de `singleton-state:{name}`, mesmo com clientes já ligados nele
+  (`03` §1.4).
 - Action forwarding via `publish()` em canais por-instância; deltas no canal global — `:234-257, 335-338`.
 
 **`RedisRoomAdapter`** (`IRoomPubSubAdapter`) — pub/sub de rooms:
-- Pub/sub por sala (`fluxstack:room:ch:{roomId}`); persiste state (TTL 24h) → instância
-  nova que entra recupera o state anterior; tracking de membership; echo prevention
-  via `instanceId` de origem — `:121-213`.
-- O core só escuta o canal da presença (`$presence:<sala>`, ver `02` §1.6.2). Eventos e estado são publicados e nenhum
-  servidor os lê.
+- Pub/sub por sala (`fluxstack:room:ch:{roomId}`); tracking de membership; echo prevention via `instanceId` de origem.
+- **Estado salvo** (TTL 24h desde a última mudança): hash `fluxstack:room:fields:{roomId}`, um JSON por campo de primeiro
+  nível (`f:<campo>`), sempre inteiro. Ninguém o lê sozinho: quem quer restaurar chama `getPersistedState()` no `onCreate`.
+  - O core passa a diferença (`updates`, a mesma de `$state:update`) e, à parte, o que guardar: `RoomStateWrite`
+    `{ values, state, life }`. A diferença não basta: é relativa ao `defaultState`, que não estava salvo.
+  - Campos diferentes, de servidores diferentes, não se apagam. No mesmo campo vale o último, para o campo inteiro. Com
+    `shareRoomState` este hash não é escrito, e `getPersistedState()` lê o da sala compartilhada.
+  - `life` muda a cada abertura da sala. A primeira gravação de uma abertura apaga o que havia e salva o estado inteiro,
+    a menos que outro servidor no ar também grave nela (`w:<servidor>` no hash). "No ar" é estar inscrito no canal
+    `server:<instanceId>`: a inscrição some com a conexão, também num `SIGKILL`. `closeRoom` tira a marca.
+  - A chave venceu, foi apagada ou uma gravação falhou: a mudança seguinte salva o estado inteiro. Se outro servidor
+    também grava na sala, só a mudança: o que falhou espera o campo mudar de novo.
+  - A chave antiga (`state:{roomId}`, até 0.13.0) não é lida: podia estar com partes faltando (#65).
+- O core só escuta os canais da presença (`$presence:<sala>`, ver `02` §1.6.2) e, com `relayRoomEvents`, dos eventos
+  (`$events:…`, `02` §1.6.3). No canal da sala, eventos, membership e estado são publicados e nenhum servidor os lê.
+- **Sala compartilhada** (`shareRoomState`, `02` §1.6.4): hash `fluxstack:room:shared:{class|plain}:{roomId}` e canal
+  `ch:$shared:…`. Um script (`SYNC_ROOM_LUA`) faz tudo de um pedido: entra ou começa a sala, acrescenta ao log com o número
+  seguinte, conta os lugares, encurta o log e publica. As mudanças são texto: o Lua não as lê (o cjson troca `[]` por `{}`).
+  - `writers`: por servidor, `[vivo até, membros, lugares, última mudança]`, na hora do Redis. Repetir um pedido, como o
+    ioredis faz ao reconectar, não repete as mudanças.
+  - `psnap`/`plog`: o que a sala anterior deixou, para `getPersistedState()` no `onCreate` da nova.
+  - `__tests__/integration/room-store-redis.test.ts` compara o script, pedido a pedido, com a versão em memória dos testes.
+- `subscribe()`: todos esperam a resposta do Redis; recusada, a próxima chamada tenta de novo.
 
 ### 1.3 Vue 3 — `packages/vue/src/index.ts`
 
@@ -66,8 +88,14 @@ e continua do estado atual; `rehydrating: Ref<boolean>` durante o pedido.
 - `onRehydrate?: () => void` chamado após re-hidratação aceita. `unmount()` explícito
   esquece o token em memória (o próximo `mount()` começa do zero); o localStorage segue a
   regra do React (não é apagado no unmount).
+- `unmount()` com um mount ou uma re-hidratação em andamento desiste deles: o que o servidor
+  ainda criar é desmontado lá, e nenhum erro é avisado. Um `mount()` antes da resposta aproveita
+  um mount em andamento, mas não uma re-hidratação: começa do zero quando ela termina. Igual no
+  cliente puro e no React; `__tests__/integration/unmount-while-mounting.test.tsx` (#67).
 - Ordem no mount: `initialState` é aplicado **antes** de registrar o componente, para
   que mensagens bufferizadas (delta do `onMount`, `STATE_SIGNATURE`) prevaleçam.
+- Com `stateSignature.renewAsPatch` no servidor, a renovação é lida por `signatureReader` (spec 03 §1.2.2) e o registro é
+  o texto sem compressão, cerca de 4 vezes maior.
 - Testes: `vue/src/__tests__/use-live.test.ts` (harness sem DOM: rehydrate com o token
   renovado, recusa → mount, `persistState:false`, troca de `connectionId`, localStorage)
   e `integration-sse.test.ts` (LiveServer real via SSE em memória: 0→5, renovação, queda
@@ -107,6 +135,8 @@ outra instância podia modificar o state e o SET o **sobrescrevia silenciosament
 > **Teste:** `redis/src/__tests__/RedisRoomAdapter.test.ts` — 50×2 escritas concorrentes
 > de duas instâncias; todos os 100 campos sobrevivem. Sanity TDD: falhava (`undefined`)
 > com a versão GET+assign+SET. Requer Redis (Docker :16379).
+> **Substituído (#65):** o merge era da diferença, um nível só, e passava por `cjson`: apagava o resto do objeto, trocava
+> `[]` por `{}` e arredondava inteiros. Agora cada campo é salvo inteiro, em um hash (§1.2), também num script atômico.
 
 ### 🟡 FP-2 — Cluster delta sem versão/dedup  ✅ CORRIGIDO (2026-06-10)
 Era: `publishDelta()` sem version → redelivery do pub/sub (reconexão) ou reordenação
@@ -138,7 +168,7 @@ Era: decoder recursivo sem limite → frame com aninhamento profundo estourava a
 
 | Prio | Item | Detalhe |
 |---|---|---|
-| ✅ | ~~**Atomicidade no `RedisRoomAdapter`**~~ | FP-1 — **CORRIGIDO** via Lua script (`MERGE_STATE_LUA`). |
+| ✅ | ~~**Atomicidade no `RedisRoomAdapter`**~~ | FP-1 — **CORRIGIDO** via Lua script (hoje `SAVE_FIELDS_LUA`). |
 | ✅ | ~~**Build scripts faltando**~~ | **CORRIGIDO (2026-06-10):** adicionados `build:redis`, `build:vue`, `build:spatial` ao `package.json` e incluídos no `bun run build` agregado. |
 | 🟠 | **Documentar estes pacotes** | `CLAUDE.md`/`llms.txt` mencionam só core/client/react. Adapters (GenericWebSocket), Redis (atomicidade/heartbeat/failover), Vue, CLI e `spatial-room` precisam de seção própria. |
 | ✅ | ~~Versionar/deduplicar cluster deltas~~ | FP-2 — CORRIGIDO (seq monotônico). |

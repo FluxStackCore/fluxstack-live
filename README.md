@@ -194,7 +194,7 @@ Register both: `new LiveServer({ transport, components: [LiveChat], rooms: [Chat
 
 - **Transports.** WebSocket is always on. `sse: true` adds Server-Sent Events with POST, and `http: true` adds long-polling. The client takes one of them, a list in order of preference, or `'auto'` (WebSocket, then SSE, then HTTP). Auth, rooms and limits work the same on all three. Details in [transports](./specs/07-transports.md).
 - **Small messages.** State changes are sent as a diff. Room messages are encoded in msgpack once and delivered to every member.
-- **Reconnection.** The client keeps trying, and restores the component from a copy of its state signed by the server. A tampered copy is refused.
+- **Reconnection.** The client keeps trying, and restores the component from a copy of its state signed by the server. A tampered copy is refused. For large states that change often, [`renewAsPatch`](./packages/core/README.md#large-states-that-change-often) sends only what changed in that copy.
 
 ## Security
 
@@ -229,12 +229,7 @@ const server = new LiveServer({
 })
 ```
 
-> **Known limits:**
->
-> - **Rooms do not cross instances.** Events and state are published to Redis, but no instance subscribes to them yet. Route all members of a room to the same server.
-> - When the last local client of the owner leaves, the singleton is destroyed and clients on the other servers lose it.
->
-> A single server is not affected by any of this.
+> **Rooms:** by default each server has its own events, state and member count for a room. With `roomPubSub: new RedisRoomAdapter({ redis })` they share the list of who is in it; add `relayRoomEvents: true` for the events and `shareRoomState: true` for the state, `meta`, `memberCount` and `maxMembers`. Read [what happens when two servers write at the same time](./packages/redis/README.md#room-state-between-servers) first. A single server is not affected by this.
 
 How ownership, failover and the Redis keys work, and every option, is in [live-redis](./packages/redis/README.md). For another backend, implement `IClusterAdapter`.
 

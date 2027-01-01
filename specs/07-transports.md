@@ -76,9 +76,16 @@ Requisito do adapter: implementar `LiveTransport.registerRawRoutes(routes)`, que
 recebe rotas `Request → Response` (Fetch API).
 
 - **Elysia:** nativo. POST usa `parse: 'none'` para o corpo chegar cru.
-- **Express / Fastify:** via `handleNodeWithFetch` (`core/transport/node-bridge.ts`),
+- **Express:** via `handleNodeWithFetch` (`core/transport/node-bridge.ts`),
   que converte `IncomingMessage` → `Request` e faz streaming do `Response`.
-  No Fastify as rotas vivem num escopo encapsulado com parser que não consome o corpo.
+- **Fastify:** `nodeToFetchRequest` da mesma ponte, num escopo encapsulado com parser que não consome o
+  corpo. Quem responde é `reply.send()`, então valem os headers dos hooks (CORS, cookies), também os de
+  `onSend`; os do transporte (`Content-Type`, `Cache-Control`, `X-Accel-Buffering`) ganham deles.
+  **Fechamento:** o `onClose` do Fastify só roda depois que o servidor HTTP fechou, e ele espera os
+  streams. Por isso `fastifyLive()`/`live` chamam `liveServer.closeHttpSessions()` num `preClose`
+  (`event: close` 1001; quem reconecta recebe 503) e deixam o `shutdown()` no `onClose`. Montado à mão,
+  registre os dois. O adapter fecha as conexões dessas rotas ao fim da resposta e corta em 2 s o cliente
+  que parou de ler.
 - **Outros (Hono, Deno, Workers):** `liveServer.sseHub.routes()` devolve os handlers
   Fetch; monte-os no roteador.
 
@@ -108,8 +115,8 @@ de ter o token.
 - **Backpressure:** o stream usa `ByteLengthQueuingStrategy(maxBufferedBytes)`.
   Cliente que não consome passa do limite → conexão fechada com 1008; ele
   reconecta e re-hidrata.
-  Na ponte Node (Express/Fastify) isso depende de respeitar `res.write() === false`
-  (esperar o `drain`); a ponte faz isso.
+  No Node isso depende de respeitar `res.write() === false` (esperar o `drain`): no Express a ponte
+  faz isso; no Fastify, o `pipe` com que ele envia o stream.
 - O corpo do POST é lido sob demanda e com teto: nada é lido antes de validar sessão
   e origem, e um corpo chunked sem `Content-Length` recebe 413 assim que estoura.
 - Todo o resto (auth via mensagem `AUTH`, rate limit por conexão, posse de
@@ -221,6 +228,7 @@ em SSE. Testes: `client/src/__tests__/connection.http1-tab-limit.test.ts` e, no 
 
 - `CONNECTION_ESTABLISHED` traz `resumeToken`, um segredo da conexão. Ao voltar de uma queda, a primeira mensagem do cliente é
   `{ type: 'CONNECTION_REPLACE', token }`: o servidor encerra a conexão antiga (código 4000) e ela sai das salas na hora.
+- `CONNECTION_ESTABLISHED` também traz `confirmsRoomWrites: true`: o servidor responde a cada escrita numa sala (ver `02` §1.6.1.1).
 - `PING` traz `every` (intervalo em ms). Sem nenhuma mensagem por 4 intervalos, no mínimo 2 minutos, o servidor encerra a conexão.
   Cliente que não manda `every` (0.10) não é cobrado.
 - No cliente, um WebSocket preso em "fechando" é trocado no batimento seguinte.

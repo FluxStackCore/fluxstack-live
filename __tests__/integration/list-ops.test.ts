@@ -153,9 +153,9 @@ describe.each(['Chat', 'SharedChat'])('%s: o que funciona na 0.12.2 continua fun
   it('reatribuir e alterar o item logo depois, na mesma action', async () => {
     const a = await seeded()
     await a.chat.call('copyThenEditInPlace', { index: 2 })
-    const expected = name === 'Chat' // no singleton o envio é imediato, antes da alteração: como na 0.12.2
-    expect(a.chat.state.messages[2]?.done === true).toBe(expected)
-    // De um jeito ou de outro, a próxima troca acerta o navegador.
+    // A mensagem é escrita no fim do tick: vai o item como ele ficou, e não como estava na atribuição.
+    expect(a.chat.state.messages[2]?.done).toBe(true)
+    expect(a.chat.state.messages).toEqual(a.server())
     await a.chat.call('copy')
     expect(a.chat.state.messages).toEqual(a.server())
   })

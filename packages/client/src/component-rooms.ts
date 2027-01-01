@@ -12,6 +12,8 @@ const ROOM_MESSAGES: ReadonlySet<string> = new Set([
   'ROOM_SYSTEM',
   'ROOM_JOINED',
   'ROOM_LEFT',
+  // A recusa de uma escrita.
+  'ERROR',
 ])
 
 export interface ComponentRooms {
@@ -29,6 +31,7 @@ export function componentRooms(
     ...options,
     componentId: null,
     sendMessage: (message) => connection.sendMessage(message),
+    sendWrite: (message) => connection.sendRoomWrite(message),
     sendMessageAndWait: (message, timeout) => connection.sendMessageAndWait(message, timeout),
     onMessage: (handler) => {
       listeners.add(handler)

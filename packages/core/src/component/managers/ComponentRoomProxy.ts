@@ -258,10 +258,10 @@ export class ComponentRoomProxy {
     return this.ctx.roomManager.isTypedRoom?.(roomId) === true
   }
 
-  /** A sala comum em que ele estava fechou: o id passou a ser de uma classe. */
-  evicted(roomId: string): void {
+  /** A sala comum em que ele estava fechou (o id passou a ser de uma classe), ou a sala o recusou depois de entrar. */
+  evicted(roomId: string, reason = 'it was reopened with a LiveRoom class'): void {
     if (this.destroyed) return
-    this.forget(roomId, 'it was reopened with a LiveRoom class')
+    this.forget(roomId, reason)
     this.announceLeave(roomId)
     this.onMembershipFn?.()
     this.notifyClient('ROOM_LEFT', roomId, {})
@@ -682,7 +682,9 @@ export class ComponentRoomProxy {
         if (instance && prop in instance) {
           const val: unknown = Reflect.get(instance, prop)
           // Bind methods to the instance
-          return typeof val === 'function' ? val.bind(instance) : val
+          if (typeof val !== 'function') return val
+          const method = val.bind(instance) as (...args: unknown[]) => unknown
+          return self.ctx.roomManager.watchRoomMethod?.(roomId, method) ?? method
         }
         if (prop === 'presence') {
           throw new Error(`${roomClass.name} does not keep presence. Add 'static presence = true' to the class.`)

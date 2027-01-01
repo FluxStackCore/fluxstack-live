@@ -241,7 +241,7 @@ A new function on each render does not log in again. `authenticate()` accepts a 
 - **Options of `Live.use`**: `room`, `userId`, `initialState`, `persistState`, `persistKey`, `onMount`, `onError`, `onStateChange`.
 - **`$onBroadcast(handler)`** receives the events the class declares in its third generic, typed by `event.type`.
 - **`$call`, `$callAndWait`, `$fire`** call an action by name. `$callAndWait` resolves with the whole response (the value is in `result`); like the others, it rejects when the server refuses.
-- **`$mount()`, `$unmount()`**: manual control. After `$unmount()` the component stays unmounted, even after a reconnection, until `$mount()`.
+- **`$mount()`, `$unmount()`**: manual control. After `$unmount()` the component stays unmounted, even after a reconnection, until `$mount()`, which starts from scratch.
 - **Initial state**: `Live.use(Chat, { initialState: { username } })`. The server accepts only the fields in `updatableFields` or `mountFields` of the component; the others start from `defaultState`.
 - **Uploads**: `useChunkedUpload(componentId, options)` sends a file in pieces and reports `progress`, `uploading` and `error`. `useLiveChunkedUpload(live, options)` connects it to an upload component on the server, which must declare `static upload = true` and have these five actions in `publicActions`: `startUpload`, `updateProgress`, `completeUpload`, `failUpload` and `reset`.
 - **Server rendering**: `Live.use()` renders the initial state without connecting and hydrates without mismatches. That state ends up in the page's HTML, so never put protected data in `defaultState` or `initialState`.

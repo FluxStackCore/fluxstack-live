@@ -3,18 +3,14 @@
 // Enhanced component registry with lifecycle management, health monitoring,
 // state signing, singleton support, and auto-discovery.
 
-import type {
-  AnyLiveComponent,
-  LiveComponentClass,
-  LiveComponentConstructorOptions,
-  LiveComponentStatics,
-} from './LiveComponent'
+import type { AnyLiveComponent, LiveComponentClass, LiveComponentConstructorOptions } from './LiveComponent'
 import { clientWritableFields, EMIT_OVERRIDE_KEY, inheritsSetValue, isFieldWrite } from './LiveComponent'
 import { STATE_DELTA_HOOK_KEY } from './managers/ComponentMessaging'
 import { SignedStateRenewer } from './SignedStateRenewer'
 import { internals } from './internals'
+import { withReservedId } from './context'
 import type { GenericWebSocket, LiveWSData } from '../transport/types'
-import { queuePreSerialized, sendImmediate } from '../transport/WsSendBatcher'
+import { assertJson, queuePreSerialized, sendImmediate, SharedDelta } from '../transport/WsSendBatcher'
 import type {
   LiveMessage,
   LiveMessageType,
@@ -23,18 +19,24 @@ import type {
   RegistryClientMessage,
 } from '../protocol/messages'
 import { isRecord } from '../protocol/validation'
+import { MAX_MESSAGE_SIZE } from '../protocol/constants'
 import { ANONYMOUS_CONTEXT } from '../auth/LiveAuthContext'
 import type { LiveAuthManager } from '../auth/LiveAuthManager'
 import type { StateSignatureManager, SignedState } from '../security/StateSignature'
+import { SIGNED_PATCHES_LIMITS, SignedPatches } from '../security/SignedPatches'
 import type { PerformanceMonitor } from '../monitoring/PerformanceMonitor'
 import { liveLog, liveWarn, registerComponentLogging, unregisterComponentLogging } from '../debug/LiveLogger'
-import type { IClusterAdapter, ClusterActionRequest, ClusterActionResponse } from '../cluster/types'
+import type {
+  IClusterAdapter,
+  ClusterActionRequest,
+  ClusterActionResponse,
+  ClusterSingletonOwner,
+} from '../cluster/types'
 import { generateId as defaultGenerateId } from '../utils/generateId'
 import type { ActionCaller } from './managers/ActionSecurityManager'
 import type { LiveAuthContext } from '../auth/types'
 import { AuthenticatedContext } from '../auth/LiveAuthContext'
 import { deepAssign } from '../utils/deepDiff'
-import { listDeltasLost } from '../utils/listSync'
 import { errorMessage, toError } from '../utils/errors'
 import { errorCode, isLiveError, LiveError, type AnyLiveErrorCode } from '../protocol/errors'
 import { logError, logWarn } from '../debug/log'
@@ -86,7 +88,7 @@ function constructorOptions(
 
 /** Envolve a execução de cada action: medir, registrar erros, criar um contexto. Precisa chamar `run` e devolver o que ele devolve. */
 export type WrapAction = (
-  /** `action` é `(rejected)` se o navegador pediu um nome fora de `publicActions`. */
+  /** `action` é `(rejected)` se o navegador pediu um nome fora de `publicActions`, ou gravar um campo fora de `updatableFields`. */
   call: { component: string; action: string },
   run: () => Promise<unknown>,
 ) => Promise<unknown>
@@ -108,14 +110,19 @@ export interface ComponentRegistryDeps {
   generateId?: (() => string) | undefined
   wrapAction?: WrapAction | undefined
   onRefused?: ((refusal: LiveRefusal) => void) | undefined
+  /** Maior mensagem que o servidor aceita: a retomada precisa caber nela. */
+  maxMessageSize?: number | undefined
 }
 
 /** Remote singleton proxy — represents a singleton owned by another server instance. */
 interface RemoteSingletonEntry {
   componentName: string
   componentClass: LiveComponentClass
+  /** Id que os clientes daqui conhecem. Não muda quando o dono muda. */
   componentId: string
   ownerInstanceId: string
+  /** Id da instância no dono atual. */
+  ownerComponentId: string
   lastState: Record<string, unknown>
   connections: Map<string, GenericWebSocket>
   uses: Map<string, number>
@@ -127,6 +134,27 @@ interface LocalSingletonEntry {
   connections: Map<string, GenericWebSocket>
   /** Usos por conexão: a mesma página pode montar o singleton mais de uma vez. */
   uses: Map<string, number>
+  /**
+   * A última mudança de estado posta nas filas, que recebe as seguintes até alguém a enviar. Fecha (`seal`) antes
+   * de outra mensagem e de alguém entrar ou sair: quem entra já a tem no estado inteiro que recebe.
+   */
+  outgoing?: SharedDelta
+}
+
+/** Quanto um mount espera por uma posse que está mudando de mãos, ou pelo primeiro estado do dono. */
+const ACQUIRE_TIMEOUT_MS = 5000
+
+/** De quanto em quanto tempo um servidor confere se o dono dos singletons que ele repassa ainda é o mesmo. */
+const OWNER_CHECK_MS = 5000
+
+type AcquiredSingleton =
+  | { claimed: true; recovered: unknown }
+  | { claimed: false; owner: ClusterSingletonOwner; state: Record<string, unknown> }
+
+interface EarlyDelta {
+  componentId: string
+  instanceId: string
+  delta: unknown
 }
 
 /** Registra mais um uso da conexão. `true` se é o primeiro. */
@@ -170,6 +198,9 @@ function withClearedFields(state: object, defaultState: object | undefined): Rec
 
 const MAX_REFUSED_WRITES_LOGGED = 200
 
+/** Sem mudança por esse tempo, o que se guarda para mandar remendos da assinatura é esquecido. */
+const PATCH_BASE_IDLE_MS = 60_000
+
 /** A linha a escrever na classe para liberar `field`, com o que a lista já tem. */
 function fieldsLine(
   list: 'updatableFields' | 'mountFields',
@@ -192,6 +223,12 @@ export class ComponentRegistry {
   private remoteSingletons = new Map<string, RemoteSingletonEntry>()
   /** Com cluster, criar um singleton espera a rede: quem chega no meio aguarda o primeiro. */
   private creatingSingletons = new Map<string, Promise<void>>()
+  /** Posse sendo devolvida depois que a última conexão saiu: quem monta espera, senão seria recusado por ela. */
+  private releasingSingletons = new Map<string, Promise<void>>()
+  /** Deltas que chegam enquanto o estado do dono está sendo lido, e que ele pode não trazer. */
+  private earlyDeltas = new Map<string, EarlyDelta[]>()
+  private ownerCheckInterval?: ReturnType<typeof setInterval>
+  private stopped = false
   private cluster?: IClusterAdapter | undefined
   /** Conexões cuja limpeza já passou: o que fosse criado nelas nunca mais sairia. */
   private closedConnections = new WeakSet<GenericWebSocket>()
@@ -210,6 +247,10 @@ export class ComponentRegistry {
   private signatureRenewer: SignedStateRenewer
   /** Por componente: nome usado em `__componentName`, última versão assinada e dono do estado. */
   private signatureMeta = new Map<string, { name: string; version: number; owner: string | undefined }>()
+  /** Só com `stateSignature.renewAsPatch`. */
+  private signedPatches: SignedPatches | null = null
+  /** Por componente, quem respondeu se aceita renovações como remendo. */
+  private patchChoices = new Map<string, WeakMap<GenericWebSocket, boolean>>()
   /** Avisos de desenvolvimento já dados (`componente.campo`). */
   private warnedProps = new Set<string>()
 
@@ -229,6 +270,12 @@ export class ComponentRegistry {
       renew: (componentId) => this.renewSignedState(componentId),
     })
 
+    if (deps.stateSignature.renewsAsPatch) {
+      // Metade: a retomada leva também o resto da mensagem, e o texto cresce entre uma renovação e outra.
+      const maxTextBytes = Math.min(SIGNED_PATCHES_LIMITS.maxTextBytes, (deps.maxMessageSize ?? MAX_MESSAGE_SIZE) / 2)
+      this.signedPatches = new SignedPatches({ ...SIGNED_PATCHES_LIMITS, maxTextBytes })
+    }
+
     this.setupHealthMonitoring()
     this.setupClusterHandlers()
   }
@@ -237,22 +284,31 @@ export class ComponentRegistry {
   private setupClusterHandlers(): void {
     if (!this.cluster) return
 
+    // Uma aba que só assiste não chama nada: sem isto ela ficaria parada num dono que já não existe.
+    this.ownerCheckInterval = setInterval(() => {
+      for (const name of this.remoteSingletons.keys()) {
+        this.followOwner(name).catch(logSwallowed('cluster.followOwner'))
+      }
+    }, OWNER_CHECK_MS)
+
     // Handle incoming state deltas from other instances (for remote singletons)
-    this.cluster.onDelta((componentId, componentName, delta, _sourceInstanceId) => {
+    this.cluster.onDelta((componentId, componentName, delta, instanceId) => {
+      this.earlyDeltas.get(componentName)?.push({ componentId, instanceId, delta })
       const remote = this.remoteSingletons.get(componentName)
-      if (!remote || remote.componentId !== componentId) return
+      if (!remote) return
+      // O dono antigo pode continuar publicando depois de perder a posse, e com o mesmo id: confere os dois.
+      if (remote.ownerComponentId !== componentId || remote.ownerInstanceId !== instanceId) {
+        this.followOwner(componentName).catch(logSwallowed('cluster.followOwner'))
+        return
+      }
 
       // Apply delta to local cache
-      if (isRecord(delta) && remote.lastState) {
-        // O delta de um estado com deepDiff traz só o que mudou dentro de cada campo.
-        if (remote.componentClass.$options?.deepDiff === false) Object.assign(remote.lastState, delta)
-        else deepAssign(remote.lastState, delta)
-      }
+      this.applyRemoteDelta(remote.componentClass, remote.lastState, delta)
 
       // Forward STATE_DELTA to all local WebSocket connections interested in this singleton
       const message = JSON.stringify({
         type: 'STATE_DELTA',
-        componentId,
+        componentId: remote.componentId,
         payload: { delta },
       })
       const dead: string[] = []
@@ -275,29 +331,25 @@ export class ComponentRegistry {
       const singleton = this.singletons.get(componentName)
       if (!singleton) return
 
-      // Save final state before losing ownership
-      const saved = this.versioned(singleton.instance.constructor as LiveComponentClass, {
-        ...singleton.instance.getSerializableState(),
-      })
-      this.cluster!.saveSingletonState(componentName, saved).catch(logSwallowed('cluster.saveSingletonState'))
-
-      // Notify all local clients that this singleton is being destroyed
-      const errorMsg = JSON.stringify({
-        type: 'ERROR',
-        componentId: singleton.instance.id,
-        payload: { error: 'OWNERSHIP_LOST: singleton moved to another server' },
-      })
-      for (const [, ws] of singleton.connections) {
-        try {
-          ws.send(errorMsg)
-        } catch {
-          /* conexão já fechada */
-        }
-      }
-
-      // Clean up local singleton
-      this.cleanupComponent(singleton.instance.id)
+      // Não grava o estado: o que está guardado já é o do novo dono. Os clientes daqui passam a ver o dele.
+      const { instance, connections, uses } = singleton
+      const lastState = JSON.parse(JSON.stringify(instance.getSerializableState())) as Record<string, unknown>
+      for (const ws of connections.values()) ws.data?.components?.delete(instance.id)
+      this.cleanupComponent(instance.id)
       this.singletons.delete(componentName)
+      // Para os clientes daqui, a mudança pendente já está em `lastState`. No cluster ela não entra mais.
+      singleton.outgoing?.seal()
+      this.remoteSingletons.set(componentName, {
+        componentName,
+        componentClass: instance.constructor as LiveComponentClass,
+        componentId: instance.id,
+        ownerInstanceId: '',
+        ownerComponentId: '',
+        lastState,
+        connections,
+        uses,
+      })
+      this.followOwner(componentName).catch(logSwallowed('cluster.followOwner'))
     })
 
     // Handle forwarded actions from other instances (we are the singleton owner)
@@ -305,11 +357,13 @@ export class ComponentRegistry {
       try {
         // Split-brain protection: verify we still own this singleton before executing
         const stillOwner = await this.cluster!.verifySingletonOwnership(request.componentName)
-        if (!stillOwner) {
+        // Com a posse e sem a instância: ela acabou de sair daqui, ou ainda está sendo criada.
+        if (!stillOwner || this.singletons.get(request.componentName)?.instance.id !== request.componentId) {
           return {
             success: false,
             error: 'OWNERSHIP_LOST: this instance no longer owns the singleton',
             code: 'OWNERSHIP_LOST',
+            notRun: true,
             requestId: request.requestId,
           }
         }
@@ -468,6 +522,7 @@ export class ComponentRegistry {
   ): Promise<{ componentId: string; initialState: unknown; signedState: unknown }> {
     const startTime = Date.now()
     let singletonReady = () => {}
+    let claimed = false
 
     try {
       const definition = this.definitions.get(componentName)
@@ -509,29 +564,23 @@ export class ComponentRegistry {
       let clusterSingletonId: string | null = null
       if (isSingleton) {
         if (this.cluster) {
-          while (this.creatingSingletons.has(componentName)) await this.creatingSingletons.get(componentName)
+          await this.followOwner(componentName)
+          singletonReady = await this.lockSingleton(componentName)
           this.assertOpen(ws)
-          this.creatingSingletons.set(
-            componentName,
-            new Promise<void>((resolve) => {
-              singletonReady = () => {
-                this.creatingSingletons.delete(componentName)
-                singletonReady = () => {}
-                resolve()
-              }
-            }),
-          )
         }
 
         // Check local singleton first
         const existing = this.singletons.get(componentName)
         if (existing) {
           const connId = ws.data?.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
+          existing.outgoing?.seal()
           existing.connections.set(connId, ws)
           const joined = addUse(existing.uses, connId)
           this.ensureWsData(ws, options?.userId)
           ws.data.components.set(existing.instance.id, existing.instance)
 
+          // Pode ser outra tela da mesma conexão: ela diz de novo se entende remendos.
+          this.patchChoices.get(existing.instance.id)?.delete(ws)
           const currentState = existing.instance.getSerializableState()
           const signedState = this.signComponentState(existing.instance, componentName, currentState)
 
@@ -579,179 +628,60 @@ export class ComponentRegistry {
         // Cluster: try to claim singleton ownership with pre-generated ID (no race window)
         if (this.cluster) {
           clusterSingletonId = this._generateId ? this._generateId() : defaultGenerateId()
-          const claim = await this.cluster.claimSingleton(componentName, clusterSingletonId)
-          if (claim.claimed && this.closedConnections.has(ws)) await this.cluster.releaseSingleton(componentName)
-          this.assertOpen(ws)
-          if (!claim.claimed) {
-            clusterSingletonId = null
+          const acquired = await this.acquireSingleton(
+            this.cluster,
+            componentName,
+            ComponentClass,
+            clusterSingletonId,
+            () => this.assertOpen(ws),
+          )
+          if (!acquired.claimed) {
             // Another server owns this singleton — create remote proxy
-            const owner = await this.cluster.getSingletonOwner(componentName)
-            if (owner) {
-              const stored = await this.cluster.loadState(owner.componentId)
-              this.assertOpen(ws)
-              const connId = ws.data?.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
-              this.ensureWsData(ws, options?.userId)
+            const { owner, state } = acquired
+            const connId = ws.data?.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
+            this.ensureWsData(ws, options?.userId)
 
-              const remote: RemoteSingletonEntry = {
-                componentName,
-                componentClass: ComponentClass,
-                componentId: owner.componentId,
-                ownerInstanceId: owner.instanceId,
-                lastState: isRecord(stored?.state) ? stored.state : {},
-                connections: new Map([[connId, ws]]),
-                uses: new Map([[connId, 1]]),
-              }
-              this.remoteSingletons.set(componentName, remote)
+            this.remoteSingletons.set(componentName, {
+              componentName,
+              componentClass: ComponentClass,
+              componentId: owner.componentId,
+              ownerInstanceId: owner.instanceId,
+              ownerComponentId: owner.componentId,
+              lastState: state,
+              connections: new Map([[connId, ws]]),
+              uses: new Map([[connId, 1]]),
+            })
 
-              sendImmediate(
-                ws,
-                JSON.stringify({
-                  type: 'STATE_UPDATE',
-                  componentId: owner.componentId,
-                  payload: { state: remote.lastState },
-                }),
-              )
+            sendImmediate(
+              ws,
+              JSON.stringify({ type: 'STATE_UPDATE', componentId: owner.componentId, payload: { state } }),
+            )
 
-              return { componentId: owner.componentId, initialState: remote.lastState, signedState: null }
-            }
+            return { componentId: owner.componentId, initialState: state, signedState: null }
           }
+          claimed = true
 
           // Failover recovery: recovered state from adapter takes priority over client props
-          if (isRecord(claim.recoveredState)) {
-            // Guardado por uma instância com outra versão do estado: começa do `defaultState`.
-            const { __stateVersion, ...recovered } = claim.recoveredState
-            if (__stateVersion === ComponentClass.stateVersion) initial = { ...initial, ...recovered }
-          }
+          initial = { ...initial, ...this.recoveredState(ComponentClass, acquired.recovered) }
         }
       }
 
-      const component = new ComponentClass({ ...initialState, ...initial }, ws, constructorOptions(options))
-      component.setAuthContext(authContext)
-      this.trackLists(component, ws, isSingleton ? componentName : null)
-
-      // Cluster singleton: replace auto-generated ID with the one used for the atomic claim
-      if (clusterSingletonId) {
-        internals(component).id = clusterSingletonId
-      }
-
-      this.wireBroadcast(component)
-
-      // Metadata
-      const metadata = this.createComponentMetadata(component.id, componentName, options?.version)
-      this.metadata.set(component.id, metadata)
-
-      this.components.set(component.id, component)
-      this.wsConnections.set(component.id, ws)
-
-      if (options?.room) this.subscribeToRoom(component.id, options.room)
-
-      this.ensureWsData(ws, options?.userId)
-      ws.data.components.set(component.id, component)
-
-      // Singleton broadcast setup
-      if (isSingleton) {
-        const connId = ws.data.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
-        const connections = new Map<string, GenericWebSocket>()
-        connections.set(connId, ws)
-        this.singletons.set(componentName, { instance: component, connections, uses: new Map([[connId, 1]]) })
-        singletonReady()
-
-        // Cluster: save initial state (claim already established with correct ID)
-        if (this.cluster) {
-          const singletonState = component.getSerializableState()
-          this.cluster.saveState(component.id, componentName, singletonState).catch(logSwallowed('cluster.saveState'))
-          this.cluster
-            .saveSingletonState(componentName, this.versioned(ComponentClass, singletonState))
-            .catch(logSwallowed('cluster.saveSingletonState'))
-        }
-
-        internals(component)[EMIT_OVERRIDE_KEY] = (type: string, payload: unknown, onlyTo?: string) => {
-          const message: LiveMessage = {
-            // emit() aceita qualquer string (tipos custom); o envelope só descreve os conhecidos.
-            type: type as LiveMessageType,
-            componentId: component.id,
-            payload,
-            userId: component.userId,
-            room: component.room,
-          }
-          let serialized: string
-          try {
-            serialized = JSON.stringify(message)
-          } catch (error) {
-            // Ninguém recebeu: o que a serialização guardou das listas não vale.
-            listDeltasLost(message)
-            throw error
-          }
-          const singleton = this.singletons.get(componentName)
-          if (singleton) {
-            const dead: string[] = []
-            for (const [cId, cWs] of singleton.connections) {
-              if (onlyTo !== undefined && cId !== onlyTo) continue
-              try {
-                cWs.send(serialized)
-              } catch {
-                dead.push(cId)
-              }
-            }
-            for (const cId of dead) singleton.connections.delete(cId)
-          }
-
-          // Cluster: publish delta and save state for remote instances
-          if (this.cluster && type === 'STATE_DELTA' && isRecord(payload) && payload.delta) {
-            const clusterState = component.getSerializableState()
-            this.cluster
-              .publishDelta(component.id, componentName, payload.delta)
-              .catch(logSwallowed('cluster.publishDelta'))
-            this.cluster.saveState(component.id, componentName, clusterState).catch(logSwallowed('cluster.saveState'))
-            this.cluster
-              .saveSingletonState(componentName, this.versioned(ComponentClass, clusterState))
-              .catch(logSwallowed('cluster.saveSingletonState'))
-          }
-        }
-
-        try {
-          internals(component).onClientJoin(connId, 1)
-        } catch (err) {
-          logSwallowed('onClientJoin')(err)
-        }
-      }
-
-      // Metrics & logging
-      metadata.state = 'active'
-      const renderTime = Date.now() - startTime
-      this.recordComponentMetrics(component.id, renderTime)
-      registerComponentLogging(component.id, ComponentClass.logging)
-      this.performanceMonitor.initializeComponent(component.id, componentName)
-      this.performanceMonitor.recordRenderTime(component.id, renderTime)
-
-      // Sign initial state (versão 1) e liga a renovação: deltas posteriores
-      // (inclusive os do onMount) geram STATE_SIGNATURE throttled.
-      const mountState = component.getSerializableState()
-      const signedState = this.signComponentState(component, componentName, mountState, { version: 1 })
-      this.installSignatureRenewal(component)
-
-      internals(component).emit('STATE_UPDATE', {
-        state: mountState,
-        signedState,
-      })
-
-      // Lifecycle hooks
-      try {
-        internals(component).onConnect()
-      } catch (err) {
-        logSwallowed('onConnect')(err)
-      }
-      try {
-        await internals(component).onMount()
-      } catch (err) {
-        internals(component).emit('ERROR', {
-          action: 'onMount',
-          error: `Mount initialization failed: ${errorMessage(err)}`,
-        })
-      }
-
-      // Re-read state after onMount (hook may have changed it)
-      return { componentId: component.id, initialState: component.getSerializableState(), signedState }
+      return await this.createComponent(
+        ws,
+        componentName,
+        ComponentClass,
+        { ...initialState, ...initial },
+        {
+          ...options,
+          startTime,
+          clusterSingletonId,
+          registered: () => {
+            // Daqui em diante quem devolve a posse é a saída da última conexão.
+            claimed = false
+            singletonReady()
+          },
+        },
+      )
     } catch (error) {
       // Acesso negado é fluxo normal de autorização (ex.: página monta componente
       // protegido antes do login): aviso curto, sem stack. O cliente recebe o erro.
@@ -768,7 +698,385 @@ export class ComponentRegistry {
       }
       throw error
     } finally {
+      if (claimed) await this.cluster?.releaseSingleton(componentName).catch(logSwallowed('cluster.release'))
       singletonReady()
+    }
+  }
+
+  /** Cria a instância e a registra. Com `adopt`, ela assume as conexões de um proxy que ficou sem dono. */
+  private async createComponent(
+    ws: GenericWebSocket,
+    componentName: string,
+    ComponentClass: LiveComponentClass,
+    state: Record<string, unknown>,
+    options: {
+      room?: string | undefined
+      userId?: string | undefined
+      version?: string | undefined
+      startTime: number
+      clusterSingletonId: string | null
+      adopt?: RemoteSingletonEntry
+      /** Chamada quando o singleton já pode ser encontrado pelos outros mounts. */
+      registered: () => void
+    },
+  ): Promise<{ componentId: string; initialState: unknown; signedState: unknown }> {
+    const { startTime, clusterSingletonId } = options
+    const isSingleton = ComponentClass.singleton === true
+    const authContext = this.identityOf(ws)
+    const create = () => new ComponentClass(state, ws, constructorOptions(options))
+    const component = clusterSingletonId ? withReservedId(ComponentClass, clusterSingletonId, create) : create()
+    component.setAuthContext(authContext)
+    this.trackLists(component, ws, isSingleton ? componentName : null)
+
+    // Só quem tem a mesma forma sem estender `LiveComponent` chega aqui com outro id.
+    if (clusterSingletonId && component.id !== clusterSingletonId) {
+      internals(component).id = clusterSingletonId
+    }
+
+    this.wireBroadcast(component)
+
+    // Metadata
+    const metadata = this.startMetrics(component.id, componentName, options.version)
+
+    this.components.set(component.id, component)
+    this.wsConnections.set(component.id, ws)
+
+    if (options.room) this.subscribeToRoom(component.id, options.room)
+
+    this.ensureWsData(ws, options.userId)
+    ws.data.components.set(component.id, component)
+
+    // Singleton broadcast setup
+    if (isSingleton) {
+      const connId = ws.data.connectionId || (this._generateId ? this._generateId() : defaultGenerateId())
+      const connections = options.adopt?.connections ?? new Map([[connId, ws]])
+      const uses = options.adopt?.uses ?? new Map([[connId, 1]])
+      this.remoteSingletons.delete(componentName)
+      this.singletons.set(componentName, { instance: component, connections, uses })
+      for (const connection of connections.values()) connection.data.components.set(component.id, component)
+      options.registered()
+
+      // Cluster: save initial state (claim already established with correct ID)
+      if (this.cluster) {
+        const singletonState = component.getSerializableState()
+        this.cluster.saveState(component.id, componentName, singletonState).catch(logSwallowed('cluster.saveState'))
+        this.cluster
+          .saveSingletonState(componentName, this.versioned(ComponentClass, singletonState))
+          .catch(logSwallowed('cluster.saveSingletonState'))
+        if (options.adopt) {
+          // Os outros servidores que repassavam o dono antigo mudam já, sem esperar a próxima conferência.
+          this.cluster
+            .publishDelta(component.id, componentName, singletonState)
+            .catch(logSwallowed('cluster.publishDelta'))
+        }
+      }
+
+      internals(component)[EMIT_OVERRIDE_KEY] = (type: string, payload: unknown, onlyTo?: string) => {
+        const message: LiveMessage = {
+          // emit() aceita qualquer string (tipos custom); o envelope só descreve os conhecidos.
+          type: type as LiveMessageType,
+          componentId: component.id,
+          payload,
+          userId: component.userId,
+          room: component.room,
+        }
+        // Instância que já saiu (um timer dela, por exemplo): falaria por cima da que assumiu.
+        const registered = this.singletons.get(componentName)
+        const singleton = registered?.instance === component ? registered : undefined
+
+        if (type === 'STATE_DELTA' && onlyTo === undefined && isRecord(payload) && isRecord(payload.delta)) {
+          // Agora, e não quando a mensagem sai: é a action que atribuiu o valor que tem de falhar.
+          assertJson(payload)
+          const { delta } = payload
+          if (singleton) this.sendToAll(singleton, componentName, { ...message, payload: { ...payload, delta } })
+          return
+        }
+
+        const serialized = JSON.stringify(message)
+        if (!singleton) return
+        singleton.outgoing?.seal()
+        for (const [cId, cWs] of singleton.connections) {
+          if (onlyTo === undefined || cId === onlyTo) queuePreSerialized(cWs, serialized)
+        }
+      }
+
+      let count = 0
+      for (const id of [...connections.keys()]) {
+        try {
+          internals(component).onClientJoin(id, ++count)
+        } catch (err) {
+          logSwallowed('onClientJoin')(err)
+        }
+      }
+    }
+
+    // Metrics & logging
+    metadata.state = 'active'
+    const renderTime = Date.now() - startTime
+    this.recordComponentMetrics(component.id, renderTime)
+    registerComponentLogging(component.id, ComponentClass.logging)
+    this.performanceMonitor.recordRenderTime(component.id, renderTime)
+
+    // Sign initial state (versão 1) e liga a renovação: deltas posteriores
+    // (inclusive os do onMount) geram STATE_SIGNATURE throttled.
+    const mountState = component.getSerializableState()
+    const signedState = this.signComponentState(component, componentName, mountState, { version: 1 })
+    this.installSignatureRenewal(component)
+
+    internals(component).emit('STATE_UPDATE', {
+      state: mountState,
+      signedState,
+    })
+
+    // Lifecycle hooks
+    try {
+      internals(component).onConnect()
+    } catch (err) {
+      logSwallowed('onConnect')(err)
+    }
+    try {
+      await internals(component).onMount()
+    } catch (err) {
+      internals(component).emit('ERROR', {
+        action: 'onMount',
+        error: `Mount initialization failed: ${errorMessage(err)}`,
+      })
+    }
+
+    // Re-read state after onMount (hook may have changed it)
+    return { componentId: component.id, initialState: component.getSerializableState(), signedState }
+  }
+
+  /** Uma mudança do estado de um singleton: junta-se à que ainda não saiu, ou abre outra para todas as conexões. */
+  private sendToAll(
+    singleton: LocalSingletonEntry,
+    componentName: string,
+    message: LiveMessage & { payload: { delta: Record<string, unknown> } },
+  ): void {
+    const { instance } = singleton
+    const componentClass = instance.constructor as LiveComponentClass
+    // Sem `deepDiff`, os outros servidores trocam o campo inteiro (`applyRemoteDelta`).
+    const mergeObjects = !this.cluster || componentClass.$options?.deepDiff !== false
+    if (singleton.outgoing?.add(message.payload.delta, mergeObjects)) return
+    singleton.outgoing?.seal()
+
+    const outgoing = new SharedDelta(message, (delta) => {
+      // Quem perdeu a posse não grava nem publica: o que está guardado já é do novo dono.
+      if (!this.cluster || this.singletons.get(componentName) !== singleton) return
+      try {
+        const state = instance.getSerializableState()
+        // Guarda antes de publicar: quem recebe o delta e vai ler o estado já o encontra com a mudança.
+        this.cluster.saveState(instance.id, componentName, state).catch(logSwallowed('cluster.saveState'))
+        this.cluster
+          .saveSingletonState(componentName, this.versioned(componentClass, state))
+          .catch(logSwallowed('cluster.saveSingletonState'))
+        this.cluster.publishDelta(instance.id, componentName, delta).catch(logSwallowed('cluster.publishDelta'))
+      } catch (error) {
+        logSwallowed('cluster.publishDelta')(error)
+      }
+    })
+    singleton.outgoing = outgoing
+    for (const ws of singleton.connections.values()) queuePreSerialized(ws, outgoing)
+    // Conexões já fechadas não esvaziam a fila, e o cluster ficaria sem a mudança.
+    queueMicrotask(() => outgoing.seal())
+  }
+
+  /** Uma operação de posse por vez, e nunca antes de a anterior ter sido devolvida. Devolve como soltar a trava. */
+  private async lockSingleton(name: string): Promise<() => void> {
+    while (this.creatingSingletons.has(name)) await this.creatingSingletons.get(name)
+    let resolve = () => {}
+    const lock = new Promise<void>((done) => {
+      resolve = done
+    })
+    this.creatingSingletons.set(name, lock)
+    await this.releasingSingletons.get(name)
+    return () => {
+      if (this.creatingSingletons.get(name) === lock) this.creatingSingletons.delete(name)
+      resolve()
+    }
+  }
+
+  /**
+   * A posse, ou quem a tem com o estado dele. "Recusada e sem dono" e "dono sem estado" são momentos normais
+   * entre dois servidores: tenta de novo, e nunca devolve isso a quem chamou, que criaria uma instância sem
+   * posse ou mostraria um estado vazio. Só com a trava de `lockSingleton`.
+   *
+   * @param check Lança quando o resultado não serve mais a ninguém. Roda depois de cada espera.
+   */
+  private async acquireSingleton(
+    cluster: IClusterAdapter,
+    name: string,
+    componentClass: LiveComponentClass,
+    componentId: string,
+    check: () => void,
+  ): Promise<AcquiredSingleton> {
+    const stillWanted = () => {
+      if (this.stopped) throw new LiveError('CONNECTION_LOST', 'Server is shutting down')
+      check()
+    }
+    const deadline = Date.now() + ACQUIRE_TIMEOUT_MS
+    const early: EarlyDelta[] = []
+    this.earlyDeltas.set(name, early)
+    try {
+      for (let pause = 5; ; pause = Math.min(pause * 2, 250)) {
+        const claim = await cluster.claimSingleton(name, componentId)
+        if (claim.claimed) {
+          try {
+            stillWanted()
+          } catch (error) {
+            await cluster.releaseSingleton(name).catch(logSwallowed('cluster.release'))
+            throw error
+          }
+          return { claimed: true, recovered: claim.recoveredState }
+        }
+        stillWanted()
+        const owner = await cluster.getSingletonOwner(name)
+        stillWanted()
+        if (owner?.instanceId === cluster.instanceId) {
+          // Com a trava e sem instância aqui, é sobra de uma devolução que falhou. Um proxy para si mesmo não responderia.
+          await cluster.releaseSingleton(name)
+        } else if (owner) {
+          const stored = await cluster.loadState(owner.componentId)
+          stillWanted()
+          if (isRecord(stored?.state)) {
+            // Um delta que o estado já tinha não muda o resultado: ele traz valores, e os que faltam vêm em seguida.
+            for (const { instanceId, componentId: id, delta } of early) {
+              if (instanceId === owner.instanceId && id === owner.componentId) {
+                this.applyRemoteDelta(componentClass, stored.state, delta)
+              }
+            }
+            return { claimed: false, owner, state: stored.state }
+          }
+        }
+        if (Date.now() > deadline) {
+          const why = owner ? 'its state could not be read from its owner' : 'it could not be claimed'
+          throw new LiveError('INTERNAL', `Singleton '${name}' is not available: ${why}`)
+        }
+        await new Promise((resolve) => setTimeout(resolve, pause))
+        stillWanted()
+      }
+    } finally {
+      this.earlyDeltas.delete(name)
+    }
+  }
+
+  /** O estado guardado para quem assume; o de outra versão da classe não serve, e a instância começa do `defaultState`. */
+  private recoveredState(componentClass: LiveComponentClass, saved: unknown): Record<string, unknown> {
+    if (!isRecord(saved)) return {}
+    const { __stateVersion, ...state } = saved
+    return __stateVersion === componentClass.stateVersion ? state : {}
+  }
+
+  /**
+   * Deixa o proxy de `name` apontando para quem tem a posse agora; se ninguém a tem, este servidor assume. Os
+   * clientes ficam com o id que já conhecem. Quem decide é a posse guardada no cluster, nunca uma action que
+   * demorou: ela pode ter rodado, e o dono estar vivo.
+   */
+  private async followOwner(name: string): Promise<void> {
+    const cluster = this.cluster
+    const remote = this.remoteSingletons.get(name)
+    if (!cluster || !remote) return
+    if (remote.connections.size === 0) {
+      this.remoteSingletons.delete(name)
+      return
+    }
+    const sameOwner = async () => {
+      const owner = await cluster.getSingletonOwner(name)
+      return owner?.instanceId === remote.ownerInstanceId && owner.componentId === remote.ownerComponentId
+    }
+    try {
+      if (await sameOwner()) return
+    } catch (error) {
+      // Sem resposta não se sabe se o dono mudou: fica o que há.
+      logSwallowed('cluster.getSingletonOwner')(error)
+      return
+    }
+
+    const unlock = await this.lockSingleton(name)
+    const gone = () => this.remoteSingletons.get(name) !== remote || remote.connections.size === 0
+    let claimed = false
+    try {
+      if (gone() || (await sameOwner())) return
+      const acquired = await this.acquireSingleton(cluster, name, remote.componentClass, remote.componentId, () => {
+        if (gone()) throw new LiveError('CONNECTION_LOST', 'Nobody here uses the singleton anymore')
+      })
+      if (!acquired.claimed) {
+        remote.ownerInstanceId = acquired.owner.instanceId
+        remote.ownerComponentId = acquired.owner.componentId
+        remote.lastState = acquired.state
+        const message = JSON.stringify({
+          type: 'STATE_UPDATE',
+          componentId: remote.componentId,
+          payload: { state: remote.lastState },
+        })
+        for (const ws of remote.connections.values()) sendImmediate(ws, message)
+        return
+      }
+
+      claimed = true
+      const [ws] = remote.connections.values()
+      // Sem nada guardado, a cópia do proxy é o melhor que existe.
+      const state = isRecord(acquired.recovered)
+        ? this.recoveredState(remote.componentClass, acquired.recovered)
+        : remote.lastState
+      await this.createComponent(
+        ws!,
+        name,
+        remote.componentClass,
+        { ...this.definitions.get(name)?.initialState, ...state },
+        {
+          userId: this.trustedUserId(ws!),
+          startTime: Date.now(),
+          clusterSingletonId: remote.componentId,
+          adopt: remote,
+          registered: () => {
+            claimed = false
+            unlock()
+          },
+        },
+      )
+      liveLog(
+        'lifecycle',
+        remote.componentId,
+        `Singleton ${name}: this server took over from ${remote.ownerInstanceId}`,
+      )
+    } catch (error) {
+      if (!isLiveError(error, 'CONNECTION_LOST')) throw error
+    } finally {
+      if (claimed) await cluster.releaseSingleton(name).catch(logSwallowed('cluster.release'))
+      unlock()
+    }
+  }
+
+  private applyRemoteDelta(componentClass: LiveComponentClass, state: Record<string, unknown>, delta: unknown): void {
+    if (!isRecord(delta)) return
+    // O delta de um estado com deepDiff traz só o que mudou dentro de cada campo.
+    if (componentClass.$options?.deepDiff === false) Object.assign(state, delta)
+    else deepAssign(state, delta)
+  }
+
+  /**
+   * A última conexão saiu: guarda o estado e só então devolve a posse, mesmo que guardar falhe. Se a posse já
+   * passou a outro servidor, o que está guardado é dele, e pode estar sob este mesmo id.
+   */
+  private async releaseSingleton(
+    cluster: IClusterAdapter,
+    name: string,
+    componentId: string,
+    finalState: unknown,
+  ): Promise<void> {
+    try {
+      if (await cluster.verifySingletonOwnership(name)) {
+        await cluster.saveSingletonState(name, finalState)
+        await cluster.deleteState(componentId)
+      }
+    } catch (error) {
+      logSwallowed('cluster.saveSingletonState')(error)
+    }
+    try {
+      await cluster.releaseSingleton(name)
+    } catch (error) {
+      logSwallowed('cluster.release')(error)
     }
   }
 
@@ -861,6 +1169,7 @@ export class ComponentRegistry {
       this.trackLists(component, ws, null)
       this.wireBroadcast(component)
 
+      this.startMetrics(component.id, componentName).state = 'active'
       this.components.set(component.id, component)
       this.wsConnections.set(component.id, ws)
       if (options?.room) this.subscribeToRoom(component.id, options.room)
@@ -951,6 +1260,7 @@ export class ComponentRegistry {
     for (const [name, singleton] of this.singletons) {
       if (singleton.instance.id !== componentId) continue
       if (connId && dropUse(singleton.uses, connId, all)) {
+        singleton.outgoing?.seal()
         singleton.connections.delete(connId)
         ws?.data?.components?.delete(componentId)
         const [other] = singleton.connections.values()
@@ -972,14 +1282,14 @@ export class ComponentRegistry {
           logSwallowed('onDisconnect')(err)
         }
         this.cleanupComponent(componentId)
+        // O que os hooks de saída mudaram ainda é publicado por esta instância.
+        singleton.outgoing?.seal()
         this.singletons.delete(name)
-        // Save state to Redis, THEN release claim (must be sequential to avoid race)
         if (this.cluster) {
-          this.cluster
-            .saveSingletonState(name, finalState)
-            .then(() => this.cluster!.releaseSingleton(name))
-            .then(() => this.cluster!.deleteState(componentId))
-            .catch(logSwallowed('cluster.release'))
+          const release = this.releaseSingleton(this.cluster, name, componentId, finalState).finally(() => {
+            if (this.releasingSingletons.get(name) === release) this.releasingSingletons.delete(name)
+          })
+          this.releasingSingletons.set(name, release)
         }
       }
       return true
@@ -1030,10 +1340,16 @@ export class ComponentRegistry {
 
     const run = () => this.runAction(component, action, payload, caller)
     if (!this.wrapAction) return await run()
-    const { componentName, name, publicActions } = component.constructor as LiveComponentClass
-    const allowed = publicActions?.includes(action) || isFieldWrite(component, action, payload)
-    const known = allowed ? action : '(rejected)'
+    const { componentName, name } = component.constructor as LiveComponentClass
+    const known = this.knownAction(component, action, payload)
     return this.wrapAction({ component: componentName || name, action: known }, run)
+  }
+
+  /** O nome vem do navegador: só os que existem chegam às métricas e ao `wrapAction`. */
+  private knownAction(component: AnyLiveComponent | undefined, action: string, payload: unknown): string {
+    if (!component) return '(rejected)'
+    const { publicActions } = component.constructor as LiveComponentClass
+    return publicActions?.includes(action) || isFieldWrite(component, action, payload) ? action : '(rejected)'
   }
 
   private async runAction(
@@ -1337,6 +1653,10 @@ export class ComponentRegistry {
           return null
         }
 
+        case 'SIGNATURE_PATCHES':
+          this.choosePatches(ws, message.componentId, message.payload)
+          return null
+
         case 'CALL_ACTION': {
           // Posse: a mesma resposta de "não existe" para não vazar quais ids existem.
           if (!this.ownsComponent(ws, message.componentId)) {
@@ -1347,22 +1667,19 @@ export class ComponentRegistry {
             auth: ws.data?.authContext || ANONYMOUS_CONTEXT,
           }
           // Check if this action targets a remote singleton (owned by another server)
-          const remoteSingleton = this.findRemoteSingleton(message.componentId)
-          if (remoteSingleton && this.cluster) {
-            const result = await this.forwardToOwner(this.cluster, remoteSingleton, caller, {
-              action: message.action,
-              payload: message.payload,
-            })
-            if (message.expectResponse) return { success: true, result }
+          const { action, payload } = message
+          const forwarded =
+            this.findRemoteSingleton(message.componentId) &&
+            (await this.forwardToOwner(ws, message.componentId, caller, { action, payload }))
+          if (forwarded) {
+            if (message.expectResponse) return { success: true, result: forwarded.result }
             return null
           }
 
           this.recordComponentMetrics(message.componentId, undefined, message.action)
           const actionStart = Date.now()
-          // O nome vem do cliente: só os que existem ganham métricas próprias.
-          const { publicActions } = (this.components.get(message.componentId)?.constructor ??
-            {}) as LiveComponentStatics
-          const metric = publicActions?.includes(message.action) ? message.action : '(rejected)'
+          const component = this.components.get(message.componentId)
+          const metric = this.knownAction(component, message.action, message.payload)
           try {
             const actionResult = await this.executeAction(message.componentId, message.action, message.payload, caller)
             this.performanceMonitor.recordActionTime(message.componentId, metric, Date.now() - actionStart)
@@ -1384,11 +1701,12 @@ export class ComponentRegistry {
             throw new LiveError('REHYDRATION_REQUIRED', `COMPONENT_REHYDRATION_REQUIRED:${message.componentId}`)
           }
           const { property, payload } = message
-          const remote = this.findRemoteSingleton(message.componentId)
-          if (remote && this.cluster) {
-            const caller = { connectionId: ws.data?.connectionId, auth: this.identityOf(ws) }
-            await this.forwardToOwner(this.cluster, remote, caller, { action: '', property, payload: payload.value })
-          } else {
+          const caller = { connectionId: ws.data?.connectionId, auth: this.identityOf(ws) }
+          const write = { action: '', property, payload: payload.value }
+          const forwarded =
+            this.findRemoteSingleton(message.componentId) &&
+            (await this.forwardToOwner(ws, message.componentId, caller, write))
+          if (!forwarded) {
             this.updateProperty(message.componentId, property, payload.value)
           }
           return { success: true }
@@ -1417,26 +1735,45 @@ export class ComponentRegistry {
     }
   }
 
+  /**
+   * Encaminha ao dono do singleton. `null` quando é aqui que a chamada roda, também porque este servidor
+   * acabou de assumir. Confere o dono antes de cada envio; depois dele, só repete o que o dono garante que não
+   * rodou: um timeout não diz isso.
+   */
   private async forwardToOwner(
-    cluster: IClusterAdapter,
-    singleton: RemoteSingletonEntry,
+    ws: GenericWebSocket,
+    componentId: string,
     caller: ActionCaller,
     call: Pick<ClusterActionRequest, 'action' | 'property' | 'payload'>,
-  ): Promise<unknown> {
-    const response = await cluster.forwardAction({
-      ...call,
-      sourceInstanceId: cluster.instanceId,
-      targetInstanceId: singleton.ownerInstanceId,
-      componentId: singleton.componentId,
-      componentName: singleton.componentName,
-      requestId: this._generateId ? this._generateId() : defaultGenerateId(),
-      callerConnectionId: caller.connectionId,
-      callerSession: caller.auth.authenticated ? caller.auth.session : undefined,
-    })
-    if (!response.success) {
-      throw new LiveError(response.code ?? 'ACTION_FAILED', response.error || 'Remote action failed')
+  ): Promise<{ result: unknown } | null> {
+    const cluster = this.cluster
+    const remote = this.findRemoteSingleton(componentId)
+    if (!cluster || !remote) return null
+    const deadline = Date.now() + ACQUIRE_TIMEOUT_MS
+    for (let pause = 5; ; pause = Math.min(pause * 2, 250)) {
+      await this.followOwner(remote.componentName)
+      if (this.components.has(componentId)) return null
+      // Quem só saiu da página pediu antes de sair, e vale. Quem perdeu o acesso enquanto isso, não.
+      if (!this.ownsComponent(ws, componentId) && this.identityOf(ws) !== caller.auth) {
+        throw new LiveError('REHYDRATION_REQUIRED', `COMPONENT_REHYDRATION_REQUIRED:${componentId}`)
+      }
+
+      const response = await cluster.forwardAction({
+        ...call,
+        sourceInstanceId: cluster.instanceId,
+        targetInstanceId: remote.ownerInstanceId,
+        componentId: remote.ownerComponentId,
+        componentName: remote.componentName,
+        requestId: this._generateId ? this._generateId() : defaultGenerateId(),
+        callerConnectionId: caller.connectionId,
+        callerSession: caller.auth.authenticated ? caller.auth.session : undefined,
+      })
+      if (response.success) return { result: response.result }
+      if (!response.notRun || Date.now() > deadline) {
+        throw new LiveError(response.code ?? 'ACTION_FAILED', response.error || 'Remote action failed')
+      }
+      await new Promise((resolve) => setTimeout(resolve, pause))
     }
-    return response.result
   }
 
   cleanupConnection(ws: GenericWebSocket) {
@@ -1547,8 +1884,10 @@ export class ComponentRegistry {
     component: AnyLiveComponent,
     componentName: string,
     state: object,
-    opts: { version?: number; backup?: boolean } = {},
+    opts: { version?: number; backup?: boolean; plain?: boolean } = {},
   ): SignedState {
+    // Assinado por outro caminho: o que o cliente guarda deixa de ser a base dos remendos.
+    if (!opts.plain) this.signedPatches?.forget(component.id)
     const previous = this.signatureMeta.get(component.id)
     const version = opts.version ?? (previous ? previous.version + 1 : 1)
     // Dono: só quem estava logado pode retomar este estado (ver rehydrateComponent). Fica o
@@ -1567,7 +1906,7 @@ export class ComponentRegistry {
         __stateVersion: (component.constructor as LiveComponentClass).stateVersion,
       },
       version,
-      { compress: true, backup: opts.backup ?? true },
+      { compress: !opts.plain, backup: opts.backup ?? true },
     )
     this.signatureMeta.set(component.id, { name: componentName, version, owner })
     this.signatureRenewer.markSigned(component.id)
@@ -1592,10 +1931,56 @@ export class ComponentRegistry {
     const component = this.components.get(componentId)
     const meta = this.signatureMeta.get(componentId)
     if (!component || !meta) return
-    const signedState = this.signComponentState(component, meta.name, component.getSerializableState(), {
-      backup: false,
-    })
-    internals(component).emit('STATE_SIGNATURE', { signedState })
+    const state = component.getSerializableState()
+    const choices = this.signedPatches ? this.patchChoicesOf(component, meta.name) : []
+    if (!this.signedPatches || choices.length === 0 || !choices.every(Boolean)) {
+      const signedState = this.signComponentState(component, meta.name, state, { backup: false })
+      // Comprimido: grande o bastante para um remendo compensar.
+      const offer = signedState.compressed === true && choices.includes(undefined)
+      internals(component).emit('STATE_SIGNATURE', offer ? { signedState, patches: true } : { signedState })
+      return
+    }
+    const signed = this.signComponentState(component, meta.name, state, { backup: false, plain: true })
+    const shared = (component.constructor as LiveComponentClass).singleton === true
+    const ws = this.wsConnections.get(componentId)
+    const owner = shared ? component : (ws?.data?.userId ?? ws)
+    const renewal = this.signedPatches.renew(componentId, owner, signed, () =>
+      this.stateSignature.compressSigned(signed),
+    )
+    internals(component).emit('STATE_SIGNATURE', renewal)
+  }
+
+  /** O que cada conexão que recebe o componente respondeu sobre remendos; `undefined`: ainda nada. */
+  private patchChoicesOf(component: AnyLiveComponent, name: string): (boolean | undefined)[] {
+    const shared = (component.constructor as LiveComponentClass).singleton === true
+    const ws = this.wsConnections.get(component.id)
+    const connections = shared ? [...(this.singletons.get(name)?.connections.values() ?? [])] : ws ? [ws] : []
+    const choices = this.patchChoices.get(component.id)
+    return connections.map((connection) => choices?.get(connection))
+  }
+
+  private choosePatches(
+    ws: GenericWebSocket,
+    componentId: string,
+    { accept, resend }: { accept: boolean; resend?: boolean | undefined },
+  ): void {
+    const component = this.components.get(componentId)
+    const meta = this.signatureMeta.get(componentId)
+    // Sem erro: a resposta pode cruzar com a saída do componente.
+    if (!this.signedPatches || !component || !meta || !this.ownsComponent(ws, componentId)) return
+    let choices = this.patchChoices.get(componentId)
+    if (!choices) this.patchChoices.set(componentId, (choices = new WeakMap()))
+    choices.set(ws, accept)
+    if (!resend) return
+    // Só para quem pediu: num singleton, os outros recebem a deles na próxima renovação.
+    const state = component.getSerializableState()
+    const signedState = this.signComponentState(component, meta.name, state, { backup: false })
+    sendImmediate(ws, JSON.stringify({ type: 'STATE_SIGNATURE', componentId, payload: { signedState } }))
+  }
+
+  /** Quanto se guarda para mandar as renovações como remendo. */
+  get signedPatchUsage(): { components: number; bytes: number } {
+    return this.signedPatches?.usage ?? { components: 0, bytes: 0 }
   }
 
   /** Components with a state signature scheduled and not sent yet. */
@@ -1605,6 +1990,8 @@ export class ComponentRegistry {
 
   private forgetSignedState(componentId: string): void {
     this.signatureRenewer.forget(componentId)
+    this.signedPatches?.forget(componentId)
+    this.patchChoices.delete(componentId)
     this.signatureMeta.delete(componentId)
     this.stateSignature.clearBackups?.(componentId)
   }
@@ -1690,6 +2077,14 @@ export class ComponentRegistry {
     return found
   }
 
+  /** Metadados e métricas de um componente que acabou de nascer, montado ou retomado; saem em `cleanupComponent`. */
+  private startMetrics(componentId: string, componentName: string, version?: string): ComponentMetadata {
+    const metadata = this.createComponentMetadata(componentId, componentName, version)
+    this.metadata.set(componentId, metadata)
+    this.performanceMonitor.initializeComponent(componentId, componentName)
+    return metadata
+  }
+
   private createComponentMetadata(componentId: string, componentName: string, version = '1.0.0'): ComponentMetadata {
     return {
       id: componentId,
@@ -1741,6 +2136,7 @@ export class ComponentRegistry {
   private performHealthChecks(): void {
     // Metade da validade: numa queda, ainda sobra a outra metade para voltar.
     this.signatureRenewer.renewOlderThan(this.stateSignature.maxStateAge / 2)
+    this.signedPatches?.sweep(PATCH_BASE_IDLE_MS)
     for (const [componentId, metadata] of this.metadata) {
       if (!this.components.get(componentId)) continue
       if (metadata.metrics.errorCount > 10) metadata.healthStatus = 'unhealthy'
@@ -1756,6 +2152,8 @@ export class ComponentRegistry {
       } catch (err) {
         logSwallowed('destroy')(err)
       }
+    // Uma action assíncrona ainda pode mudar o estado depois daqui: não há mais o que assinar.
+    if (component) internals(component)[STATE_DELTA_HOOK_KEY] = null
     this.forgetSignedState(componentId)
     this.performanceMonitor.removeComponent(componentId)
     unregisterComponentLogging(componentId)
@@ -1769,8 +2167,11 @@ export class ComponentRegistry {
   }
 
   cleanup(): void {
+    this.stopped = true
     if (this.healthCheckInterval) clearInterval(this.healthCheckInterval)
+    if (this.ownerCheckInterval) clearInterval(this.ownerCheckInterval)
     this.signatureRenewer.stop()
+    for (const { outgoing } of this.singletons.values()) outgoing?.seal()
     this.singletons.clear()
     this.remoteSingletons.clear()
     for (const [componentId] of this.components) this.cleanupComponent(componentId)

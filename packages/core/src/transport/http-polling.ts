@@ -169,6 +169,8 @@ export class HttpPollingHub {
   private readonly maxMessageSize: number
   private readonly getRemoteAddress: (request: Request, socketAddress: string) => string
   private sweeper: ReturnType<typeof setInterval> | null = null
+  /** Depois do closeAll() quem reconecta recebe 503, como no SSE. */
+  private closed = false
 
   constructor(
     private readonly config: Omit<WebSocketConfig, 'path'>,
@@ -235,6 +237,7 @@ export class HttpPollingHub {
 
   /** GET: abre a sessão. O CONNECTION_ESTABLISHED fica na fila para o 1º poll. */
   handleConnect(request: Request, socketAddress = ''): Response {
+    if (this.closed) return refusedConnection(1001)
     const token = randomToken()
     const origin = request.headers.get('origin') ?? undefined
     let closeCode = 0
@@ -291,7 +294,9 @@ export class HttpPollingHub {
     return new Response(null, { status: 204 })
   }
 
+  /** Encerra todas as sessões e não aceita outras (shutdown). */
   closeAll(code = 1001, reason = 'server shutdown'): void {
+    this.closed = true
     for (const socket of Array.from(this.sockets.values())) socket.close(code, reason)
     this.stopSweeper()
   }

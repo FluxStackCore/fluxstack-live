@@ -8,9 +8,11 @@ import type { LiveError } from '../errors'
 let post: (type: string) => Response | Promise<never>
 let opened: number[]
 let posted: string[]
+/** O primeiro poll de cada conexão traz o CONNECTION_ESTABLISHED. */
+let polled = false
 let conn: LiveConnection
 
-const established = '{"type":"CONNECTION_ESTABLISHED","connectionId":"c"}'
+const established = '{"type":"CONNECTION_ESTABLISHED","connectionId":"c","confirmsRoomWrites":true}'
 /** Fica pendente até a conexão ser fechada. */
 const hang = (signal?: AbortSignal | null) =>
   new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))))
@@ -22,8 +24,13 @@ vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     posted.push(type)
     return post(type)
   }
-  if (String(url).endsWith('/poll')) return hang(init.signal)
+  if (String(url).endsWith('/poll')) {
+    if (polled) return hang(init.signal)
+    polled = true
+    return Response.json({ frames: [{ t: established }] })
+  }
   opened.push(Date.now())
+  polled = false
   if (String(url).endsWith('/http')) return Response.json({ token: 't' })
   const head = `event: session\ndata: {"token":"t"}\n\nevent: message\ndata: ${established}\n\n`
   return new Response(
@@ -83,6 +90,32 @@ describe.each(['sse', 'http'] as const)('POST perdido: %s', (transport) => {
     const result = call()
     await wait()
     expect([await result, conn.state.connected, opened.length]).toEqual([expected, true, 1])
+  })
+
+  it.each([
+    [413, 'INVALID_MESSAGE'],
+    [429, 'RATE_LIMITED'],
+  ])('%i: a escrita numa sala que não chegou é recusada ao componente', async (code, expected) => {
+    await connect()
+    const received: unknown[] = []
+    conn.registerComponent('x', (message) => received.push(message))
+    post = () => status(code)
+    expect(conn.sendRoomWrite({ ...clientMessages.roomStateSet('x', 'r', { a: 1 }), requestId: 'w' })).toBe(true)
+    await wait()
+    expect(received).toMatchObject([{ type: 'ERROR', componentId: 'x', requestId: 'w', code: expected }])
+  })
+
+  it('escrita sem resposta: o componente é avisado no prazo, uma vez só', async () => {
+    await connect()
+    const received: unknown[] = []
+    conn.registerComponent('x', (message) => received.push(message))
+    conn.sendRoomWrite({ ...clientMessages.roomStateSet('x', 'r', { a: 1 }), requestId: 'w' })
+    await wait(29_000)
+    expect(received).toEqual([])
+    await wait(1_000)
+    expect(received).toMatchObject([{ type: 'ERROR', requestId: 'w', code: 'TIMEOUT' }])
+    await wait(30_000)
+    expect(received).toHaveLength(1)
   })
 
   it('todo envio falha: as tentativas vão se espaçando', async () => {

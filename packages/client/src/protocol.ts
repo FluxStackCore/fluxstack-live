@@ -92,6 +92,14 @@ export interface RehydratePayload {
   listOps?: boolean | undefined
 }
 
+/** Answer to a `STATE_SIGNATURE` that says `patches: true`. Use `signatureReader`. */
+export interface SignaturePatchesPayload {
+  /** Receive the next signatures as patches, or stop. */
+  accept: boolean
+  /** Send the whole signature now: what this client has cannot be used any more. */
+  resend?: boolean | undefined
+}
+
 type WithComponent = { componentId: string }
 type RoomBase = OutgoingEnvelope & WithComponent & { roomId: string }
 
@@ -103,6 +111,7 @@ export type OutgoingClientMessage =
   | (OutgoingEnvelope & { type: 'COMPONENT_MOUNT'; payload: MountPayload })
   | (OutgoingEnvelope & WithComponent & { type: 'COMPONENT_UNMOUNT' })
   | (OutgoingEnvelope & WithComponent & { type: 'COMPONENT_SYNC' })
+  | (OutgoingEnvelope & WithComponent & { type: 'SIGNATURE_PATCHES'; payload: SignaturePatchesPayload })
   | (OutgoingEnvelope & WithComponent & { type: 'COMPONENT_REHYDRATE'; payload: RehydratePayload })
   | (OutgoingEnvelope & WithComponent & { type: 'CALL_ACTION'; action: string; payload?: unknown })
   | (OutgoingEnvelope & WithComponent & { type: 'PROPERTY_UPDATE'; property: string; payload: { value: unknown } })
@@ -157,6 +166,11 @@ export const clientMessages = {
   /** Asks for the whole state again (it comes as a STATE_UPDATE): a list operation did not fit. */
   sync(componentId: string): OutgoingMessageOf<'COMPONENT_SYNC'> {
     return { type: 'COMPONENT_SYNC', componentId }
+  },
+
+  /** Only after the server offers it, in a `STATE_SIGNATURE`: older servers do not know this message. */
+  signaturePatches(componentId: string, payload: SignaturePatchesPayload): OutgoingMessageOf<'SIGNATURE_PATCHES'> {
+    return { type: 'SIGNATURE_PATCHES', componentId, payload }
   },
 
   /** `payload.component` — o servidor lê `component` (não `componentName`). */
@@ -276,7 +290,8 @@ export function readStateDelta(message: WebSocketResponse): Record<string, unkno
  * `payload.signedState` de `STATE_SIGNATURE` — renovação throttled da
  * assinatura depois de mudanças de estado. Guarde SEMPRE a mais recente: é ela
  * que a re-hidratação deve reenviar (a do mount volta ao estado inicial).
- * `null` se a mensagem não é `STATE_SIGNATURE` ou a forma não bate.
+ * `null` se a mensagem não é `STATE_SIGNATURE` ou a forma não bate. Os remendos
+ * (`payload.patch`) só chegam a quem os aceitou, e são lidos por `signatureReader`.
  */
 export function readStateSignature(message: WebSocketResponse): SignedState | null {
   if (message.type !== 'STATE_SIGNATURE') return null

@@ -2,6 +2,19 @@
 
 Encontrados durante stress test com 1000 clientes simultâneos.
 
+## Situacao hoje (2027-01-01)
+
+As medidas e o codigo citado em "Problemas identificados" sao da epoca do stress test.
+
+| Problema | Hoje |
+|---|---|
+| 1. `JSON.stringify()` por cliente no broadcast | Resolvido: serializa uma vez por evento |
+| 2. Sem batching | Resolvido dentro de um tick, tambem em singletons (#81). Entre actions separadas, nao |
+| 3. Stringify duplicado na validacao do estado da sala | Resolvido |
+| 4. Sem backpressure no outgoing | Resolvido: a conexao e encerrada (1008) acima de 16 MB parados |
+| 5. O(n^2) com room compartilhada | Design: o numero de envios continua sendo membros x eventos |
+| `setState()` com arrays de conteudo igual | Resolvido na maior parte (#82), ver "Otimizacoes pendentes" |
+
 ## Benchmark de referencia (dev server, single-thread)
 
 | Clientes | Room    | Connect | Mount      | Actions    | Total  |
@@ -90,9 +103,20 @@ Com N clientes na mesma sala, cada action causa N-1 broadcasts. Se todos os N cl
 
 ### ✅ 2. Microtask batching de STATE_DELTA (APLICADO)
 
-- `LiveComponent.createStateProxy()` e `setState()` agora acumulam deltas e emitem 1 STATE_DELTA por microtask
+- `WsSendBatcher` junta os deltas do mesmo componente e envia 1 STATE_DELTA por microtask
 - Evita emissoes duplicadas quando multiplas propriedades sao alteradas no mesmo tick sincrono
 - Ex: `this.state.count++; this.state.lastAction = 'x'` agora emite 1 STATE_DELTA com `{count, lastAction}` em vez de 2
+
+- Singletons tambem (#81): 1 mensagem por tick para cada conexao, escrita em JSON uma vez para todas, e no cluster 1 gravacao e 1 publicacao
+
+Uma action que escreve 10 vezes num singleton, servidor Bun e sockets de verdade na mesma maquina:
+
+| Clientes | `ws.send()` | CPU do servidor | Ate todos receberem (mediana) |
+|---|---|---|---|
+| 100 | 1.001 -> 101 | 2,5 ms -> 0,4 ms | 3,9 ms -> 0,9 ms |
+| 1000 | 10.001 -> 1.001 | 29,8 ms -> 3,9 ms | 41,9 ms -> 7,7 ms |
+
+Com uma escrita so o numero de envios e o mesmo, e a CPU sobe de 10 a 15% (a mensagem passa pela fila da conexao).
 
 ### ✅ 3. Reutilizar stringify da validacao (APLICADO)
 
@@ -115,63 +139,43 @@ Com N clientes na mesma sala, cada action causa N-1 broadcasts. Se todos os N cl
 
 **Conclusao:** As otimizacoes de serializacao reduzem CPU por mensagem, mas o gargalo dominante continua sendo o **volume O(n^2) de mensagens**. Com N=1000, cada action gera ~999 chamadas `ws.send()` via RoomEventBus, totalizando ~1M sends. A serializacao representa <5% do tempo total.
 
+### ✅ 5. Broadcast direto na sala (APLICADO)
+
+- `this.$room(...).emit()` e `.setState()` mandam o evento e a mudanca de estado a cada membro, serializados uma vez, sem passar por um handler por componente
+- So cresce com os membros o padrao antigo, em que cada componente ouve o evento e chama `setState()`: N handlers, N diffs e N STATE_DELTA por evento. Quando o dado e da sala, leia o estado da sala no navegador em vez de copia-lo para cada componente
+
+### ✅ 6. Backpressure no outgoing (APLICADO)
+
+- WebSocket (Elysia, Express e Fastify): acima de `MAX_WS_BUFFERED_BYTES` (16 MB) parados para um cliente que nao le, a conexao e encerrada com 1008, e ele volta com o estado inteiro. SSE e HTTP polling encerram do mesmo jeito, com limites proprios
+
+### ✅ 7. Arrays com conteudo igual nao vao de novo (APLICADO, #82)
+
+- `setState({ powerups: [...] })` com o mesmo conteudo nao envia nada, tambem para `[]` e para arrays dentro de objetos. Uma lista com `id` que nao mudou tambem nao gera mais a mensagem vazia (`{"$list":{"len":2}}`)
+- A comparacao e com o texto do ultimo envio, e nao com o estado: alterar um item no lugar e atribuir uma copia continua funcionando
+- O texto comparado e o mesmo que vai na mensagem. Mediana por `setState` com envio, um cliente:
+
+| Lista no topo do estado | Node, muda 1 item | Node, igual | Bun, muda 1 item | Bun, igual | Bytes quando igual |
+|---|---|---|---|---|---|
+| 100 numeros | 0,012 -> 0,013 ms | 0,012 -> 0,012 ms | 0,008 -> 0,005 ms | 0,006 -> 0,003 ms | 367 -> 0 |
+| 10.000 numeros | 0,27 -> 0,28 ms | 0,24 -> 0,24 ms | 0,35 -> 0,16 ms | 0,34 -> 0,14 ms | 48.965 -> 0 |
+| 1.000 objetos sem `id` | 0,41 -> 0,42 ms | 0,42 -> 0,40 ms | 0,46 -> 0,29 ms | 0,46 -> 0,27 ms | 48.858 -> 0 |
+| 10.000 objetos sem `id` | 4,8 -> 5,0 ms | 4,8 -> 5,0 ms | 5,1 -> 3,5 ms | 5,1 -> 3,5 ms | 507.858 (acima de 64 KB, vai sempre) |
+| 10.000 objetos com `id` | 7,4 -> 7,5 ms | 7,4 -> 7,5 ms | 6,4 -> 6,1 ms | 6,3 -> 6,0 ms | 100 -> 0 |
+
+- Num objeto com um array pequeno dentro, o custo a mais e fixo: ate 3 us por mensagem
+- Memoria: o texto de cada array sem `id` ja atribuido depois do mount, ate 64 KB cada. 100 numeros: +0,6 KB por componente; 100 objetos: +4,6 KB
+
 ## Otimizacoes pendentes (ordem de impacto)
 
-### 1. Broadcast direto via RoomEventBus (ALTO - mudanca arquitetural)
+### 1. Deduplicacao entre actions separadas (ALTO)
 
-O padrao atual eh:
-```
-emitRoomEvent('COUNT_CHANGED', data) -> 999 handlers -> cada handler chama setState() -> cada emit('STATE_DELTA')
-```
-Total: 999 chamadas a JSON.stringify + ws.send (uma por componente).
+Quando 10 actions chegam juntas, cada uma e uma mensagem do navegador e um tick do servidor: cada uma envia a sua mudanca a todos os membros. Juntar as de uma janela curta (16 ms, por exemplo) trocaria latencia por volume, e teria de ser uma opcao.
 
-**Alternativa:** O RoomEventBus poderia fazer broadcast direto via WebSocket para todos os membros da sala, sem acionar handlers individuais por componente. Isso eliminaria a necessidade de cada componente emitir seu proprio STATE_DELTA.
+### 2. Arrays iguais que ainda vao (BAIXO)
 
-### 2. Deduplicacao de state updates no mesmo tick (ALTO)
-
-Quando 10 actions chegam no mesmo tick, cada uma dispara 999 broadcasts. Muitos desses broadcasts carregam o mesmo delta final. Um mecanismo de deduplicacao poderia agrupar todos os updates e enviar o estado final uma unica vez.
-
-### 3. setState() trata arrays com conteudo identico como "changed" (ALTO - game use case)
-
-**Arquivo:** `packages/core/src/component/LiveComponent.ts:337-365`
-
-**Problema:** `setState()` usa `!==` (comparacao por referencia) para detectar mudancas. Para primitivos funciona perfeitamente (`5 !== 5` = false). Mas para arrays/objetos, qualquer nova instancia eh tratada como "mudou" mesmo com conteudo identico:
-
-```typescript
-// LiveComponent.setState() - linha atual
-if ((this._state as any)[key] !== (newUpdates as any)[key]) {
-  // SEMPRE true para arrays, mesmo com conteudo igual
-  // [1,2,3] !== [1,2,3] -> true (referencias diferentes)
-}
-```
-
-**Impacto real (battle-tanks):** A 10Hz, o game chama setState com arrays recriados a cada tick. Resultado:
-- `powerups[]` (12 objetos) enviados 10x/s mesmo sem nenhum pickup
-- `bullets[]`, `explosions[]`, `laserBeams[]`, `vampireBeams[]` enviados como `[]` 10x/s quando vazios
-- Cada STATE_DELTA carregava ~1.5KB de dados redundantes por tick por jogador
-
-**Workaround atual (no app):** O `LiveBattleTank` agora faz tracking manual — so inclui arrays no setState quando o conteudo realmente mudou. Funciona, mas todo componente com arrays de alta frequencia precisa reimplementar essa logica.
-
-**Solucao proposta:** Adicionar deep comparison opcional para arrays no setState:
-
-```typescript
-// Opcao A: Shallow array comparison (compara elemento por elemento com ===)
-// Custo: O(n) por array, mas evita serializacao + envio desnecessario
-static stateCompareMode = 'shallow' // 'reference' | 'shallow'
-
-// Opcao B: setStateDelta() explicito (o dev controla o que vai no delta)
-this.setStateDelta({ tanks: snapshot.tanks }) // so envia o que esta no argumento
-
-// Opcao C: Campo-level hint de comparacao
-static stateConfig = {
-  tanks: { compare: 'always' },     // sempre inclui no delta
-  powerups: { compare: 'shallow' }, // compara elemento por elemento
-  count: { compare: 'reference' },  // default atual (===)
-}
-```
-
-A Opcao B (setStateDelta) eh a mais simples: nao muda o comportamento atual, apenas adiciona um metodo onde o dev pode enviar deltas explicitamente sem passar pela comparacao.
-
-### 4. Outgoing backpressure (MEDIO)
-
-Monitorar o buffer de saida do WebSocket e dropar/queuar mensagens se o cliente esta lento. Previne uso excessivo de memoria com clientes lentos.
+- A primeira atribuicao de cada array depois do mount, da retomada ou de alguem entrar num singleton
+- Arrays sem `id`, ou dentro de um objeto, com mais de 64 KB em JSON. Uma lista do topo do estado com `id` nos itens nao tem limite
+- Arrays dentro de um campo cuja mudanca tem mais de 8 objetos, como um mapa de jogadores com o inventario de cada um
+- Num singleton em cluster, o que e publicado aos outros servidores e vai aos clientes deles
+- O estado das salas, que compara arrays por referencia
+- `STATE_SIGNATURE`: a atribuicao de um array igual ainda agenda a renovacao da assinatura, no maximo uma por `renewInterval` (1 s), com o estado inteiro

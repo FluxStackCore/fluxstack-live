@@ -5,7 +5,15 @@
 
 import type { GenericWebSocket } from '../../transport/types'
 import type { ComponentState } from '../../protocol/messages'
-import { assignOwned, computeDeepDiff, isSameValue, registerCopy, toOwned } from '../../utils/deepDiff'
+import {
+  assignOwned,
+  computeDeepDiff,
+  computeRemovals,
+  isPlainObject,
+  isSameValue,
+  registerCopy,
+  toOwned,
+} from '../../utils/deepDiff'
 import { SentLists } from '../../utils/listSync'
 import { sendBinaryImmediate } from '../../transport/WsSendBatcher'
 import { liveWarn } from '../../debug/LiveLogger'
@@ -238,7 +246,8 @@ export class ComponentStateManager<TState = ComponentState> {
 
   /** Emite STATE_DELTA e avisa quem acompanha mudanças (renovação do signedState). */
   private emitDelta(delta: unknown): void {
-    this.emitFn('STATE_DELTA', { delta: this.withListDeltas(delta) })
+    const wire = this.withListDeltas(delta)
+    this.emitFn('STATE_DELTA', this._sentLists?.payload(wire) ?? { delta: wire })
     this.notifyDelta()
   }
 
@@ -252,7 +261,7 @@ export class ComponentStateManager<TState = ComponentState> {
       // O campo deixou de ser lista (`null`, um objeto), ou a lista vai inteira a quem não entende
       // operações: o que estava guardado não é mais o que o navegador tem.
       if (!active || !Array.isArray(value)) {
-        lists.forget(key)
+        lists.dropBase(key)
         continue
       }
       wire ??= { ...delta }
@@ -357,6 +366,19 @@ export class ComponentStateManager<TState = ComponentState> {
     return owned as Partial<TState>
   }
 
+  /** Chaves que existem dentro dos campos atuais e não em `changes`, com `null`. `null` se nenhuma saiu. */
+  private removedKeys(changes: Partial<TState>): Record<string, unknown> | null {
+    let removals: Record<string, unknown> | null = null
+    for (const [key, next] of Object.entries(changes)) {
+      const prev = this.bag[key]
+      const removed = isPlainObject(prev) && isPlainObject(next) ? computeRemovals(prev, next) : null
+      if (!removed) continue
+      removals ??= {}
+      removals[key] = removed
+    }
+    return removals
+  }
+
   sendBinaryDelta(delta: Partial<TState>, encoder: (delta: Partial<TState>) => Uint8Array): void {
     const incoming = delta as Record<string, unknown>
     const changes: Record<string, unknown> = {}
@@ -373,6 +395,7 @@ export class ComponentStateManager<TState = ComponentState> {
     const actualChanges = this.ownChanges(changes as Partial<TState>)
     // Antes de gravar: se o encoder lançar, servidor e navegador continuam iguais.
     const payload = encoder(actualChanges)
+    const removals = this.removedKeys(actualChanges)
     Object.assign(this.bag, actualChanges)
     // Uma troca em JSON destes campos ainda na fila sai antes do quadro binário: não pode virar base.
     for (const key of Object.keys(actualChanges)) this._sentLists?.forget(key)
@@ -400,6 +423,8 @@ export class ComponentStateManager<TState = ComponentState> {
     frame.set(idBytes, 2)
     frame.set(payload, 2 + idBytes.length)
 
+    // O navegador mescla o que o decoder devolve: as chaves que saíram vão antes, num delta JSON.
+    if (removals) this.emitFn('STATE_DELTA', { delta: removals })
     // Os deltas JSON na fila saem antes: atrasados, desfariam este no navegador.
     sendBinaryImmediate(this.ws, frame)
     this.notifyDelta()
@@ -463,7 +488,8 @@ export class ComponentStateManager<TState = ComponentState> {
     for (const key of Object.keys(defaultState ?? {})) {
       if (!forbidden.has(key)) {
         Object.defineProperty(target, key, {
-          get: () => this.bag[key],
+          // Com `recursiveProxy`, quem percebe a mudança de dentro é o proxy que `this.state` devolve.
+          get: this._recursiveProxy ? () => (this._proxyState as Record<string, unknown>)[key] : () => this.bag[key],
           set: (value: unknown) => {
             ;(this._proxyState as Record<string, unknown>)[key] = value
           },

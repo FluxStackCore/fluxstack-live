@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@fluxstack/live": ["../packages/core/src/index.ts"],
+      "ioredis": ["../packages/redis/node_modules/ioredis"]
+    }
+  }
+}

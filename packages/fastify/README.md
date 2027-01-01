@@ -10,7 +10,7 @@ The adapter that connects [`@fluxstack/live`](https://github.com/FluxStackCore/f
 npm install @fluxstack/live @fluxstack/live-fastify fastify @fastify/websocket
 ```
 
-Fastify 4 or newer, `@fastify/websocket` 10 or newer.
+Fastify 4.16 or newer, `@fastify/websocket` 10 or newer.
 
 ## Start
 
@@ -43,6 +43,11 @@ const live = new LiveServer({
 })
 
 await live.start()
+
+// so that app.close() ends the SSE and long-polling clients; the shortcuts below already do this
+app.addHook('preClose', async () => live.closeHttpSessions())
+app.addHook('onClose', () => live.shutdown())
+
 await app.listen({ port: 3000 })
 ```
 
@@ -66,7 +71,7 @@ await app.listen({ port: 3000 })
 
 The `LiveServer` is in `app.liveServer`. If you prefer a function, `const { liveServer } = await fastifyLive(app, options)` does the same.
 
-Both accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `cluster` and `debug`. For a list of classes, wire it by hand as in the first example.
+Both accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `relayRoomEvents`, `shareRoomState`, `cluster` and `debug`. For a list of classes, wire it by hand as in the first example.
 
 ## Links
 

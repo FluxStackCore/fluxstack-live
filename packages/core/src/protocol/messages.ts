@@ -16,6 +16,7 @@ export type LiveMessageType =
   | 'COMPONENT_MOUNT'
   | 'COMPONENT_UNMOUNT'
   | 'COMPONENT_SYNC'
+  | 'SIGNATURE_PATCHES'
   | 'COMPONENT_REHYDRATE'
   | 'COMPONENT_ACTION'
   | 'CALL_ACTION'
@@ -24,7 +25,7 @@ export type LiveMessageType =
   | 'STATE_UPDATE'
   | 'STATE_DELTA'
   | 'STATE_REHYDRATED'
-  // Renovação throttled do signedState (payload: { signedState })
+  // Renovação throttled do signedState (payload: `SignatureRenewal`)
   | 'STATE_SIGNATURE'
   | 'ERROR'
   | 'BROADCAST'
@@ -84,6 +85,13 @@ export interface ClientMessagePayloads {
   }
   COMPONENT_UNMOUNT: unknown
   COMPONENT_SYNC: unknown
+  /** Resposta a um `STATE_SIGNATURE { patches: true }`. */
+  SIGNATURE_PATCHES: {
+    /** Passa a receber (ou deixa de receber) as renovações como remendo. */
+    accept: boolean
+    /** O remendo não encaixou, ou não coube no navegador: manda já a assinatura inteira. */
+    resend?: boolean | undefined
+  }
   COMPONENT_REHYDRATE: {
     component: string
     signedState: SignedState
@@ -141,6 +149,8 @@ export type ClientMessage =
   // O cliente notou que ficou para trás (operação de lista que não encaixa) e pede o estado inteiro.
   | (ClientMessageEnvelope & WithComponent & { type: 'COMPONENT_SYNC'; payload?: unknown })
   | (ClientMessageEnvelope &
+      WithComponent & { type: 'SIGNATURE_PATCHES'; payload: ClientMessagePayloads['SIGNATURE_PATCHES'] })
+  | (ClientMessageEnvelope &
       WithComponent & { type: 'COMPONENT_REHYDRATE'; payload: ClientMessagePayloads['COMPONENT_REHYDRATE'] })
   | (ClientMessageEnvelope & WithComponent & { type: 'CALL_ACTION'; action: string; payload?: unknown })
   | (ClientMessageEnvelope &
@@ -174,7 +184,7 @@ export type ClientMessageOf<K extends ClientMessageType> = Extract<ClientMessage
 
 /** Mensagens que o `ComponentRegistry.handleMessage` processa. */
 export type RegistryClientMessage = ClientMessageOf<
-  'COMPONENT_MOUNT' | 'COMPONENT_UNMOUNT' | 'COMPONENT_SYNC' | 'CALL_ACTION' | 'PROPERTY_UPDATE'
+  'COMPONENT_MOUNT' | 'COMPONENT_UNMOUNT' | 'COMPONENT_SYNC' | 'SIGNATURE_PATCHES' | 'CALL_ACTION' | 'PROPERTY_UPDATE'
 >
 
 // ===== Server → Client Messages =====

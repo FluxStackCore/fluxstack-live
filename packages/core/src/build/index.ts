@@ -209,6 +209,65 @@ function assertStandalone(value: string, before: string, field: string, filePath
   }
 }
 
+/** First position from `i` on that is not whitespace or a comment. */
+function skipBlank(s: string, i: number): number {
+  for (;;) {
+    if (/\s/.test(s[i] ?? '')) i++
+    else if (s.startsWith('//', i) || s.startsWith('/*', i)) i = skipInert(s, i)
+    else return i
+  }
+}
+
+/** Words that come before a type. */
+const TYPE_OPERATORS = new Set(['keyof', 'typeof', 'readonly', 'unique', 'infer', 'abstract', 'new', 'asserts'])
+
+/**
+ * End of the type that starts at `from`. Follows the grammar of types, because no character alone ends
+ * one: a union goes on in the next line, and `)`, `]`, `:` or `+` may come right after.
+ */
+function typeEnd(s: string, from: number): number {
+  let i = skipBlank(s, from)
+  if (s[i] === '|' || s[i] === '&') i = skipBlank(s, i + 1)
+
+  const groupEnd = (open: number) => {
+    const close = findOutside(s, open + 1, (c) => ')]}>'.includes(c))
+    return close === -1 ? s.length : close + 1
+  }
+  if (s[i] === '<') return typeEnd(s, groupEnd(i)) // <T>(x: T) => T
+  if (s[i] === '(') {
+    i = groupEnd(i)
+    const arrow = skipBlank(s, i)
+    if (s.startsWith('=>', arrow)) return typeEnd(s, arrow + 2)
+  } else if (s[i] === '[' || s[i] === '{') i = groupEnd(i)
+  else if (QUOTES.has(s[i] ?? '')) i = skipInert(s, i)
+  else {
+    // A name, a keyword or a number, such as `-1` or `1e-7`.
+    const word = /^-?\s*(?:[\d.]+e[+-]\d+|[\p{ID_Continue}$]*)/iu.exec(s.slice(i))![0]
+    i += word.length
+    const operand = skipBlank(s, i)
+    if (TYPE_OPERATORS.has(word) && /^[\p{ID_Start}$_'"`([{<]/u.test(s.slice(operand))) return typeEnd(s, operand)
+  }
+
+  // Foo.Bar, Foo<X>, X[], X['key'], import('x').Y. A bracket in the next line is not part of the type.
+  for (;;) {
+    const [suffix, last] = /^(?:\s*\.\s*[\p{ID_Continue}$]+|[ \t]*([<[(]))/u.exec(s.slice(i)) ?? []
+    if (!suffix) break
+    i = last ? groupEnd(i + suffix.length - 1) : i + suffix.length
+  }
+
+  const next = skipBlank(s, i)
+  const sameLine = !s.slice(i, next).includes('\n')
+  if (sameLine && /^is\s/.test(s.slice(next))) return typeEnd(s, next + 2)
+  if (sameLine && /^extends\s/.test(s.slice(next))) {
+    const question = skipBlank(s, typeEnd(s, next + 'extends'.length))
+    if (s[question] !== '?') return question
+    const colon = skipBlank(s, typeEnd(s, question + 1))
+    return s[colon] === ':' ? typeEnd(s, colon + 1) : colon
+  }
+  const isUnion = (s[next] === '|' || s[next] === '&') && s[next + 1] !== s[next]
+  return isUnion ? typeEnd(s, next + 1) : i
+}
+
 /**
  * Remove `as <Type>` casts, handling nested generics/brackets.
  *
@@ -235,42 +294,7 @@ function stripAsCasts(s: string): string {
     // Whitespace on both sides guarantees `as` is a standalone token — it
     // cannot be a substring of an identifier like `class` or `wasnt`.
     if (/\s/.test(c) && s.startsWith('as', i + 1) && /\s/.test(s[i + 3] ?? '')) {
-      i += 4 // consume ` as `
-      const stack: string[] = []
-      while (i < s.length) {
-        const cc = s[i]!
-        // Strings inside the type cast (rare, e.g. `as 'literal'`) must be skipped too.
-        if (cc === '"' || cc === "'" || cc === '`') {
-          const q = cc
-          i++
-          while (i < s.length) {
-            if (s[i] === '\\') {
-              i += 2
-              continue
-            }
-            if (s[i] === q) {
-              i++
-              break
-            }
-            i++
-          }
-          continue
-        }
-        if (cc === '{' || cc === '<' || cc === '(') {
-          stack.push(cc === '{' ? '}' : cc === '<' ? '>' : ')')
-          i++
-        } else if (cc === '[' && s[i + 1] === ']') {
-          i += 2
-        } else if (cc === '[') {
-          stack.push(']')
-          i++
-        } else if (stack.length && cc === stack[stack.length - 1]) {
-          stack.pop()
-          i++
-          while (s[i] === '[' && s[i + 1] === ']') i += 2
-        } else if (!stack.length && (cc === ',' || cc === '\n' || cc === '}')) break
-        else i++
-      }
+      i = typeEnd(s, i + 3)
       continue
     }
 

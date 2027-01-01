@@ -103,6 +103,8 @@ doc.onPresence((people) => {
 })
 ```
 
+In a room without a `LiveRoom` class the browser may write: `await room.join()`, then `room.setState({ title })` or `room.title = 'x'`. The value shows at once. If someone else writes the same field at the same moment, everyone ends with the one the server processed last. A write the server refuses is undone, and the error goes to `onError`. Each field is replaced whole: `setState({ cfg: { a: 5 } })` drops the other keys of `cfg`.
+
 ## When an action fails
 
 The promise rejects with a `LiveError`. Decide by the code:
@@ -130,6 +132,7 @@ What the React and Vue packages are made of, for when you write your own binding
 | `RoomManager`                                              | Rooms of a mounted component: `createHandle(roomId)` gives `join`, `leave`, `on` and `emit`                   |
 | `ChunkedUploader`                                          | Sends a file in pieces, with progress: `new ChunkedUploader(componentId, { sendMessageAndWait, onProgress })` |
 | `persistState`, `getPersistedState`, `clearPersistedState` | The signed state kept in `localStorage`, used to continue after a page reload                                 |
+| `signatureReader`                                          | Reads the renewals of the signed state, also as patches (`stateSignature.renewAsPatch` on the server)         |
 
 ## Links
 

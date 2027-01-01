@@ -97,7 +97,14 @@ export { LiveAuthManager } from './auth/LiveAuthManager'
 export { RoomEventBus, createTypedRoomEventBus, type EventHandler, type RoomSubscription } from './rooms/RoomEventBus'
 export { RoomStateManager, createTypedRoomState, type RoomStateData, type RoomInfo } from './rooms/RoomStateManager'
 export { LiveRoomManager } from './rooms/LiveRoomManager'
-export type { IRoomStorageAdapter, IRoomPubSubAdapter } from './rooms/adapters'
+export type {
+  IRoomStorageAdapter,
+  IRoomPubSubAdapter,
+  RoomStateWrite,
+  SharedRoomReply,
+  SharedRoomRequest,
+} from './rooms/adapters'
+export { readSharedRoom } from './rooms/SharedRoom'
 export { InMemoryRoomAdapter } from './rooms/InMemoryRoomAdapter'
 export { LiveRoom } from './rooms/LiveRoom'
 export type {
@@ -139,6 +146,7 @@ export {
 
 // ===== Security =====
 export { StateSignatureManager, type SignedState, type StateSignatureConfig } from './security/StateSignature'
+export type { PatchOp, SignaturePatch, SignatureRenewal } from './security/SignedPatches'
 
 // ===== Performance =====
 export {

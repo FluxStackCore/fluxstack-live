@@ -43,7 +43,8 @@ upload), para sessões que renovam com o uso. O core não chama sozinho: quem sa
 
 **Observar as actions:** `LiveServer({ wrapAction: ({ component, action }, run) => run() })` envolve `ComponentRegistry.executeAction`,
 incluindo a autorização e as chamadas vindas do cluster. O nome que não está em `publicActions` chega como `(rejected)`: vem do navegador
-e, usado como rótulo de métrica, cresceria sem fim.
+e, usado como rótulo de métrica, cresceria sem fim. Um campo liberado em `updatableFields` (`$field`, `$set`) chega como `setValue`; um
+recusado, como `(rejected)`. O `performanceMonitor` usa os mesmos nomes.
 
 **Log:** no core nada chama `console` direto: passa por `debug/log.ts` (`logInfo`, `logWarn`, `logError`), que escreve cada registro numa
 linha, com quebras e controles à mostra (`\n`). Nome de componente, action e sala vêm do navegador, e uma quebra de linha neles forjava
@@ -122,6 +123,34 @@ Arquivos: `component/SignedStateRenewer.ts` (throttle), `ComponentRegistry.ts`
   backups (`backup: false`), e `clearBackups` agora é chamado no cleanup (antes os
   backups vazavam por componente destruído).
 
+#### 1.2.2 Renovação como remendo — `stateSignature.renewAsPatch` (#60)
+
+Desligada por padrão; sem ela nada muda no fio nem no que é guardado. Arquivos: `security/SignedPatches.ts`
+(corte, resumos, cota), `ComponentRegistry.renewSignedState` / `choosePatches`, `client/src/signature.ts`.
+
+1. Quem ainda não respondeu recebe a renovação de sempre com `patches: true`, se o estado assinado é grande o bastante
+   para ter sido comprimido. O cliente responde `SIGNATURE_PATCHES { accept: true }`. Cliente antigo ignora a oferta;
+   servidor antigo nunca a faz, e o cliente novo não manda nada a ele. Num singleton, todos precisam ter aceitado.
+2. O servidor assina o JSON sem compressão, corta o texto pelo conteúdo e guarda resumo e fim de cada pedaço. As
+   renovações seguem comprimidas até o que os remendos teriam poupado somar o tamanho do texto; então vai uma vez
+   `{ signedState, plain: { data, signature } }`, as duas formas do mesmo estado.
+3. Daí em diante vai `{ patch: { base, ops, len, timestamp, version, nonce?, signature } }`. O cliente remonta um
+   `SignedState` comum com `compressed: false`, que todo servidor com o mesmo segredo já aceitava: queda, reload,
+   deploy e troca de servidor não dependem de nada guardado. Uma mudança grande volta à mensagem comprimida.
+
+- **Confiança:** a assinatura é sempre sobre o texto que o servidor montou do estado. Do navegador só se usam dois
+  booleanos, e só de quem é dono do componente. `base` é comparada no cliente: assinatura igual é texto igual.
+- **Remendo que não encaixa:** nada é guardado; o cliente pede a inteira (`resend`) uma vez, e de novo a cada 5 s se
+  ela não vier. Qualquer assinatura por outro caminho (mount, `STATE_UPDATE`, resync) descarta a base no servidor.
+- **`localStorage`:** o texto sem compressão só é gravado se a origem inteira ficar abaixo de 1M de caracteres. Se não
+  entra, vale o comprimido da mesma mensagem. Se um remendo não pôde ser gravado depois, o cliente pede a inteira e não
+  aceita mais remendos nesse componente; até ela chegar (uma ida e volta) o registro é o da renovação anterior.
+- **Limites:** texto até 512 KB em JSON e até metade de `maxMessageSize` (a retomada precisa caber); resumos até 128 KB
+  por usuário, ou por conexão sem login, ou por singleton; soltos ao desmontar, ao cair e após 60 s sem mudança.
+- **Não se aplica** com `encryptionEnabled`: cifrado, o texto muda inteiro a cada vez.
+
+Testes: `__tests__/integration/signature-patches.test.ts` e `signature-screens.test.tsx`.
+
 ### 1.3 `LiveServer` — orquestrador — `server/LiveServer.ts`
 
 ```ts
@@ -133,6 +162,8 @@ const server = new LiveServer({
   rooms: [ChatRoom, CounterRoom],  // fora daqui, a classe só vale a partir do primeiro $room(Classe, id)
   cluster: redisClusterAdapter,    // opcional
   roomPubSub: redisPubSubAdapter,  // opcional
+  relayRoomEvents: true,           // opcional, com roomPubSub: eventos de sala entre servidores (02 §1.6.3)
+  shareRoomState: true,            // opcional, com roomPubSub: estado de sala entre servidores (02 §1.6.4)
   allowedOrigins: [...], debug: true,
 })
 server.useAuth(myAuthProvider)
@@ -146,6 +177,19 @@ Singletons (`static singleton=true`) pertencem a uma instância. Ownership via
 actions ao owner e relaya deltas de volta. Heartbeat verifica ownership antes de
 renovar (proteção split-brain); na perda dispara `onOwnershipLost`. State salvo em
 store compartilhado para failover. (Impl. Redis em `05`.)
+
+**Troca de dono** (`followOwner`): o proxy guarda o id que os seus clientes conhecem (`componentId`) e, à parte, o da
+instância no dono atual (`ownerComponentId`). Quem decide se o dono mudou é a posse guardada, nunca um timeout. Ela é
+conferida antes de encaminhar uma chamada, num mount que encontra o proxy, quando chega um delta de outro dono e a
+cada 5 s. Se outro servidor a tem, o proxy passa a apontar para ele; se ninguém tem, este assume, com o id que os
+clientes já conhecem e as conexões do proxy. Quem perde a posse faz o caminho inverso: a instância vira proxy.
+- Uma chamada já enviada só é repetida se o dono responde `notRun: true` (`ClusterActionResponse`, opcional): recusou
+  antes de executar. Sem ele (dono de versão antiga, adaptador que não o repassa) ninguém repete.
+- `static auth`: as conexões do proxy já passaram por ela neste servidor, e o login que muda continua reavaliando todas.
+  O `$auth` da instância passa a ser o da primeira conexão, como num mount.
+- Não atravessam a troca: `$private` e a `room` dada no mount.
+- Limite: entre perder a posse e o heartbeat perceber (≤ 10 s, só com o dono parado por mais que `singletonTtl`), as
+  actions dos clientes **locais** do dono antigo ainda rodam nele, e o que mudam se perde.
 
 ### 1.5 Upload chunked — `upload/FileUploadManager.ts:15-120`
 

@@ -9,7 +9,7 @@
 //   - ActionSecurityManager: action validation, rate limiting, Zod
 //   - ComponentRoomProxy: $room, $rooms, room events
 
-import { getLiveComponentContext, hasLiveComponentContext } from './context'
+import { getLiveComponentContext, hasLiveComponentContext, takeReservedId } from './context'
 import { generateId as defaultGenerateId } from '../utils/generateId'
 import type { GenericWebSocket } from '../transport/types'
 import type { LiveAuthContext, LiveComponentAuth, LiveActionAuthMap } from '../auth/types'
@@ -409,9 +409,9 @@ export abstract class LiveComponent<
     if (this.ws === ws) await this._roomProxyManager.readmit(roomId)
   }
 
-  /** @internal - A sala comum em que estava fechou, porque o id passou a ser de uma classe. */
-  public _evictedFromRoom(roomId: string): void {
-    this._roomProxyManager.evicted(roomId)
+  /** @internal - A sala em que estava fechou, porque o id passou a ser de uma classe, ou o recusou depois de entrar. */
+  public _evictedFromRoom(roomId: string, reason?: string): void {
+    this._roomProxyManager.evicted(roomId, reason)
   }
 
   /** @internal - Sala pedida pelo navegador para este componente, e não por uma action. */
@@ -480,6 +480,10 @@ export abstract class LiveComponent<
    * Updates internal state (same as setState) then sends the encoder's output
    * as a binary frame: [0x01][idLen:u8][id_bytes:utf8][payload_bytes].
    * Bypasses the JSON batcher — ideal for high-frequency updates.
+   *
+   * The encoder receives each changed field whole. When an object lost keys, a JSON
+   * STATE_DELTA that removes them goes right before the frame: the browser merges
+   * what the decoder returns, and would keep them.
    *
    * On a singleton it behaves like `setState`: the binary frame has a single
    * recipient, and every connected client must receive the change.
@@ -579,6 +583,8 @@ export abstract class LiveComponent<
   // ========================================
 
   private generateId(): string {
+    const reserved = takeReservedId(this.constructor)
+    if (reserved) return reserved
     if (hasLiveComponentContext()) {
       const ctx = getLiveComponentContext()
       if (ctx.generateId) return ctx.generateId()

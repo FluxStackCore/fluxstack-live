@@ -26,6 +26,8 @@ function laneOf(message: ClientMessage): LaneKind {
     // O componente ainda não existe; o id que vem aqui é provisório e se repete.
     case 'COMPONENT_MOUNT':
     case 'COMPONENT_REHYDRATE':
+    // Não mexe no estado: esperar uma action longa só deixaria o cliente mais tempo sem a assinatura dele.
+    case 'SIGNATURE_PATCHES':
       return 'free'
     case 'COMPONENT_UNMOUNT':
       return { lane: message.componentId, last: true }
@@ -190,10 +192,27 @@ export interface LiveServerOptions {
    *  When set, connections from unlisted origins are rejected.
    *  Example: ['https://myapp.com', 'http://localhost:3000'] */
   allowedOrigins?: string[] | undefined
-  /** Optional cross-instance pub/sub adapter for horizontal scaling (e.g. Redis).
-   *  When provided, room events, state changes, and membership are propagated
-   *  across server instances. Without this, rooms are local to the current instance. */
+  /** Optional cross-instance pub/sub adapter (e.g. Redis). When provided, servers share who is in each room
+   *  (`static presence`). Room events, state changes and membership are published, but by themselves do not
+   *  reach the members on other instances: see `relayRoomEvents` and `shareRoomState`. */
   roomPubSub?: IRoomPubSubAdapter | undefined
+  /** With `roomPubSub`: `emit()` in a room also reaches the browsers and the `.on()` handlers on the other servers that
+   *  have this option on. Default: false.
+   *
+   *  `onEvent` runs only where the event was emitted. Each component runs its own `.on()` handlers, on every server.
+   *  Only events cross: for the room state, `memberCount` and `maxMembers` see `shareRoomState`. There is no order
+   *  between events of different servers, and what is sent while the adapter reconnects may be lost. */
+  relayRoomEvents?: boolean | undefined
+  /** With `roomPubSub`: the state and the `meta` of each room are the same on all the servers that have this option on,
+   *  and so are `memberCount`, `maxMembers` and the join and leave notices. Default: false.
+   *
+   *  `setState()` is still synchronous. Writes get their order from the adapter: in the same field the last one wins,
+   *  and items added at the same time to a list are all kept. `onCreate` and `onDestroy` run on every server, but only
+   *  what the first one to open and the last one to close write counts. Joining a room takes one or more round trips,
+   *  and waits up to 2 seconds for an adapter that does not answer.
+   *
+   *  `serverTimeoutMs`: a server silent for this long is taken as dead, and its members stop counting. Default: 30000. */
+  shareRoomState?: boolean | { serverTimeoutMs?: number | undefined } | undefined
   /** Optional cluster adapter for cross-instance component synchronization.
    *  When provided, singleton components are coordinated across instances,
    *  component state is mirrored to a shared store (Redis), and actions on
@@ -262,7 +281,15 @@ export class LiveServer {
 
     // Create all singletons
     this.roomEvents = new RoomEventBus()
-    this.roomManager = new LiveRoomManager(this.roomEvents, options.roomPubSub)
+    this.roomManager = new LiveRoomManager(this.roomEvents, options.roomPubSub, {
+      relayEvents: options.relayRoomEvents,
+      shareState: options.shareRoomState,
+    })
+    for (const option of ['relayRoomEvents', 'shareRoomState'] as const) {
+      if (options[option] && !options.roomPubSub) {
+        logWarn(`[live] ${option} does nothing without roomPubSub: pass an adapter, like RedisRoomAdapter.`)
+      }
+    }
     this.authManager = new LiveAuthManager()
     this.stateSignature = new StateSignatureManager(options.stateSignature)
     this.performanceMonitor = new PerformanceMonitor(options.performance)
@@ -273,8 +300,8 @@ export class LiveServer {
     // Room registry + wire to room manager
     this.roomRegistry = new RoomRegistry()
     this.roomManager.roomRegistry = this.roomRegistry
-    this.roomManager.onEvicted = (componentId, roomId) =>
-      this.registry.getComponent(componentId)?._evictedFromRoom(roomId)
+    this.roomManager.onEvicted = (componentId, roomId, reason) =>
+      this.registry.getComponent(componentId)?._evictedFromRoom(roomId, reason)
     if (options.rooms) {
       for (const roomClass of options.rooms) {
         this.roomRegistry.register(roomClass)
@@ -289,6 +316,7 @@ export class LiveServer {
       generateId: options.generateId,
       wrapAction: options.wrapAction,
       onRefused: options.onRefused,
+      maxMessageSize: options.maxMessageSize,
     })
 
     // Recover connections that dropped outgoing messages to backpressure: the
@@ -448,13 +476,24 @@ export class LiveServer {
   }
 
   /**
+   * End the SSE and long-polling sessions (close code 1001) and refuse new ones with 503.
+   * `shutdown()` already does it. Call it before, when the HTTP server only runs its shutdown
+   * hooks after the responses in progress have ended (Fastify's `onClose`).
+   */
+  closeHttpSessions(): void {
+    this.sseHub?.closeAll()
+    this.httpPollingHub?.closeAll()
+  }
+
+  /**
    * Graceful shutdown.
    */
   async shutdown(): Promise<void> {
     if (this.silenceTimer) clearInterval(this.silenceTimer)
     this.roomManager.closePresence()
-    this.sseHub?.closeAll()
-    this.httpPollingHub?.closeAll()
+    const closing = this.roomManager.closeSharedRooms()
+    if (closing) await closing
+    this.closeHttpSessions()
     this.registry.cleanup()
     this.connectionManager.shutdown()
     this.fileUploadManager.shutdown()
@@ -516,6 +555,8 @@ export class LiveServer {
         type: 'CONNECTION_ESTABLISHED',
         connectionId,
         resumeToken,
+        // O cliente só espera a resposta a um ROOM_STATE_SET de um servidor que a manda.
+        confirmsRoomWrites: true,
       }),
     )
 
@@ -641,7 +682,11 @@ export class LiveServer {
     }
     const str = typeof rawMessage === 'string' ? rawMessage : new TextDecoder().decode(rawMessage as ArrayBuffer)
     if (str.length > maxSize) {
-      sendImmediate(ws, JSON.stringify({ type: 'ERROR', error: 'Message too large', code: 'INVALID_MESSAGE' }))
+      const requestId = refusedRequestId(str)
+      sendImmediate(
+        ws,
+        JSON.stringify({ type: 'ERROR', error: 'Message too large', code: 'INVALID_MESSAGE', requestId }),
+      )
       return
     }
 
@@ -678,6 +723,7 @@ export class LiveServer {
                 type: 'ERROR',
                 error: `JSON nesting too deep (max ${depthLimit})`,
                 code: 'INVALID_MESSAGE',
+                requestId: refusedRequestId(str),
               }),
             )
             return
@@ -1332,7 +1378,24 @@ export class LiveServer {
         }
         // Use the client-facing variant: filters $-prefix + prototype-pollution
         // keys so the client can't inject server-only fields into shared room state.
-        this.roomManager.setRoomStateFromClient(roomId, message.payload.state, componentId)
+        const changes = this.roomManager.setRoomStateFromClient(roomId, message.payload.state, componentId)
+        // Confirma a quem escreveu (o aviso da sala não vai para ele). Sem `await` no meio: o lugar da
+        // resposta na fila da conexão diz quais escritas dos outros vieram antes e quais vieram depois.
+        // Clientes até a 0.13.0 não mandam `requestId` aqui, e não recebem nada.
+        if (message.requestId) {
+          sendImmediate(
+            ws,
+            JSON.stringify({
+              type: 'ROOM_STATE',
+              componentId,
+              roomId,
+              event: '$state:update',
+              data: { state: changes ?? {} },
+              timestamp: Date.now(),
+              requestId: message.requestId,
+            }),
+          )
+        }
         break
       }
       case 'ROOM_STATE_GET': {

@@ -64,6 +64,8 @@ app.use(live(app, { componentsPath: join(import.meta.dirname, 'components') }))
 app.listen(3000)
 ```
 
+The routes answer from where `app.use(live(...))` is. Put CORS, sessions and `express.json()` before it, and your 404 handler or SPA fallback after it: what comes after it does not run for these routes.
+
 Or as a function that hands you the server:
 
 ```ts
@@ -77,7 +79,7 @@ const { httpServer, liveServer } = await expressLive(express(), {
 httpServer.listen(3000)
 ```
 
-They accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `cluster`, `debug` and the options below. For a list of classes, wire it by hand as in the first example.
+They accept `componentsPath`, `wsPath`, `httpPrefix`, `authorizeHttp`, `sse`, `http`, `clientPath`, `roomPubSub`, `relayRoomEvents`, `shareRoomState`, `cluster`, `debug` and the options below. For a list of classes, wire it by hand as in the first example.
 
 ## WebSocket options
 

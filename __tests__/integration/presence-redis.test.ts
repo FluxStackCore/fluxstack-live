@@ -101,7 +101,10 @@ describe.skipIf(!REDIS_UP)('presença com Redis', () => {
     expect(b.people('doc:publica')).toEqual(['eve x1'])
     expect(b.manager.getPresence('doc:vip')).toBeUndefined()
     const keys = await a.redis.keys(`${prefix}*`)
-    expect(keys).toEqual([`${prefix}state:doc:vip`])
-    expect(JSON.parse((await a.redis.get(keys[0]!))!)).toEqual({ text: 'oi' })
+    expect(keys).toEqual([`${prefix}fields:doc:vip`])
+    const { 'f:text': text, ...rest } = await a.redis.hgetall(keys[0]!)
+    expect(text).toBe('"oi"')
+    // O resto é só a marca do servidor que grava.
+    expect(Object.keys(rest)).toEqual([expect.stringMatching(/^w:/)])
   })
 })

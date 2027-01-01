@@ -96,6 +96,27 @@ em O(subs da component) via reverse index. `clearRoom()` por prefixo.
   enviadas como operações (`$list` dentro do `STATE_DELTA`). Servidor antigo ignora.
 - `COMPONENT_SYNC { componentId }` (cliente → servidor): pede o estado inteiro de um componente da
   própria conexão. A resposta é um `STATE_UPDATE` assinado, sem `requestId`.
+- `SIGNATURE_PATCHES { componentId, payload: { accept, resend? } }` (cliente → servidor): resposta a um
+  `STATE_SIGNATURE { signedState, patches: true }`, que só sai com `stateSignature.renewAsPatch`. Sem resposta direta;
+  com `resend`, o servidor manda na hora a assinatura inteira só para quem pediu. Spec 03 §1.2.2.
+
+### 1.6.1.1 Escrita do navegador numa sala (#66)
+
+Só em sala sem classe; numa `LiveRoom`, `ROOM_STATE_SET` é recusado com `ROOM_DENIED`.
+
+- O servidor manda a mudança a todos os membros **menos** quem escreveu. Se o `ROOM_STATE_SET` tem `requestId`, quem
+  escreveu recebe um `ROOM_STATE` com o mesmo `requestId` e o que mudou de fato (`{}` se nada), no lugar da fila da conexão
+  em que a escrita foi atendida: o que chega antes dele é mais velho que a escrita, o que chega depois é mais novo.
+  Uma recusa é um `ERROR` com o `requestId`, também por limite de mensagens, tamanho ou profundidade.
+- `CONNECTION_ESTABLISHED` traz `confirmsRoomWrites: true`. Sem ele (até a 0.13.0), o cliente envia sem `requestId` e dá a
+  escrita por aceita: duas escritas ao mesmo tempo no mesmo campo ainda podem deixar quem escreveu com o valor do outro.
+  Cliente antigo não manda `requestId` e não recebe a resposta.
+- No cliente (`rooms.ts`), cada sala guarda `base` (o que o servidor tem) e as escritas sem resposta; `state` é `base` com
+  elas por cima. A confirmação muda `base`; a recusa só tira a escrita, e o valor volta. `$state:change` diz o que mudou na
+  tela. A resposta é tratada dentro do tratamento da mensagem, nunca por uma promessa: ela perderia o lugar entre as outras.
+- Cada campo escrito é trocado inteiro: `setState({ cfg: { a: 5 } })` tira as outras chaves de `cfg`, no servidor e na tela.
+- Sem resposta em 30 s, a escrita é desfeita com `TIMEOUT`. Numa queda, as escritas sem resposta são esquecidas, e o
+  estado que vem ao entrar de novo na sala vale.
 
 ### 1.6.2 Presença — `RoomPresence.ts` (0.13.0)
 
@@ -122,6 +143,58 @@ limite de tamanho, no Redis nem no que um `onDestroy` salve.
   por membro (31 KB na sala toda); 50 digitando juntos, um quadro de 0,8 KB por membro. Como lista no estado da sala, cada
   uma dessas mudanças mandaria a lista inteira a cada membro: 19 KB em msgpack, 9 MB na sala.
 
+### 1.6.3 Eventos entre servidores — `RoomEventRelay.ts` (#59, primeiro passo)
+
+`relayRoomEvents: true` com `roomPubSub`; desligado por padrão. Um `emit()` chega aos navegadores e aos `.on()` dos membros
+nos outros servidores com a opção ligada, uma vez, na ordem de quem emitiu.
+
+- **Canal próprio:** `$events:class:<sala>` ou `$events:plain:<sala>`, só com `publish`/`subscribe` do adapter. O canal da
+  sala continua igual; nele, um evento chamado `$state:update` se confunde com uma mudança de estado. Nome iniciado por `$`
+  não sai nem é aceito.
+- **`class`/`plain`:** um servidor sem a classe registrada abre o mesmo id como sala comum, onde qualquer um entra e emite.
+  Elas não se ouvem.
+- **`onEvent`** roda só onde o evento foi emitido. Os `.on()` rodam em todos: cada um é de um componente.
+- **Entrada:** espera a assinatura, no máximo 2 s. Recusada, é tentada a cada 5 s enquanto a sala está aberta.
+- **Não faz:** estado e contagem (§1.6.4); ordem entre servidores; entrega do que foi emitido enquanto o Redis reconecta;
+  `emitToRoomMembers` (salas espaciais).
+
+### 1.6.4 Estado entre servidores — `SharedRoom.ts`, `RoomPatch.ts` (#59)
+
+`shareRoomState: true` com `roomPubSub`; desligado por padrão. `state`, `meta`, `memberCount`, `maxMembers`, `$sub:join` e
+`$sub:leave` passam a ser da sala, e não do servidor.
+
+- **Sem dono.** O Redis guarda um log numerado por sala. Cada servidor tem `base` (o log aplicado, em ordem) e `head` (`base`
+  com as escritas daqui ainda sem número por cima); a aplicação lê uma cópia de `head`. É o modelo das escritas do navegador
+  (#66), um nível acima. `setState()` continua síncrono e não há troca de dono quando um servidor cai. A alternativa, um dono
+  por sala, tornaria assíncronos os métodos da sala nos outros servidores.
+- **O que viaja é a operação**, e não o resultado (`RoomPatch`): gravar, tirar, mesclar objeto, lista por `id` (tirar, mudar
+  por campo, inserir no começo, no fim ou depois de um item, ordem) e acrescentar a uma lista sem `id`. Refeita sobre o que
+  outro escreveu, mantém os dois. Campo simples e outras mudanças em lista sem `id`: vale o último. Mudança no que já foi
+  removido é ignorada.
+  - Lista sem `id` que "andou uma casa" só conta como `slice(-n)` se os itens são todos diferentes: em um tabuleiro
+    `[null, null, 'X']` a mesma forma é a última casa mudando.
+- **Determinismo.** Todos aplicam o mesmo log com o mesmo código; por isso a mudança é normalizada como JSON antes de valer
+  aqui. `null` dentro de objeto é remoção, também na primeira gravação.
+- **Um pedido por vez** (`syncSharedRoom`), com tudo o que foi escrito até ali. Cada mudança tem um número por servidor: a
+  repetida depois de uma resposta perdida é pulada. Acima de 256 na espera, as vizinhas se juntam.
+- **Buraco:** mensagem fora da sequência, batimento (um terço de `serverTimeoutMs`) ou volta da conexão pedem o que falta.
+  O Redis perdeu a sala (`lost`): o primeiro a notar a recomeça a partir do que tem, e os outros entram nela com as escritas
+  que esperavam. O id da sala é feito pelo Redis a cada começo: o mesmo `open` repetido depois de uma perda é outra sala.
+- **Entrada em sala com classe:** um pedido antes do `onJoin` traz `meta` e estado, e reserva o lugar de `maxMembers`. Sem
+  resposta em 2 s, entra com as regras daqui e fica em `unchecked`: antes de qualquer coisa dos outros aparecer, sai e entra
+  de novo, e os eventos do relay esperam por isso.
+- **`meta`** é mudado por atribuição: o que mudou é procurado em cada pedido, depois de hooks, de métodos da sala e de
+  `$room(...).meta`. O que não é JSON fica no servidor, com aviso.
+- **`onCreate`** roda em cada servidor depois de carregar a sala; só o primeiro grava, e os outros o esperam (`ready`). O
+  que ele gravou sem o Redis é descartado se a sala já existia. **`onDestroy`**: só o último grava.
+- **`serverOnlyState`** pedido em um servidor vale em todos. Escrita de navegador que entra no log depois disso é ignorada
+  por todos (`client` na mudança).
+- **Nunca para o navegador:** `meta` e as mensagens do log. O canal e a chave têm `class` ou `plain` e não se confundem com
+  nomes que um navegador escolhe; join e leave são campos da mudança, e não nomes de evento.
+- **Não garante:** soma de dois `n + 1` ao mesmo tempo; item de lista gravado pelo navegador, que manda a lista inteira sem
+  ter visto o do outro (como em um servidor só); regra de `onJoin` que lê campo próprio da classe; `onLeave` de quem
+  estava em um servidor morto; o que só um servidor tinha quando o Redis perdeu os dados.
+
 ### 1.7 `WsSendBatcher` — `WsSendBatcher.ts`
 
 Acumula por-WS em `queueMicrotask`. `flushAll` envia JSON array `[msg1,...]` por WS.
@@ -130,6 +203,7 @@ componentId repete; slow-path faz merge recursivo (deep-merge plain, last-write-
 `sendBinaryImmediate` faz `flushOne` inline **antes** do binary para preservar ordem
 (fix #8/#14). Telemetria em `getBatcherStats()`: `droppedBackpressure`, `droppedClosed`,
 `droppedSerializationError` + warning one-shot por conexão.
+O `STATE_DELTA` de um singleton entra nas filas como um `SharedDelta`, um objeto só para todas as conexões (spec 01 §1.7).
 
 ---
 

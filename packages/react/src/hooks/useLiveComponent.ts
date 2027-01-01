@@ -25,6 +25,7 @@ import {
   readBroadcast,
   readErrorMessage,
   applyDelta,
+  signatureReader,
   stateSync,
   readErrorCode,
   isLiveError,
@@ -35,7 +36,6 @@ import {
   readRehydrateResult,
   readStateDelta,
   readStateRehydrated,
-  readStateSignature,
   readStateUpdate,
   toRecord,
 } from '@fluxstack/live-client'
@@ -338,6 +338,7 @@ export function useLiveComponent<
     registerComponent,
     registerBinaryHandler,
     registerRoomBinaryHandler,
+    sendRoomWrite,
     whenAuthSettled,
   } = useLiveComponents()
 
@@ -351,6 +352,10 @@ export function useLiveComponent<
   const mountedRef = useRef(false)
   /** Deve estar montado sempre que houver conexão; `$mount()`, `$unmount()` e a opção `autoMount` mudam. */
   const wantedRef = useRef(autoMount)
+  /** Houve um `$unmount()` e nada montou depois: o próximo mount começa do zero, sem o estado assinado. */
+  const freshRef = useRef(false)
+  /** Mount ou retomada em andamento, enquanto `mountingRef` ou `rehydratingRef`. */
+  const underwayRef = useRef<Promise<void>>(Promise.resolve())
   const mountingRef = useRef(false)
   const rehydratingRef = useRef(false)
   const lastComponentIdRef = useRef<string | null>(null)
@@ -385,11 +390,11 @@ export function useLiveComponent<
   const mountedRoomRef = useRef(room)
   const roomRef = useRef(room)
   roomRef.current = room
-  const rememberSigned = (signed: SignedState) => {
+  const rememberSigned = (signed: SignedState, large = false): boolean => {
     // Já trocou de sala: seria o estado da sala antiga salvo na chave da nova.
-    if (mountedRoomRef.current !== room) return
+    if (mountedRoomRef.current !== room) return true
     latestSignedRef.current = signed
-    persistState(persistEnabled, persistName, signed, room, userId)
+    return persistState(persistEnabled, persistName, signed, room, userId, large)
   }
   const forgetSigned = () => {
     latestSignedRef.current = null
@@ -513,6 +518,7 @@ export function useLiveComponent<
         // salas) ficaria no servidor até a conexão cair.
         if (!hookAliveRef.current || !wantedRef.current) return release(newId)
         setMountFailed(false)
+        freshRef.current = false
         setComponentId(newId)
         lastComponentIdRef.current = newId
         mountedRef.current = true
@@ -531,6 +537,7 @@ export function useLiveComponent<
         throw response ? responseError(response, 'Mount failed') : new Error('Mount failed')
       }
     } catch (err) {
+      if (!wantedRef.current) return
       const failed = toFailure(err)
       setFailure(failed)
       // Pelo texto também: servidores antigos não mandam `code`.
@@ -569,11 +576,15 @@ export function useLiveComponent<
 
   const mountByHand = useCallback(async () => {
     wantedRef.current = true
-    await mount()
+    // Uma retomada abandonada por `$unmount()` monta do zero quando termina (ver `resume`).
+    if (!mountingRef.current && !rehydratingRef.current) underwayRef.current = mount()
+    await underwayRef.current
   }, [mount])
 
   const unmountByHand = useCallback(async () => {
     wantedRef.current = false
+    freshRef.current = true
+    latestSignedRef.current = null
     unmount()
   }, [unmount])
 
@@ -591,12 +602,15 @@ export function useLiveComponent<
   dropForeignStateRef.current = dropForeignState
 
   // ===== Rehydrate =====
-  /** `'retry'`: caiu ou demorou demais; o estado salvo continua bom e a próxima conexão tenta de novo. */
+  /**
+   * `'retry'`: caiu ou demorou demais; o estado salvo continua bom e a próxima conexão tenta de novo.
+   * `false` também quando houve um `$unmount()` no meio: o estado não serve mais.
+   */
   const rehydrate = useCallback(async (): Promise<boolean | 'retry'> => {
     if (!connected || rehydratingRef.current || mountingRef.current || mountedRef.current) return false
 
     mountStartedRef.current = true
-    if (!persistEnabled) return false
+    if (!persistEnabled || freshRef.current) return false
     const persisted = latestSignedRef.current
       ? { signedState: latestSignedRef.current, room, userId }
       : getRehydratableState(persistEnabled, persistName)
@@ -609,6 +623,7 @@ export function useLiveComponent<
       // O servidor só devolve o estado de um usuário logado a uma conexão que já fez login.
       if (whenAuthSettled && !(await whenAuthSettled())) return 'retry'
       if (!hookAliveRef.current) return 'retry'
+      if (freshRef.current) return false
       // O servidor lê `payload.component` (antes ia `componentName` → sempre recusado).
       const response = await sendMessageAndWait(
         clientMessages.rehydrate(lastComponentIdRef.current || instanceId.current, {
@@ -623,9 +638,9 @@ export function useLiveComponent<
 
       const result = response?.success ? readRehydrateResult(response) : null
       if (result) {
-        if (!hookAliveRef.current || !wantedRef.current) {
+        if (!hookAliveRef.current || freshRef.current) {
           release(result.newComponentId)
-          return true
+          return false
         }
         setFailure(null)
         // O estado re-hidratado chega em STATE_REHYDRATED (entregue ao registrar o novo id);
@@ -640,6 +655,7 @@ export function useLiveComponent<
       forgetSigned()
       return false
     } catch (err) {
+      if (freshRef.current) return false
       if (isLiveError(err, 'CONNECTION_LOST') || isLiveError(err, 'NOT_CONNECTED')) return 'retry'
       // Demorou, não recusou: montar do zero agora perderia o estado que ainda vale.
       if (isLiveError(err, 'TIMEOUT')) {
@@ -671,9 +687,13 @@ export function useLiveComponent<
   ])
 
   /** Retoma o estado salvo; sem ele, ou se o servidor o recusar, monta do zero. */
-  const resume = useCallback(async () => {
-    const outcome = await rehydrate()
-    if (outcome === false && hookAliveRef.current && !mountedRef.current) await mount()
+  const resume = useCallback(() => {
+    if (mountingRef.current || rehydratingRef.current) return underwayRef.current
+    const work = async () => {
+      const outcome = await rehydrate()
+      if (outcome === false && hookAliveRef.current && wantedRef.current && !mountedRef.current) await mount()
+    }
+    return (underwayRef.current = work())
   }, [rehydrate, mount])
   resumeFnRef.current = resume
 
@@ -789,6 +809,9 @@ export function useLiveComponent<
     const sync = stateSync(() => {
       sendMessage(clientMessages.sync(componentId)).catch(() => {})
     })
+    const signatures = signatureReader((payload) => {
+      sendMessage(clientMessages.signaturePatches(componentId, payload)).catch(() => {})
+    })
     // Register binary handler if a binaryDecoder is provided. Before registerComponent,
     // which delivers what arrived earlier (read via ref so
     // swapping the decoder does not force re-registration).
@@ -829,6 +852,7 @@ export function useLiveComponent<
             updateState(newState)
             handlersRef.current.onStateChange?.(newState, oldState)
             if (update.signedState) persistSigned(update.signedState)
+            signatures.arrived()
           }
           break
         }
@@ -847,8 +871,7 @@ export function useLiveComponent<
           // Renovação throttled da assinatura (depois de deltas). Persistir a mais
           // recente: a re-hidratação reenvia o que estiver salvo — com a do mount o
           // componente voltaria ao estado inicial.
-          const signed = readStateSignature(message)
-          if (signed) persistSigned(signed)
+          signatures.read(message, latestSignedRef.current, (signed, large) => rememberSignedRef.current(signed, large))
           break
         }
         case 'STATE_REHYDRATED': {
@@ -875,6 +898,10 @@ export function useLiveComponent<
           // O servidor põe `error` no topo; eventos emit('ERROR') trazem em payload.error.
           const errorText = readErrorMessage(message) || 'Unknown error'
           const code = readErrorCode(message)
+          // A recusa de uma escrita numa sala: `onError` já vê o estado desfeito.
+          for (const handler of roomMessageHandlers.current) {
+            handler(message as WebSocketResponse & RoomServerMessage)
+          }
           setFailure({ message: errorText, code })
           if (message.unmounted) dropForeignStateRef.current()
           handlersRef.current.onError?.(errorText, code)
@@ -1008,6 +1035,7 @@ export function useLiveComponent<
       defaultRoom: room,
       sendMessage,
       sendMessageAndWait,
+      sendWrite: sendRoomWrite,
       onMessage: (handler) => {
         roomMessageHandlers.current.add(handler)
         return () => {
@@ -1030,7 +1058,7 @@ export function useLiveComponent<
 
     roomManagerRef.current = manager
     return manager
-  }, [componentId, room, sendMessage, sendMessageAndWait, registerRoomBinaryHandler])
+  }, [componentId, room, sendMessage, sendMessageAndWait, sendRoomWrite, registerRoomBinaryHandler])
 
   useEffect(() => {
     roomManagerRef.current?.setComponentId(componentId)

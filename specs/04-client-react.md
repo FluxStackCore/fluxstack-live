@@ -21,6 +21,8 @@ adiciona os bindings (context + Zustand) e helpers de UI.
   `:117`). Backoff exponencial (min 1s, **max 16s**, com sorteio de 0,5 a 1,5). Listeners de `online` e
   `visibilitychange` resetam `reconnectAttempts=0` e disparam reconexão imediata.
   `disconnect()` manual seta `intentionalClose=true` (bloqueia auto-reconnect).
+  `connect()` pedido pelo app recomeça a contagem e substitui a tentativa agendada (também depois
+  de esgotar `maxReconnectAttempts`); as tentativas automáticas continuam contando (#68).
 - Heartbeat a cada 30s (3 falhas → reconecta).
 - Roteamento de **frames binários**: `0x01` state delta, `0x02`/`0x03` room event/state.
 - **`$auth` deep-frozen no client** (`deepFreezeSession`, depth ≤ 8) para espelhar o

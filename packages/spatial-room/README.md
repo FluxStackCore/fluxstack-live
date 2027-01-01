@@ -92,6 +92,17 @@ export class WorldRoom extends ChunkRoom<{}, {}, WorldEvents> {
 }
 ```
 
+To change one setting, declare only that one. The fields you leave out come from the class you extend:
+
+```ts
+export class FarWorldRoom extends ChunkRoom {
+  static roomName = 'far-world'
+  static spatial = { defaultRange: 2 } // still 3D, with chunks of 16
+}
+```
+
+This goes for any subclass of a room: one that extends `FarWorldRoom` with `static spatial = { cellSize: 32 }` also sees 2 chunks away. A room that extends `SpatialLiveRoom` directly starts from 2D, cells of 100 and range 1.
+
 ## API
 
 ### `SpatialLiveRoom`

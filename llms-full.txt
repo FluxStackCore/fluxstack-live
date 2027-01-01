@@ -167,9 +167,17 @@ interface LiveServerOptions {
    *  When set, connections from unlisted origins are rejected.
    *  Example: ['https://myapp.com', 'http://localhost:3000'] */
   allowedOrigins?: string[]
-  /** Cross-instance pub/sub adapter for horizontal scaling (e.g. Redis).
-   *  Without this, rooms are local to the current instance. */
+  /** Cross-instance pub/sub adapter (e.g. Redis). Servers share who is in each room (`static presence`).
+   *  Events cross instances with `relayRoomEvents`, and the state with `shareRoomState`. */
   roomPubSub?: IRoomPubSubAdapter
+  /** With `roomPubSub`: `emit()` in a room also reaches the browsers and `.on()` handlers on other servers that have
+   *  it on. Default: false. `onEvent` runs only on the emitting server. Does not cover state, memberCount, maxMembers (see `shareRoomState`),
+   *  order between servers, or delivery while Redis reconnects. */
+  relayRoomEvents?: boolean
+  /** With `roomPubSub`: `state`, `meta`, `memberCount`, `maxMembers` and the join and leave notices of a room are the same
+   *  on all servers that have it on. Default: false. `setState()` stays synchronous. `serverTimeoutMs` (default 30000):
+   *  a server silent for this long is taken as dead. Needs an adapter with `syncSharedRoom` and `subscribeSharedRoom`. */
+  shareRoomState?: boolean | { serverTimeoutMs?: number }
   /** Cluster adapter for cross-instance singleton coordination (e.g. Redis).
    *  When provided, singleton components are coordinated across instances. */
   cluster?: IClusterAdapter
@@ -211,6 +219,9 @@ class LiveServer {
 
   /** Start: register WS + HTTP handlers on the transport */
   async start(): Promise<void>
+
+  /** End the SSE and long-polling sessions and refuse new ones; for HTTP servers that wait for them before shutdown() (Fastify's preClose) */
+  closeHttpSessions(): void
 
   /** Graceful shutdown */
   async shutdown(): Promise<void>
@@ -343,7 +354,11 @@ abstract class LiveComponent<
   /** Update state and push delta to all connected clients */
   setState(updates: Partial<TState> | ((prev: TState) => Partial<TState>)): void
 
-  /** Send binary state delta for high-frequency updates (games, real-time viz) */
+  /**
+   * Send binary state delta for high-frequency updates (games, real-time viz).
+   * The encoder receives each changed field whole. Keys removed from an object go
+   * right before the frame, in a JSON STATE_DELTA.
+   */
   sendBinaryDelta(delta: Partial<TState>, encoder: (delta: Partial<TState>) => Uint8Array): void
 
   /** Set a single state value (called by client SET_VALUE messages) */
@@ -390,7 +405,7 @@ abstract class LiveComponent<
 }
 ```
 
-**State direct accessors:** If `defaultState` defines properties, they become directly accessible on the component instance. For example, if `defaultState = { count: 0 }`, then `this.count` is a getter/setter for `this.state.count`. Setting `this.count = 5` automatically calls `setState({ count: 5 })`.
+**State direct accessors:** If `defaultState` defines properties, they become directly accessible on the component instance. For example, if `defaultState = { count: 0 }`, then `this.count` is a getter/setter for `this.state.count`. Setting `this.count = 5` automatically calls `setState({ count: 5 })`. With `static $options = { recursiveProxy: true }`, nested changes are sent in both forms: `this.user.name = 'x'` and `this.state.user.name = 'x'`.
 
 **Reactive proxy state:** `this.state` is a Proxy. Assigning to `this.state.count = 5` inside a method automatically emits a `STATE_DELTA` to clients. Multiple assignments within the same synchronous execution are batched.
 
@@ -506,6 +521,7 @@ interface LiveMessage {
     | 'COMPONENT_MOUNT'      // Mount a component
     | 'COMPONENT_UNMOUNT'    // Unmount a component
     | 'COMPONENT_REHYDRATE'  // Rehydrate from signed state
+    | 'SIGNATURE_PATCHES'    // { accept, resend? }: receive renewed signatures as patches, or stop
     | 'CALL_ACTION'          // Call a server action
     | 'PROPERTY_UPDATE'      // Update a property
     | 'STATE_UPDATE'         // Full state update
@@ -513,7 +529,7 @@ interface LiveMessage {
     | 'ROOM_JOIN'            // Join a room
     | 'ROOM_LEAVE'           // Leave a room
     | 'ROOM_EMIT'            // Emit event to room
-    | 'ROOM_STATE_SET'       // Update room state
+    | 'ROOM_STATE_SET'       // Update room state (with `requestId`, the server confirms what it applied)
     | 'ROOM_STATE_GET'       // Get room state
     | 'FILE_UPLOAD_START'    // Start file upload
     | 'FILE_UPLOAD_CHUNK'    // Send file chunk
@@ -550,7 +566,7 @@ interface WebSocketResponse {
     | 'ERROR'                    // Error message
     | 'AUTH_RESPONSE'            // Auth result
     | 'ROOM_EVENT'               // Room event
-    | 'ROOM_STATE'               // Room state update
+    | 'ROOM_STATE'               // Room state update; with `requestId`, the answer to a ROOM_STATE_SET
     | 'ROOM_SYSTEM'              // Room system event ($sub:join, $sub:leave)
     | 'ROOM_JOINED'              // Room join confirmation
     | 'ROOM_LEFT'                // Room leave confirmation
@@ -723,7 +739,7 @@ High-level room manager used by LiveServer. Manages room membership, state, and 
 
 ```typescript
 class LiveRoomManager {
-  constructor(roomEvents: RoomEventBus, pubsub?: IRoomPubSubAdapter)
+  constructor(roomEvents: RoomEventBus, pubsub?: IRoomPubSubAdapter, options?: { relayEvents?: boolean })
 
   /** Component joins a room. Creates room if it doesn't exist. */
   async joinRoom<TState = Record<string, unknown>>(componentId: string, roomId: string, ws: GenericWebSocket, initialState?: TState, options?: RoomJoinOptions, joinContext?: RoomJoinExtra): Promise<RoomJoinOutcome<TState>>
@@ -737,8 +753,8 @@ class LiveRoomManager {
   /** Emit event to all room members via WebSocket + RoomEventBus + pub/sub */
   emitToRoom(roomId: string, event: string, data: unknown, excludeComponentId?: string): number
 
-  /** Update room state (merge). Broadcasts to members. Enforces MAX_ROOM_STATE_SIZE. */
-  setRoomState(roomId: string, updates: object, excludeComponentId?: string): void
+  /** Update room state (merge). Broadcasts to members. Enforces MAX_ROOM_STATE_SIZE. Returns what changed, or null. */
+  setRoomState(roomId: string, updates: object, excludeComponentId?: string): Record<string, unknown> | null
 
   /** Get room state */
   getRoomState<TState = Record<string, unknown>>(roomId: string): TState
@@ -774,7 +790,19 @@ interface IRoomPubSubAdapter {
   publish(roomId: string, event: string, data: any): Promise<void>
   subscribe(roomId: string, handler: (event: string, data: any) => void): Promise<() => void>
   publishMembership(roomId: string, action: 'join' | 'leave', componentId: string): Promise<void>
-  publishStateChange(roomId: string, updates: any): Promise<void>
+  /** `updates` is the difference sent to the members. `write` is what an adapter that keeps the state must store. */
+  publishStateChange(roomId: string, updates: any, write?: RoomStateWrite): Promise<void>
+  /** Optional. The room closed on this server. */
+  closeRoom?(roomId: string, life: string): Promise<void>
+}
+
+interface RoomStateWrite {
+  /** The top-level fields that changed, whole. `undefined`: removed. Live objects: serialize before the first await. */
+  values: Record<string, unknown>
+  /** The whole state of the room, also live. */
+  state: Record<string, unknown>
+  /** Changes each time the room opens on this server. */
+  life: string
 }
 
 /** Default in-memory adapter (single-instance, no external dependencies) */
@@ -920,6 +948,23 @@ interface StateSignatureConfig {
   maxBackups?: number           // Default: 3
   nonceTTL?: number             // ms. Default: 10 seconds
   renewInterval?: number        // ms. Re-sign + send STATE_SIGNATURE after state changes. 0 disables. Default: 1000
+  renewAsPatch?: boolean        // Send renewals as a patch over the signed text the client has. Default: false
+}
+
+// STATE_SIGNATURE payload. The last two only with renewAsPatch, after the client answers
+// SIGNATURE_PATCHES { accept: true } to an offer (patches: true).
+type SignatureRenewal =
+  | { signedState: SignedState; patches?: true }
+  | { signedState: SignedState; plain: { data: string; signature: string } } // the same state, uncompressed
+  | { patch: SignaturePatch }
+interface SignaturePatch {
+  base: string                          // Signature of the text the ops apply to
+  ops: ([start: number, length: number] | string)[] // Copy from that text, or new text
+  len: number
+  timestamp: number
+  version: number
+  nonce?: string
+  signature: string
 }
 
 interface SignedState {
@@ -1359,6 +1404,7 @@ type RoomHandle<TState = Record<string, unknown>, TEvents extends object = Recor
   emit: <K extends keyof TEvents>(event: K, data: TEvents[K]) => void
   on: <K extends keyof TEvents>(event: K, handler: EventHandler<TEvents[K]>) => Unsubscribe
   onSystem: (event: string, handler: EventHandler) => Unsubscribe
+  /** Shows at once; undone if the server refuses it. Each field is replaced whole */
   setState: (updates: Partial<TState>) => void
   /** Remove all handlers for an event, or for every event when omitted */
   removeAllListeners: (event?: keyof TEvents | string) => void
@@ -1438,12 +1484,29 @@ interface PersistedState {
   lastUpdate: number
 }
 
-function persistState(enabled: boolean, name: string, signedState: unknown, room?: string, userId?: string): void
+/** false: the browser did not save it. large: the uncompressed copy, refused over 1M characters in the origin */
+function persistState(enabled: boolean, name: string, signedState: unknown, room?: string, userId?: string, large?: boolean): boolean
 function getPersistedState(enabled: boolean, name: string): PersistedState | null
 function clearPersistedState(enabled: boolean, name: string): void
 /** signedState ready for COMPONENT_REHYDRATE, or null (drops entries older than maxAge, default 1h) */
 function getRehydratableState(enabled: boolean, name: string, maxAge?: number): { signedState: SignedState; room?: string; userId?: string } | null
 ```
+
+#### Renewed signatures
+
+With `stateSignature.renewAsPatch` on the server, each renewal carries only what changed in the signed text. Trade-off: the record in `localStorage` and the resume message are the uncompressed text, about 4 times larger. Off by default. `LiveComponentHandle`, React and Vue read it with `signatureReader`; your own bindings can too:
+
+```typescript
+function signatureReader(answer: (payload: { accept: boolean; resend?: boolean }) => void): {
+  /** keep() stores the signature and returns false if the browser did not save it */
+  read(message, current: SignedState | null, keep: (signed: SignedState, large: boolean) => boolean): void
+  /** Call it on each mount and on each STATE_UPDATE */
+  arrived(): void
+}
+// answer: (payload) => connection.sendMessage(clientMessages.signaturePatches(componentId, payload))
+```
+
+`readStateSignature(message)` still reads the whole signature, and is enough for a client that never answers the offer.
 
 ---
 
@@ -1716,7 +1779,7 @@ import express from 'express'
 import { createServer } from 'http'
 
 class ExpressTransport implements LiveTransport {
-  constructor(app: Express, httpServer: HttpServer, options?: { maxPayload?: number; perMessageDeflate?: boolean })
+  constructor(app: IRouter, httpServer: HttpServer, options?: { maxPayload?: number; perMessageDeflate?: boolean })
   registerWebSocket(config: WebSocketConfig): void
   registerHttpRoutes(routes: HttpRouteDefinition[]): void
   async shutdown(): Promise<void>
@@ -1728,7 +1791,7 @@ async function expressLive(
   options?: { componentsPath?: string; wsPath?: string; httpPrefix?: string | false; debug?: boolean },
 ): Promise<{ httpServer: HttpServer; liveServer: LiveServer }>
 
-/** Express middleware */
+/** Express middleware. The routes answer from where app.use(live(app)) is: CORS before it, 404 handler after it */
 function live(app: Express, options?: ExpressLiveOptions): LiveMiddlewareResult
 ```
 
@@ -1784,7 +1847,7 @@ await app.listen({ port: 3000 })
 
 ## Redis Adapter
 
-Optional package for horizontal scaling. Provides cross-instance room event propagation and state persistence via Redis pub/sub:
+Optional package for horizontal scaling. Shares room presence between servers, carries room events (with `relayRoomEvents: true`), makes the room state the same on all servers (with `shareRoomState: true`) and keeps the state of each room:
 
 ```typescript
 import { RedisRoomAdapter } from '@fluxstack/live-redis'
@@ -1799,7 +1862,7 @@ interface RedisRoomAdapterOptions {
   subscriber?: Redis
   /** Key prefix for all Redis keys. Default: 'fluxstack:room:' */
   prefix?: string
-  /** Room state TTL in seconds. Default: 86400 (24h). Set to 0 to disable. */
+  /** Room state TTL in seconds, counted from the last change. Default: 86400 (24h). Set to 0 to disable. */
   stateTtl?: number
 }
 
@@ -1810,7 +1873,11 @@ class RedisRoomAdapter implements IRoomPubSubAdapter {
   async publish(roomId: string, event: string, data: unknown): Promise<void>
   async subscribe(roomId: string, handler: (event: string, data: unknown) => void): Promise<() => void>
   async publishMembership(roomId: string, action: 'join' | 'leave', componentId: string): Promise<void>
-  async publishStateChange(roomId: string, updates: unknown): Promise<void>
+  async publishStateChange(roomId: string, updates: unknown, write?: RoomStateWrite): Promise<void>
+  async closeRoom(roomId: string, life: string): Promise<void>
+  // For `shareRoomState`
+  async syncSharedRoom(key: string, request: SharedRoomRequest): Promise<SharedRoomReply>
+  async subscribeSharedRoom(key: string, handler: (message?: string) => void): Promise<() => void>
 
   // Additional utilities
   async getPersistedState<T = Record<string, unknown>>(roomId: string): Promise<T | null>
@@ -1839,9 +1906,23 @@ await server.start()
 
 **How it works:**
 - Each server instance gets a unique `instanceId`
-- Room events, state changes, and membership changes are published to Redis channels
+- Room events, state changes, and membership changes are published to Redis channels. Presence crosses servers; events
+  reach the members on other servers only with `relayRoomEvents: true` in `LiveServer`
+- Room state, `memberCount` and `maxMembers` are of each server unless `shareRoomState: true`
+- With `shareRoomState: true`, Redis orders the changes of each room and every server applies them: servers, browsers and
+  Redis end equal. Concurrent writes: different fields (also nested) both stay; items added to a list are all kept; items
+  with an `id` are merged item by item; the same scalar field, or another change in a list without `id`, last write wins
+  (two concurrent `count + 1` may count one). Use ids unique across servers, never `list.length`. State and `meta` must be JSON
+- `meta` is shared too and never sent to browsers, so `onJoin` rules based on it hold on every server; other class fields
+  stay per server. `onJoin`/`onLeave`/`onEvent` run on the server of the person. `onCreate`/`onDestroy` run on each server,
+  but only the first one to open and the last one to close may write state. Always `await room.join()`
+- Redis down: writes go on and are merged later; joins wait up to 2 s, then go on and are checked again when it is back.
+  A crashed server stops counting after `serverTimeoutMs`, and its `onLeave` does not run
 - Messages from the same instance are filtered out (echo prevention)
-- Room state is persisted in Redis with configurable TTL
+- Room state is persisted in Redis with configurable TTL, each top-level field whole. Nothing reads it by itself: call
+  `getPersistedState(this.id)` in `onCreate` and pass the result to `setState()` to restore a room
+- Without `shareRoomState`, servers that change different fields do not erase each other in what is saved; in the same field the last one wins
+- A room that closed and opens again without restoring replaces what was saved on its first change
 - On shutdown, all subscriptions are cleaned up
 
 ---

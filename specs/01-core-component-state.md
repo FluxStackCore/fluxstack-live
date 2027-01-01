@@ -59,7 +59,7 @@ abstract class LiveComponent<TState, TPrivate> {
 | `roomDeepDiff` | `true` | idem para room state |
 | `deepDiffDepth` | `3` | profundidade máx. da recursão do diff |
 | `serverOnlyRoomState` | `false` | rejeita `ROOM_STATE_SET` vindo do client |
-| `recursiveProxy` | `false` | sincroniza também mutações aninhadas (`this.state.a.b = 1`) |
+| `recursiveProxy` | `false` | sincroniza também mutações aninhadas (`this.state.a.b = 1`, ou `this.a.b = 1`) |
 
 > **Mount e queda:** o mount espera `authorize`, `authorizeRoom` e o cluster. `cleanupConnection` marca a
 > conexão como encerrada, e `assertOpen()` depois de cada um desses awaits abandona o mount (ou a
@@ -98,6 +98,8 @@ A peça mais sutil do sistema, e **já corrigida** (era o bug #7/#8 de abril):
 | `undefined` | **skip** (JSON o removeria) | **skip** |
 | arrays/objetos não-plain | compara por **referência** (`===`) | idem |
 
+Um array novo com o mesmo conteúdo entra no delta, mas sai da mensagem se o navegador já o tem (§1.5.1).
+
 `deepAssign` aplica a inversa.
 
 Atribuir pelo proxy é diferente: `this.state.x = undefined` limpa o campo e envia `{x: null}`; numa chave de
@@ -111,6 +113,10 @@ Guarda contra referência circular via `seen` Set.
 
 > **Footgun documentado:** updates nested têm de ser **objetos completos**. Passar
 > parcial faz os campos ausentes virarem removals. Use spread `{...value}`.
+
+**`sendBinaryDelta`:** o encoder recebe cada campo alterado inteiro, sem `null`. Se um objeto perdeu chaves
+(em qualquer nível), um `STATE_DELTA` em JSON só com as remoções (`computeRemovals`) vai logo antes do quadro
+binário: o navegador faz merge do que o decoder devolve, e elas sobreviveriam.
 
 ### 1.5.1 Listas com `id` viajam como operações (0.13.0) — `utils/listSync.ts`
 
@@ -170,22 +176,37 @@ Cada esquecimento abre uma época nova para aquela lista. Uma troca criada antes
 envio, vai inteira e não vira base: é o caso da troca em JSON seguida de um delta binário no mesmo
 instante.
 
+**Um array que o navegador já tem não vai de novo** (#82), e uma mensagem em que não sobra nada não sai. Uma lista com
+`id` sem operação nenhuma já se sabe igual. Dos outros arrays (sem `id`, ou dentro de um objeto) fica o texto JSON do
+último envio, por lugar no estado (`SentLists.write`), e a comparação é de textos: o que vai no lugar é esse mesmo texto,
+então um array que muda custa o que custava. `Date`, `Map` e instâncias contam pelo que viram em JSON, que é o que o
+navegador recebe. Tudo o que zera a base zera também os textos, e um estado inteiro enviado a alguém zera todos.
+Ainda vai, mesmo igual:
+- a primeira atribuição de cada array depois do mount, da retomada ou de alguém entrar num singleton (não se guarda o
+  que foi no estado inteiro: uma lista que nunca muda continua sem custo);
+- um array de mais de 64 KB em JSON, sem `id` ou dentro de um objeto: a cópia é por componente;
+- arrays dentro de um campo cuja mudança tem mais de 8 objetos (um mapa de jogadores): conferir custaria o dobro do envio;
+- num singleton em cluster, o que é publicado aos outros servidores e vai aos clientes deles. Eles podem ter lido o
+  estado com um item alterado no lugar, que as telas daqui não têm;
+- o estado das salas, e o `STATE_SIGNATURE`.
+
 **Se o navegador sair do passo** (operação que não encaixa: `len` diferente, `order` com id
 desconhecido, campo que lá é `null` ou um objeto), ele mantém o campo como estava e manda
 `COMPONENT_SYNC`; o servidor responde com um `STATE_UPDATE` do estado inteiro. Uma rajada de operações
 que não encaixam gera um pedido só (`stateSync`, no cliente), refeito a cada 5 s até a resposta vir.
 
 **Custo:** um `JSON.stringify` por item a cada troca da lista, e a cópia serializada de cada lista
-que já foi trocada ao menos uma vez (memória da ordem do tamanho da lista, por componente). Lista que
-nunca muda depois do mount não paga nada.
+que já foi trocada ao menos uma vez (memória da ordem do tamanho da lista, por componente). Um array sem `id`
+guarda o seu texto, de no máximo 64 KB. Lista que nunca muda depois do mount não paga nada.
 
 **Fica de fora:** `STATE_SIGNATURE` (o estado assinado inteiro, renovado no máximo uma vez por
-`renewInterval`) passa a ser a maior mensagem de um componente com lista grande. É assunto próprio.
+`renewInterval`) passa a ser a maior mensagem de um componente com lista grande. Ver
+`stateSignature.renewAsPatch` na spec 03 §1.2.2.
 
 Testes: `__tests__/integration/list-ops*.test.ts`: memória, 25.000 rodadas ao acaso na função, os três
 transportes em porta de rede, React e Vue, as regressões da revisão (`list-ops-base`) e um teste ao
 acaso de ponta a ponta (`list-ops-fuzz`), que exige telas iguais ao servidor sem nenhum pedido de
-estado inteiro.
+estado inteiro. Os arrays que não vão de novo: `__tests__/integration/unchanged-arrays.test.ts`.
 
 ### 1.5.2 `static stateVersion` (0.13.0)
 
@@ -231,14 +252,30 @@ emite `STATE_SIGNATURE { signedState }` (versão monotônica por componente). O
 client/react guarda sempre a mais recente e a usa no rehydrate, que então retoma do
 estado atual e não do snapshot do mount. Mount, rehydrate (`version+1`), resync e
 entrada em singleton também abrem a janela. Modelo de ameaça: spec 03 §1.2.1.
-No cluster: pré-gera o ID, `claimSingleton` atômico, fallback para remote proxy.
+No cluster: pré-gera o ID e chama `acquireSingleton`, que devolve a posse (com o estado recuperado) **ou** o dono com o
+estado dele, e nada além disso: "recusada e sem dono" e "dono sem estado" são momentos normais entre servidores, e ele
+tenta de novo por até 5 s antes de o mount falhar. Uma operação de posse por vez (`lockSingleton`), que também espera a
+devolução em curso neste servidor. Deltas que chegam enquanto o estado é lido são aplicados sobre ele.
+A instância já nasce com o ID da posse (`withReservedId`, lido em `generateId()`): salas em que o construtor ou um campo
+da classe entra são registradas com o ID que o navegador conhece.
 
 ### 1.7 Singletons — `EMIT_OVERRIDE_KEY` — `ComponentRegistry.ts:400-425`
 
-Singletons têm uma função `[EMIT_OVERRIDE_KEY]` que substitui o `emit` padrão:
-envia `STATE_DELTA` para **todas** as conexões locais (`singleton.connections` Map)
-e depois `cluster.publishDelta` se habilitado. Permite que todos os clients de um
-singleton vejam updates sem precisar de room.
+Singletons têm uma função `[EMIT_OVERRIDE_KEY]` que substitui o `emit` padrão: a mensagem vai para **todas** as
+conexões locais (`singleton.connections` Map). Permite que todos os clients de um singleton vejam updates sem precisar
+de room.
+
+**As mudanças do mesmo tick saem juntas**, como num componente comum. O `STATE_DELTA` é um `SharedDelta`
+(`WsSendBatcher.ts`): o mesmo objeto entra na fila de cada conexão, recebe as mudanças seguintes e vira JSON uma vez, para
+todas, quando a primeira o envia. Vale o valor do fim do tick, e não o do instante da atribuição.
+- A mensagem fecha (`seal`) antes de qualquer outra do singleton (`ERROR`, `STATE_SIGNATURE`, um `emit` próprio) e antes
+  de uma conexão entrar ou sair. Quem entra já a tem no estado inteiro, e as operações de lista são as mesmas para todos.
+- Com cluster, fechar faz um `saveState`, um `saveSingletonState` e um `publishDelta`, nesta ordem. Uma microtask própria a
+  fecha mesmo sem conexão aberta. Quem perdeu a posse com uma mudança pendente não a grava nem publica: os clientes
+  daqui passam ao estado do novo dono.
+- Com cluster e `deepDiff: false`, duas trocas do mesmo objeto são duas mensagens: os outros servidores trocam o campo
+  inteiro, e juntá-las traria de volta chaves removidas.
+- Um valor que não vira JSON (BigInt, referência circular) é procurado na atribuição (`assertJson`), e a action falha.
 
 ### 1.7.1 `registry.publicSingletonState(nome)` (0.13.0)
 

@@ -43,7 +43,8 @@ export interface RedisClusterAdapterOptions {
   /** Singleton claim TTL in seconds. Defaults to 30.
    *  Must be greater than heartbeat interval. */
   singletonTtl?: number
-  /** Heartbeat interval in ms for renewing singleton claims. Defaults to 10000 (10s). */
+  /** Heartbeat interval in ms for renewing singleton claims and their state. Defaults to 10000 (10s),
+   *  or a third of `stateTtl` when that is shorter. */
   heartbeatInterval?: number
   /** Action forwarding timeout in ms. Defaults to 5000 (5s). */
   actionTimeout?: number
@@ -70,6 +71,12 @@ interface PendingAction {
   timeout: ReturnType<typeof setTimeout>
 }
 
+/** Apaga a posse só se ela começa com o valor dado: a de outra instância, que assumiu nesse meio-tempo, fica. */
+const DELETE_CLAIM = `
+local claim = redis.call('get', KEYS[1])
+if claim and string.sub(claim, 1, #ARGV[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end
+return 0`
+
 export class RedisClusterAdapter implements IClusterAdapter {
   public readonly instanceId: string
 
@@ -82,6 +89,8 @@ export class RedisClusterAdapter implements IClusterAdapter {
   private actionTimeoutMs: number
 
   private ownedSingletons = new Map<string, string>() // componentName → componentId
+  /** Último estado dos singletons daqui, por chave, para regravar o que sumiu do Redis ou não chegou a ele. */
+  private savedStates = new Map<string, { json: string; stored: boolean }>()
   private pendingActions = new Map<string, PendingAction>() // requestId → PendingAction
   private deltaHandler: ClusterDeltaHandler | null = null
   private actionHandler: ((req: ClusterActionRequest) => Promise<ClusterActionResponse>) | null = null
@@ -131,12 +140,16 @@ export class RedisClusterAdapter implements IClusterAdapter {
       instanceId: this.instanceId,
       updatedAt: Date.now(),
     }
-    const key = this.stateKey(componentId)
-    if (this.stateTtl > 0) {
-      await this.redis.set(key, JSON.stringify(data), 'EX', this.stateTtl)
-    } else {
-      await this.redis.set(key, JSON.stringify(data))
-    }
+    const owned = [...this.ownedSingletons.values()].includes(componentId)
+    await this.writeState(this.stateKey(componentId), JSON.stringify(data), owned)
+  }
+
+  private async writeState(key: string, json: string, owned: boolean): Promise<void> {
+    const saved = { json, stored: false }
+    if (owned) this.savedStates.set(key, saved)
+    if (this.stateTtl > 0) await this.redis.set(key, json, 'EX', this.stateTtl)
+    else await this.redis.set(key, json)
+    saved.stored = true
   }
 
   async loadState(componentId: string): Promise<ClusterComponentState | null> {
@@ -150,6 +163,7 @@ export class RedisClusterAdapter implements IClusterAdapter {
   }
 
   async deleteState(componentId: string): Promise<void> {
+    this.savedStates.delete(this.stateKey(componentId))
     await this.redis.del(this.stateKey(componentId))
   }
 
@@ -187,9 +201,15 @@ export class RedisClusterAdapter implements IClusterAdapter {
     const result = await this.redis.set(key, value, 'EX', this.singletonTtl, 'NX')
     if (result === 'OK') {
       this.ownedSingletons.set(componentName, componentId)
-      // Failover recovery: load previous singleton state (survives owner crash + claim expiry)
-      const recoveredState = await this.loadSingletonState(componentName)
-      return { claimed: true, recoveredState: recoveredState ?? undefined }
+      try {
+        // Failover recovery: load previous singleton state (survives owner crash + claim expiry)
+        const recoveredState = await this.loadSingletonState(componentName)
+        return { claimed: true, recoveredState: recoveredState ?? undefined }
+      } catch (error) {
+        // Quem chamou não sabe que tem a posse: sem devolver, o heartbeat a renovaria para sempre.
+        await this.releaseSingleton(componentName).catch(() => {})
+        throw error
+      }
     }
     return { claimed: false }
   }
@@ -203,8 +223,19 @@ export class RedisClusterAdapter implements IClusterAdapter {
   }
 
   async releaseSingleton(componentName: string): Promise<void> {
+    this.forgetSingleton(componentName)
+    await this.deleteClaim(componentName)
+  }
+
+  private forgetSingleton(componentName: string): void {
+    const componentId = this.ownedSingletons.get(componentName)
     this.ownedSingletons.delete(componentName)
-    await this.redis.del(this.singletonKey(componentName))
+    this.savedStates.delete(this.singletonStateKey(componentName))
+    if (componentId) this.savedStates.delete(this.stateKey(componentId))
+  }
+
+  private async deleteClaim(componentName: string, startsWith = `${this.instanceId}:`): Promise<void> {
+    await this.redis.eval(DELETE_CLAIM, 1, this.singletonKey(componentName), startsWith)
   }
 
   async verifySingletonOwnership(componentName: string): Promise<boolean> {
@@ -219,13 +250,8 @@ export class RedisClusterAdapter implements IClusterAdapter {
   }
 
   async saveSingletonState(componentName: string, state: unknown): Promise<void> {
-    const key = this.singletonStateKey(componentName)
-    const data = JSON.stringify({ state, updatedAt: Date.now() })
-    if (this.stateTtl > 0) {
-      await this.redis.set(key, data, 'EX', this.stateTtl)
-    } else {
-      await this.redis.set(key, data)
-    }
+    const json = JSON.stringify({ state, updatedAt: Date.now() })
+    await this.writeState(this.singletonStateKey(componentName), json, this.ownedSingletons.has(componentName))
   }
 
   async loadSingletonState(componentName: string): Promise<unknown> {
@@ -303,8 +329,9 @@ export class RedisClusterAdapter implements IClusterAdapter {
       }
     })
 
-    // Start heartbeat for singleton claims
-    this.heartbeatInterval = setInterval(() => this.renewSingletonClaims(), this.heartbeatMs)
+    // Start heartbeat for singleton claims. O estado é renovado junto: o intervalo tem de caber na validade dele.
+    const interval = this.stateTtl > 0 ? Math.min(this.heartbeatMs, (this.stateTtl * 1000) / 3) : this.heartbeatMs
+    this.heartbeatInterval = setInterval(() => this.renewSingletonClaims(), interval)
   }
 
   async shutdown(): Promise<void> {
@@ -316,9 +343,10 @@ export class RedisClusterAdapter implements IClusterAdapter {
 
     // Release all singleton claims
     for (const [name] of this.ownedSingletons) {
-      await this.redis.del(this.singletonKey(name)).catch(() => {})
+      await this.deleteClaim(name).catch(() => {})
     }
     this.ownedSingletons.clear()
+    this.savedStates.clear()
 
     // Reject all pending actions
     for (const [, pending] of this.pendingActions) {
@@ -389,27 +417,44 @@ export class RedisClusterAdapter implements IClusterAdapter {
     pending.resolve(msg.response)
   }
 
+  /** Sem isto o estado de um singleton parado venceria com o dono vivo, e quem chega por outro servidor não o teria. */
+  private async renewState(name: string, componentId: string): Promise<void> {
+    for (const key of [this.stateKey(componentId), this.singletonStateKey(name)]) {
+      const found = this.stateTtl > 0 ? await this.redis.expire(key, this.stateTtl) : await this.redis.exists(key)
+      const saved = this.savedStates.get(key)
+      if (saved && (found === 0 || !saved.stored)) await this.writeState(key, saved.json, true)
+    }
+  }
+
   private async renewSingletonClaims(): Promise<void> {
     for (const [name, componentId] of this.ownedSingletons) {
       try {
         // Verify we still own before renewing (split-brain protection)
         const raw = await this.redis.get(this.singletonKey(name))
         const expectedValue = `${this.instanceId}:${componentId}`
+        const released = () => this.ownedSingletons.get(name) !== componentId
+        if (released()) continue
 
         if (raw === null) {
           // Claim expired or was deleted — try to re-claim
           const reclaimed = await this.redis.set(this.singletonKey(name), expectedValue, 'EX', this.singletonTtl, 'NX')
-          if (reclaimed !== 'OK') {
+          if (released()) {
+            // Devolvida durante a retomada: ninguém mais a renovaria nem devolveria.
+            if (reclaimed === 'OK') await this.deleteClaim(name, expectedValue)
+          } else if (reclaimed !== 'OK') {
             // Another instance claimed it — we lost ownership
-            this.ownedSingletons.delete(name)
+            this.forgetSingleton(name)
             this.ownershipLostHandler?.(name)
+          } else {
+            await this.renewState(name, componentId)
           }
         } else if (raw === expectedValue) {
           // Still ours — renew TTL
           await this.redis.expire(this.singletonKey(name), this.singletonTtl)
+          await this.renewState(name, componentId)
         } else {
           // Someone else owns it — we lost ownership (split-brain detected)
-          this.ownedSingletons.delete(name)
+          this.forgetSingleton(name)
           this.ownershipLostHandler?.(name)
         }
       } catch {

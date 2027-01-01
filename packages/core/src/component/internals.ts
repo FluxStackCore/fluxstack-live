@@ -11,7 +11,7 @@ import type { ComponentStateManager } from './managers/ComponentStateManager'
 
 /** @internal Visão "de dentro" de um LiveComponent (membros protegidos/readonly). */
 export interface LiveComponentInternals {
-  /** Gravável só pelo registry (troca pelo id do claim de singleton no cluster). */
+  /** Gravável só pelo registry (o id do claim, em quem tem a forma sem estender `LiveComponent`). */
   id: string
   /** Ausente num componente que não estende `LiveComponent` (o registry aceita quem tem a mesma forma). */
   _stateManager?: Pick<ComponentStateManager, 'trackLists' | 'forgetSentList' | 'forgetSentLists' | 'checkSentLists'>

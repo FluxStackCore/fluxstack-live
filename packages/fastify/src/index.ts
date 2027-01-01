@@ -24,9 +24,11 @@
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { WebSocket as WsWebSocket } from 'ws'
-import { handleNodeWithFetch, MAX_WS_BUFFERED_BYTES } from '@fluxstack/live'
+import { nodeToFetchRequest, MAX_WS_BUFFERED_BYTES } from '@fluxstack/live'
 import { readFileSync, existsSync } from 'fs'
-import { fileURLToPath } from 'url'
+import { Readable } from 'stream'
+import type { ReadableStream as NodeReadableStream } from 'stream/web'
+import { createRequire } from 'module'
 import type {
   LiveTransport,
   WebSocketConfig,
@@ -43,8 +45,15 @@ export interface FastifyTransportOptions {
   perMessageDeflate?: boolean
 }
 
+/** Quanto um cliente que parou de ler pode segurar o `app.close()`. */
+const CLOSE_GRACE_MS = 2000
+
 export class FastifyTransport implements LiveTransport {
   private app: FastifyInstance
+  /** Respostas das rotas cruas em andamento: streams SSE e polls em espera, sobretudo. */
+  private readonly responses = new Set<FastifyReply['raw']>()
+  private watchingClose = false
+  private closing = false
 
   constructor(app: FastifyInstance, _options: FastifyTransportOptions = {}) {
     this.app = app
@@ -98,30 +107,89 @@ export class FastifyTransport implements LiveTransport {
    * Rotas Fetch (Request/Response) — usadas pelo transporte SSE.
    * Registradas num escopo encapsulado cujo parser de corpo NÃO consome o
    * stream: a ponte lê o corpo cru (JSON ou binário) direto de `req.raw`.
+   *
+   * Quem responde é o Fastify, e não `reply.raw`: assim valem os headers que os hooks põem no
+   * reply (CORS, cookies), inclusive em `onSend`.
    */
   registerRawRoutes(routes: RawHttpRoute[]): void {
+    this.watchClose()
     this.app.register(async (scope: FastifyInstance) => {
       scope.removeAllContentTypeParsers()
       scope.addContentTypeParser(
         '*',
         (_req: unknown, _payload: unknown, done: (err: Error | null, body?: unknown) => void) => done(null),
       )
+      const own = new WeakMap<FastifyReply, Headers>()
+      // O onSend da rota é o último a rodar: um padrão posto num hook (ex.: Cache-Control) não troca
+      // os headers de que o stream depende.
+      const onSend = async (_req: FastifyRequest, reply: FastifyReply) => {
+        const headers = own.get(reply)
+        if (headers) setHeaders(reply, headers)
+        if (this.closing) reply.header('connection', 'close')
+      }
       for (const route of routes) {
         const handler = async (req: FastifyRequest, reply: FastifyReply) => {
-          reply.hijack()
+          this.track(reply.raw)
+          let response: Response
           try {
-            await handleNodeWithFetch(req.raw, reply.raw, (request) => route.handler(request, req.ip))
+            response = await route.handler(await nodeToFetchRequest(req.raw), req.ip)
           } catch (error: unknown) {
-            if (!reply.raw.headersSent) {
-              reply.raw.writeHead(500, { 'Content-Type': 'application/json' })
-              reply.raw.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
-            }
+            return reply
+              .code(500)
+              .header('Content-Type', 'application/json')
+              .send(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
           }
+          if (reply.raw.destroyed) {
+            // O cliente saiu enquanto um hook ou o handler esperava: o 'close' já passou.
+            await response.body?.cancel()
+            return reply.hijack()
+          }
+          own.set(reply, response.headers)
+          reply.code(response.status)
+          setHeaders(reply, response.headers)
+          if (!response.body) return reply.send()
+
+          const body = Readable.fromWeb(response.body as NodeReadableStream)
+          // O Fastify só encerra o stream que ele próprio escreve. Num HEAD, que descarta o corpo,
+          // a sessão SSE ficaria aberta sem ninguém do outro lado.
+          reply.raw.once('close', () => body.destroy())
+          return reply.send(body)
         }
-        if (route.method === 'GET') scope.get(route.path, handler)
-        else scope.post(route.path, handler)
+        if (route.method === 'GET') scope.get(route.path, { onSend }, handler)
+        else scope.post(route.path, { onSend }, handler)
       }
     })
+  }
+
+  /**
+   * O Fastify só roda `onClose` depois que o servidor HTTP fechou, e ele espera estas respostas.
+   * Terminar o stream não basta: a conexão keep-alive seguraria o close() até o `keepAliveTimeout`,
+   * e um cliente que parou de ler nunca deixa a resposta terminar.
+   */
+  private watchClose(): void {
+    if (this.watchingClose) return
+    this.watchingClose = true
+    this.app.addHook('preClose', async () => {
+      this.closing = true
+      for (const res of this.responses) this.release(res)
+    })
+  }
+
+  private track(res: FastifyReply['raw']): void {
+    if (res.destroyed) return // o cliente saiu antes do handler: o 'close' já passou
+    this.responses.add(res)
+    res.once('close', () => this.responses.delete(res))
+    // Passou pela checagem do Fastify antes do close() (ex.: esperava um hook assíncrono).
+    if (this.closing) this.release(res)
+  }
+
+  private release(res: FastifyReply['raw']): void {
+    const giveUp = setTimeout(() => res.destroy(), CLOSE_GRACE_MS)
+    giveUp.unref()
+    res.once('close', () => clearTimeout(giveUp))
+    // No HTTP/2 a conexão é de várias respostas, e quem a fecha é o Fastify. O socket do `app.inject()`
+    // não tem destroySoon().
+    if (res.req.httpVersionMajor === 1) res.once('finish', () => res.req.socket.destroySoon?.())
   }
 
   registerHttpRoutes(routes: HttpRouteDefinition[]): void {
@@ -168,6 +236,10 @@ export class FastifyTransport implements LiveTransport {
   async shutdown(): Promise<void> {
     // Fastify handles WebSocket cleanup via @fastify/websocket on close
   }
+}
+
+function setHeaders(reply: FastifyReply, headers: Headers): void {
+  headers.forEach((value, name) => void reply.header(name, value))
 }
 
 /**
@@ -229,6 +301,10 @@ export interface FastifyLiveOptions extends FastifyTransportOptions {
   clientPath?: string | false
   /** Optional cross-instance pub/sub adapter for horizontal room scaling (e.g. RedisRoomAdapter). */
   roomPubSub?: import('@fluxstack/live').LiveServerOptions['roomPubSub']
+  /** With `roomPubSub`: room events reach the members on other servers. Defaults to false. */
+  relayRoomEvents?: import('@fluxstack/live').LiveServerOptions['relayRoomEvents']
+  /** With `roomPubSub`: room state and member count are the same on all servers. Defaults to false. */
+  shareRoomState?: import('@fluxstack/live').LiveServerOptions['shareRoomState']
   /** Optional cluster adapter for cross-instance singleton coordination (e.g. RedisClusterAdapter). */
   cluster?: import('@fluxstack/live').LiveServerOptions['cluster']
 }
@@ -238,7 +314,8 @@ export interface FastifyLiveOptions extends FastifyTransportOptions {
  */
 function resolveClientBundlePath(): string | null {
   try {
-    return fileURLToPath(import.meta.resolve('@fluxstack/live-client/browser'))
+    // No dist/index.cjs o bundler troca `import.meta` por um objeto vazio; lá existe o `__filename`.
+    return createRequire(import.meta.url ?? __filename).resolve('@fluxstack/live-client/browser')
   } catch {
     // @fluxstack/live-client not installed
     return null
@@ -307,6 +384,8 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     debug,
     clientPath,
     roomPubSub,
+    relayRoomEvents,
+    shareRoomState,
     cluster,
     ...transportOpts
   } = options
@@ -326,10 +405,14 @@ export async function fastifyLive(app: FastifyInstance, options: FastifyLiveOpti
     fileUpload,
     debug,
     roomPubSub,
+    relayRoomEvents,
+    shareRoomState,
     cluster,
   })
 
   await liveServer.start()
+
+  app.addHook('preClose', async () => liveServer.closeHttpSessions())
 
   // Graceful shutdown
   app.addHook('onClose', async () => {
@@ -365,7 +448,7 @@ export const live = fp<FastifyLiveOptions>(
   },
   {
     name: '@fluxstack/live-fastify',
-    fastify: '>=4.0.0',
+    fastify: '>=4.16.0',
   },
 )
 

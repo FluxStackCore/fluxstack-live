@@ -58,6 +58,14 @@ export interface StateSignatureConfig {
    * estado mais recente e não do snapshot do mount. `0` desliga. Default: 1000.
    */
   renewInterval?: number
+  /**
+   * Send a renewed signature as a patch over the signed text the client already has, instead of the
+   * whole state. In exchange the client keeps that text uncompressed: the record in `localStorage` and
+   * the message that resumes a component get about 4 times larger, more if the text repeats itself. A
+   * client that does not understand patches, an encrypted state (`encryptionEnabled`) and a signed
+   * state over 512 KB, or over half of `maxMessageSize`, keep receiving the whole one. Default: false.
+   */
+  renewAsPatch?: boolean
 }
 
 interface StateBackup {
@@ -109,6 +117,7 @@ export class StateSignatureManager {
       maxBackups: config.maxBackups ?? 3,
       nonceTTL: config.nonceTTL ?? 5 * 60 * 1000,
       renewInterval: config.renewInterval ?? 1000,
+      renewAsPatch: config.renewAsPatch ?? false,
     }
 
     // Generate random secret if none provided
@@ -210,6 +219,11 @@ export class StateSignatureManager {
     return Number.isFinite(v) && v > 0 ? v : 0
   }
 
+  /** Renovações como remendo. Cifrado, o texto muda inteiro a cada vez: não há o que remendar. */
+  get renewsAsPatch(): boolean {
+    return this.config.renewAsPatch && !this.config.encryptionEnabled
+  }
+
   /** Validade de um estado assinado, em ms. */
   get maxStateAge(): number {
     return this.config.maxStateAge
@@ -226,11 +240,10 @@ export class StateSignatureManager {
     let encrypted = false
 
     // Compression
-    if ((options?.compress ?? this.config.compressionEnabled) && dataStr.length > 1024) {
-      const compressedBuf = gzipSync(Buffer.from(dataStr, 'utf-8'))
-      const compressedB64 = compressedBuf.toString('base64')
-      if (compressedB64.length < dataStr.length * 0.9) {
-        dataStr = compressedB64
+    if (options?.compress ?? this.config.compressionEnabled) {
+      const packed = this.pack(dataStr)
+      if (packed !== null) {
+        dataStr = packed
         compressed = true
       }
     }
@@ -271,6 +284,22 @@ export class StateSignatureManager {
     }
 
     return signedState
+  }
+
+  /** `null`: pequeno demais, ou não compensa. */
+  private pack(text: string): string | null {
+    if (text.length <= 1024) return null
+    const packed = gzipSync(Buffer.from(text, 'utf-8')).toString('base64')
+    return packed.length < text.length * 0.9 ? packed : null
+  }
+
+  /** O mesmo estado que `signState(..., { compress: false })` assinou (versão, instante, nonce), comprimido. */
+  compressSigned(signedState: SignedState): SignedState {
+    const packed = this.pack(signedState.data)
+    if (packed === null) return signedState
+    const compressed: SignedState = { ...signedState, data: packed, compressed: true }
+    compressed.signature = this.computeSignature(compressed)
+    return compressed
   }
 
   validateState(

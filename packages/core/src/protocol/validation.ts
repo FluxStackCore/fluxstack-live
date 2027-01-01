@@ -50,6 +50,7 @@ const CLIENT_MESSAGE_TYPES: ReadonlySet<string> = new Set<ClientMessageType>([
   'COMPONENT_MOUNT',
   'COMPONENT_UNMOUNT',
   'COMPONENT_SYNC',
+  'SIGNATURE_PATCHES',
   'COMPONENT_REHYDRATE',
   'CALL_ACTION',
   'PROPERTY_UPDATE',
@@ -165,6 +166,14 @@ export function parseClientMessage(raw: unknown): ParseClientMessageResult {
     case 'COMPONENT_SYNC': {
       if (typeof componentId !== 'string') return invalid(envelope, 'componentId is required')
       return { ok: true, message: { ...envelope, componentId, type: 'COMPONENT_SYNC', payload } }
+    }
+
+    case 'SIGNATURE_PATCHES': {
+      if (typeof componentId !== 'string') return invalid(envelope, 'componentId is required')
+      if (!isRecord(payload) || typeof payload.accept !== 'boolean')
+        return invalid(envelope, 'payload.accept must be a boolean')
+      const choice = { accept: payload.accept, resend: payload.resend === true }
+      return { ok: true, message: { ...envelope, componentId, type: 'SIGNATURE_PATCHES', payload: choice } }
     }
 
     case 'COMPONENT_REHYDRATE': {

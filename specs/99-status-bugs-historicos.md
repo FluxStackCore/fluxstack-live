@@ -38,6 +38,7 @@ código atual + testes). **Não retrabalhe os itais marcados "CORRIGIDO".**
 | Broadcast **O(n²)** em sala compartilhada | **trade-off de design** (não bug) — 31× mais lento que salas isoladas | `01` FP-2 / `02` FP-2 |
 | Proxy **shallow** (mutação nested não emite delta) | padrão; `static $options = { recursiveProxy: true }` resolve | `01` FP-1 |
 | ~~`RedisRoomAdapter.publishStateChange` não-atômico~~ | **✅ CORRIGIDO (2026-06-10)** — Lua script atômico; testado com 100 escritas concorrentes | `05` FP-1 |
+| ~~Estado salvo da sala com partes faltando (#65)~~ | **✅ CORRIGIDO** — cada campo é salvo inteiro, em um hash | `05` §1.2 |
 | ~~AES-256-CBC **sem autenticação** (state crypto opcional)~~ ✅ migrado para AES-256-GCM | tampering não detectado | `03` FP-3 |
 
 ## Como manter esta tabela
