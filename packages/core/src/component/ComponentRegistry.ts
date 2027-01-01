@@ -8,6 +8,7 @@ import { clientWritableFields, EMIT_OVERRIDE_KEY, inheritsSetValue, isFieldWrite
 import { STATE_DELTA_HOOK_KEY } from './managers/ComponentMessaging'
 import { SignedStateRenewer } from './SignedStateRenewer'
 import { internals } from './internals'
+import { withReservedId } from './context'
 import type { GenericWebSocket, LiveWSData } from '../transport/types'
 import { queuePreSerialized, sendImmediate } from '../transport/WsSendBatcher'
 import type {
@@ -715,12 +716,13 @@ export class ComponentRegistry {
     const { startTime, clusterSingletonId } = options
     const isSingleton = ComponentClass.singleton === true
     const authContext = this.identityOf(ws)
-    const component = new ComponentClass(state, ws, constructorOptions(options))
+    const create = () => new ComponentClass(state, ws, constructorOptions(options))
+    const component = clusterSingletonId ? withReservedId(ComponentClass, clusterSingletonId, create) : create()
     component.setAuthContext(authContext)
     this.trackLists(component, ws, isSingleton ? componentName : null)
 
-    // Cluster singleton: replace auto-generated ID with the one used for the atomic claim
-    if (clusterSingletonId) {
+    // Só quem tem a mesma forma sem estender `LiveComponent` chega aqui com outro id.
+    if (clusterSingletonId && component.id !== clusterSingletonId) {
       internals(component).id = clusterSingletonId
     }
 

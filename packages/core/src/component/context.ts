@@ -83,6 +83,30 @@ export interface LiveComponentContext {
 
 let _ctx: LiveComponentContext | null = null
 
+let _reserved: { componentClass: Function; id: string } | null = null
+
+/**
+ * @internal O componente criado por `create` (síncrono) já nasce com este id, que assim é o mesmo para tudo o
+ * que o construtor e os campos da classe fizerem. Não vai em `options`: uma classe pode não as repassar.
+ */
+export function withReservedId<T>(componentClass: Function, id: string, create: () => T): T {
+  const previous = _reserved
+  _reserved = { componentClass, id }
+  try {
+    return create()
+  } finally {
+    _reserved = previous
+  }
+}
+
+/** @internal Vale uma vez, e só para a classe pedida: o construtor pode criar outros componentes. */
+export function takeReservedId(componentClass: Function): string | null {
+  if (_reserved?.componentClass !== componentClass) return null
+  const { id } = _reserved
+  _reserved = null
+  return id
+}
+
 /**
  * Set the global Live Component context.
  * Called once by LiveServer.start() before any components are mounted.

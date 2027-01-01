@@ -9,7 +9,7 @@
 //   - ActionSecurityManager: action validation, rate limiting, Zod
 //   - ComponentRoomProxy: $room, $rooms, room events
 
-import { getLiveComponentContext, hasLiveComponentContext } from './context'
+import { getLiveComponentContext, hasLiveComponentContext, takeReservedId } from './context'
 import { generateId as defaultGenerateId } from '../utils/generateId'
 import type { GenericWebSocket } from '../transport/types'
 import type { LiveAuthContext, LiveComponentAuth, LiveActionAuthMap } from '../auth/types'
@@ -583,6 +583,8 @@ export abstract class LiveComponent<
   // ========================================
 
   private generateId(): string {
+    const reserved = takeReservedId(this.constructor)
+    if (reserved) return reserved
     if (hasLiveComponentContext()) {
       const ctx = getLiveComponentContext()
       if (ctx.generateId) return ctx.generateId()

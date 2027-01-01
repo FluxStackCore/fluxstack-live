@@ -240,6 +240,8 @@ No cluster: pré-gera o ID e chama `acquireSingleton`, que devolve a posse (com 
 estado dele, e nada além disso: "recusada e sem dono" e "dono sem estado" são momentos normais entre servidores, e ele
 tenta de novo por até 5 s antes de o mount falhar. Uma operação de posse por vez (`lockSingleton`), que também espera a
 devolução em curso neste servidor. Deltas que chegam enquanto o estado é lido são aplicados sobre ele.
+A instância já nasce com o ID da posse (`withReservedId`, lido em `generateId()`): salas em que o construtor ou um campo
+da classe entra são registradas com o ID que o navegador conhece.
 
 ### 1.7 Singletons — `EMIT_OVERRIDE_KEY` — `ComponentRegistry.ts:400-425`
 
