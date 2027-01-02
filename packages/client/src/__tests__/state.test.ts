@@ -1,5 +1,5 @@
 // `applyDelta`: a função única que aplica uma mudança de estado no cliente, no React, no Vue e no CLI.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { computeDeepDiff, deepAssign } from '../../../core/src/utils/deepDiff'
 import { applyDelta, applyDeltaInPlace, stateSync } from '../state'
 
@@ -236,8 +236,10 @@ describe('stateSync', () => {
 })
 
 it('stateSync: sem resposta, pede de novo sozinho; com ela ou ao sair, para', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
   let sent = 0
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
   const sync = stateSync(() => sent++, 20)
   sync.ask()
   await wait(35)

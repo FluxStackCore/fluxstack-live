@@ -29,8 +29,8 @@ roteamento por componente e auth ficam no `LiveConnection`.
 | Modo | Servidor→cliente | Cliente→servidor | Quando usar |
 |---|---|---|---|
 | `websocket` | frame WS | frame WS | latência mínima: jogos, cursor ao vivo, muitas actions/s |
-| `sse` | `text/event-stream` (GET) | POST por frame | a maioria dos apps; passa em proxies, CDNs, HTTP/2. Em HTTP/1.1 o navegador abre só 6 conexões por site, e cada aba usa uma: desde a 0.13.0 só 4 abas ficam com o stream e as outras usam WebSocket (ver "Muitas abas em HTTP/1.1") |
-| `http` | long-poll (GET que o servidor segura) | POST por frame | último recurso: redes que bloqueiam WS **e** bufferizam stream, serverless |
+| `sse` | `text/event-stream` (GET) | POST, com os frames que esperavam juntos | a maioria dos apps; passa em proxies, CDNs, HTTP/2. Em HTTP/1.1 o navegador abre só 6 conexões por site, e cada aba usa uma: desde a 0.13.0 só 4 abas ficam com o stream e as outras usam WebSocket (ver "Muitas abas em HTTP/1.1") |
+| `http` | long-poll (GET que o servidor segura) | POST, com os frames que esperavam juntos | último recurso: redes que bloqueiam WS **e** bufferizam stream, serverless |
 | lista, ex. `['sse', 'http']` | começa no 1º; após 2 falhas **sem nunca abrir**, desce para o próximo | | padrão do app FluxStack |
 | `auto` | = `['websocket', 'sse', 'http']` | | apps públicos |
 | fábrica custom | o que você implementar | | testes, WebTransport, etc. |

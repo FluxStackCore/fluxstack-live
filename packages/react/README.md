@@ -12,7 +12,7 @@
 bun add @fluxstack/live react
 ```
 
-React 18 or newer, Zustand 4 or newer. On the server you need one of the [adapters](https://github.com/FluxStackCore/fluxstack-live#packages).
+React 18 or newer. On the server you need one of the [adapters](https://github.com/FluxStackCore/fluxstack-live#packages).
 
 ## Start
 
@@ -87,9 +87,37 @@ export default defineConfig({
 })
 ```
 
-The plugin follows this layout: components in `app/server/live/`, imported as `@server/live/...` by files inside a `client/` folder. Map `@server/*` to `./app/server/*` in the `paths` of your `tsconfig.json`. In a [FluxStack](https://github.com/FluxStackCore/FluxStack) project all of this is ready.
+The plugin follows this layout: components in `app/server/live/`, imported as `@server/live/...` by files inside a `client/` folder. In another folder, say which, from the folder of `vite.config.ts`: `liveStripPlugin({ serverDir: 'server/live' })`. A component outside it stops the build, so its code never ships by mistake. Map `@server/*` to `./app/server/*` in the `paths` of your `tsconfig.json`. In a [FluxStack](https://github.com/FluxStackCore/FluxStack) project all of this is ready.
 
 > The plugin copies `defaultState` as text, so write its values inline: an imported constant or a function call stops the build with the name of the file.
+
+With Vite on a port of its own, send the API to your server. Without this the screen stays connecting:
+
+```ts
+server: { proxy: { '/api': { target: 'http://localhost:3000', ws: true } } }
+```
+
+### Without the plugin (Next, for example)
+
+Import only the type and call the component by name. No server code is involved, so there is nothing to remove:
+
+```tsx
+'use client'
+import type { ClientActions } from '@fluxstack/live'
+import { useLiveComponent } from '@fluxstack/live/react'
+import type { Counter } from '../server/live/Counter'
+
+export function CounterButton() {
+  const counter = useLiveComponent<typeof Counter.defaultState, ClientActions<typeof Counter>>('Counter', { count: 0 })
+  return (
+    <button disabled={!counter.$ready} onClick={() => counter.increment()}>
+      {counter.$state.count}
+    </button>
+  )
+}
+```
+
+In Next, run the live server next to it with a custom server, and use `transport="sse"`.
 
 Actions arrive typed as the client sees them, always `async` and with one payload:
 

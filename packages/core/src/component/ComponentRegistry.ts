@@ -410,6 +410,7 @@ export class ComponentRegistry {
 
   registerComponentClass(name: string, componentClass: LiveComponentClass) {
     this.assertRulesMatchActions(name, componentClass)
+    this.warnAboutMistakes(name, componentClass)
     this.autoDiscoveredComponents.set(name, componentClass)
   }
 
@@ -429,6 +430,23 @@ export class ComponentRegistry {
           Object.keys(componentClass.defaultState ?? {}).some((field) => !field.startsWith('$')),
       )
       .map(([name]) => name)
+  }
+
+  /** O que liga sem erro e só falha quando alguém usa a tela. */
+  private warnAboutMistakes(name: string, componentClass: LiveComponentClass): void {
+    const methods = componentClass.prototype as unknown as Record<string, unknown>
+    const missing = (componentClass.publicActions ?? []).filter((action) => typeof methods[action] !== 'function')
+    if (missing.length > 0) {
+      logWarn(
+        `[live] '${name}': publicActions has ${missing.map((action) => `'${action}'`).join(', ')}, and the class has no such method.`,
+      )
+    }
+    const other = this.autoDiscoveredComponents.get(name)
+    if (other && other.name !== componentClass.name) {
+      logWarn(
+        `[live] '${name}' is the componentName of two classes, ${other.name} and ${componentClass.name}. Only the last one answers.`,
+      )
+    }
   }
 
   /** Uma regra com o nome errado não protege nada: melhor não ligar. As herdadas podem sobrar numa subclasse com menos actions. */
@@ -451,7 +469,12 @@ export class ComponentRegistry {
       const path = await import('path')
       const { pathToFileURL } = await import('url')
 
-      if (!fs.existsSync(componentsPath)) return
+      if (!fs.existsSync(componentsPath)) {
+        logWarn(
+          `[live] componentsPath does not exist: ${path.resolve(componentsPath)}. No component was loaded from it.`,
+        )
+        return
+      }
 
       const files = fs.readdirSync(componentsPath)
 

@@ -33,6 +33,26 @@ describe('atalhos do Express', () => {
     await check(httpServer)
   })
 
+  it.each(['expressLive', 'live'] as const)(
+    '%s repassa as opções do LiveServer: origem de fora é recusada',
+    async (kind) => {
+      const options: ExpressLiveOptions = { sse: true, allowedOrigins: ['https://meusite.com'] }
+      const app = express()
+      if (kind === 'expressLive') {
+        server = (await expressLive(app, options)).httpServer
+        await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+      } else {
+        app.use(live(app, options))
+        server = app.listen(0, '127.0.0.1')
+        await new Promise((resolve) => server!.once('listening', resolve))
+      }
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/live/sse`
+      const response = await fetch(url, { headers: { origin: 'https://mau.example' } })
+      await response.body?.cancel()
+      expect(response.status).toBe(403)
+    },
+  )
+
   it('live() aceita sse e http, e serve o cliente do navegador', async () => {
     const app = express()
     app.use(live(app, { sse: true, http: true }))

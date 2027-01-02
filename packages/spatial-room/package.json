@@ -1,6 +1,6 @@
 {
   "name": "@fluxstack/spatial-room",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Moved: use `@fluxstack/live/spatial`. This package only repeats it.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -37,6 +37,6 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@fluxstack/live": "^0.15.0"
+    "@fluxstack/live": ">=0.15.0 <1"
   }
 }

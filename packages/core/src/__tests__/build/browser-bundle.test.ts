@@ -23,6 +23,10 @@ const files: Record<string, string> = {
   'app/client/src/relative.ts': `import { Account } from '../../server/live/Account'; console.log(Account)`,
   'app/client/src/shared.ts': `import { Account } from '../../shared/components'; console.log(Account)`,
   'app/client/src/shared-relative.ts': `import { Account } from '../../shared/relative'; console.log(Account)`,
+  'server/live/Outside.ts': `import { LiveComponent } from '@fluxstack/live'
+    export class Outside extends LiveComponent { static componentName = 'Outside'; pay() { return 'SERVER_CODE' } }`,
+  'app/client/src/outside.ts': `import { Outside } from '../../../server/live/Outside'; console.log(Outside)`,
+  'app/client/src/outside-type.ts': `import type { Outside } from '../../../server/live/Outside'; export const a = (x: Outside) => x; console.log('OK')`,
   'app/client/src/limits.ts': `import { MAX } from '../../shared/limits'; console.log(MAX)`,
 }
 
@@ -73,6 +77,11 @@ describe('pacote do navegador', () => {
 
   it('arquivo sem componente continua sendo ele mesmo', async () => {
     expect(await bundle('limits')).toContain('LIMIT_10')
+  })
+
+  it('componente fora da pasta conhecida: o build para e diz a opção; só o tipo passa', async () => {
+    await expect(bundle('outside')).rejects.toThrow(/Outside\.ts is server code[\s\S]*serverDir: '/)
+    expect(await bundle('outside-type')).toContain('OK')
   })
 
   it('no servidor, a pasta compartilhada continua com a classe de verdade', async () => {

@@ -444,6 +444,14 @@ export const _internals = { extractMeta, extractDefaultState, stripAsCasts, buil
 
 // ===== Plugin =====
 
+const SERVER_CLASS = /\bextends\s+Live(?:Component|Room)\b/
+
+/** O `LiveComponent` ou o `LiveRoom` do arquivo é o da lib, e não uma classe do projeto com o mesmo nome. */
+const importsServerBase = (code: string): boolean =>
+  [...code.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@fluxstack\/live['"]/g)].some((found) =>
+    /(?:^|,)\s*Live(?:Component|Room)\b/.test(found[1]!),
+  )
+
 function norm(p: string) {
   return p.replace(/\\/g, '/')
 }
@@ -513,9 +521,9 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
       // Detecta o client root: se config.root já aponta pro client (tem index.html
       // ou /src), usa ele; senão deriva do projectRoot + clientDir.
       liveDir = resolve(projectRoot, options.serverDir ?? 'app/server/live')
-      const clientRoot = config.root.replace(/[\\/]+$/, '').endsWith('client')
-        ? config.root
-        : join(projectRoot, 'app', 'client')
+      const appClient = join(projectRoot, 'app', 'client')
+      const isClientRoot = config.root.replace(/[\\/]+$/, '').endsWith('client') || !existsSync(appClient)
+      const clientRoot = isClientRoot ? config.root : appClient
       stubDir = join(clientRoot, stubDirName)
       if (!existsSync(stubDir)) mkdirSync(stubDir, { recursive: true })
     },
@@ -549,6 +557,20 @@ export function liveStripPlugin(options: LiveStripPluginOptions = {}): Plugin {
       fileToName.set(norm(ts), name)
 
       return writeStub(name, ts)
+    },
+
+    // Fora da pasta conhecida, o arquivo inteiro iria para o navegador, com o que houver nele, e a tela não abriria.
+    transform(code, id) {
+      const file = norm(id.split('?')[0]!)
+      if (process.env.VITEST || file.includes('/node_modules/') || !SERVER_CLASS.test(code)) return null
+      const forBrowser = this.environment ? this.environment.config.consumer === 'client' : false
+      if (!forBrowser || !importsServerBase(code)) return null
+      const folder = norm(relative(projectRoot, dirname(file))) || '.'
+      this.error(
+        `[live-strip] ${norm(relative(projectRoot, file))} is server code, and it would go to the browser. ` +
+          `liveStripPlugin() knows the components in '${norm(relative(projectRoot, liveDir))}'. If yours are in ` +
+          `another folder, say which: liveStripPlugin({ serverDir: '${folder}' }). If you only need the type, use 'import type'.`,
+      )
     },
 
     handleHotUpdate({ file, server }): ModuleNode[] | void {

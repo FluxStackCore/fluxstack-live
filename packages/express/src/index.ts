@@ -45,9 +45,9 @@ import {
 
 export interface ExpressTransportOptions {
   /** Maximum payload size for WebSocket messages. Defaults to 10MB. */
-  maxPayload?: number
+  maxPayload?: number | undefined
   /** Enable per-message deflate compression. Defaults to false. */
-  perMessageDeflate?: boolean
+  perMessageDeflate?: boolean | undefined
 }
 
 export class ExpressTransport implements LiveTransport {
@@ -227,33 +227,12 @@ function wrapNodeWs(rawWs: WsWebSocket, req?: IncomingMessage): GenericWebSocket
 
 // ── Plug-and-play helper ──
 
-export interface ExpressLiveOptions extends ExpressTransportOptions {
-  /** Components path for auto-discovery */
-  componentsPath?: string
-  /** WebSocket endpoint path. Defaults to '/api/live/ws' */
-  wsPath?: string
-  /** HTTP monitoring routes prefix. Defaults to '/api/live'. Set to false to disable. */
-  httpPrefix?: string | false
-  /** Who may use the `httpPrefix` routes. Without it they answer 403. */
-  authorizeHttp?: import('@fluxstack/live').LiveServerOptions['authorizeHttp']
-  /** Also accept Server-Sent Events, next to WebSocket. */
-  sse?: import('@fluxstack/live').LiveServerOptions['sse']
-  /** Also accept HTTP long-polling. */
-  http?: import('@fluxstack/live').LiveServerOptions['http']
-  /** Upload limits, folder and public path. */
-  fileUpload?: import('@fluxstack/live').LiveServerOptions['fileUpload']
-  /** Enable debug mode. Defaults to false. */
-  debug?: boolean
+/** Everything `LiveServer` takes, except the transport, which comes from the app. */
+export interface ExpressLiveOptions
+  extends ExpressTransportOptions,
+    Omit<import('@fluxstack/live').LiveServerOptions, 'transport'> {
   /** URL path to serve the browser client bundle. Defaults to '/live-client.js'. Set to false to disable. */
   clientPath?: string | false
-  /** Optional cross-instance pub/sub adapter for horizontal room scaling (e.g. RedisRoomAdapter). */
-  roomPubSub?: import('@fluxstack/live').LiveServerOptions['roomPubSub']
-  /** With `roomPubSub`: room events reach the members on other servers. Defaults to false. */
-  relayRoomEvents?: import('@fluxstack/live').LiveServerOptions['relayRoomEvents']
-  /** With `roomPubSub`: room state and member count are the same on all servers. Defaults to false. */
-  shareRoomState?: import('@fluxstack/live').LiveServerOptions['shareRoomState']
-  /** Optional cluster adapter for cross-instance singleton coordination (e.g. RedisClusterAdapter). */
-  cluster?: import('@fluxstack/live').LiveServerOptions['cluster']
 }
 
 /**
@@ -315,43 +294,14 @@ export async function expressLive(app: Express, options: ExpressLiveOptions = {}
   const { LiveServer } = await import('@fluxstack/live')
   const { createServer } = await import('http')
 
-  const {
-    componentsPath,
-    wsPath,
-    httpPrefix,
-    authorizeHttp,
-    sse,
-    http,
-    fileUpload,
-    debug,
-    clientPath,
-    roomPubSub,
-    relayRoomEvents,
-    shareRoomState,
-    cluster,
-    ...transportOpts
-  } = options
+  const { clientPath, maxPayload, perMessageDeflate, ...serverOptions } = options
 
   registerClientBundle(app, clientPath)
 
   const httpServer = createServer(app)
-  const transport = new ExpressTransport(app, httpServer, transportOpts)
+  const transport = new ExpressTransport(app, httpServer, { maxPayload, perMessageDeflate })
 
-  const liveServer = new LiveServer({
-    transport,
-    componentsPath,
-    wsPath,
-    httpPrefix,
-    authorizeHttp,
-    sse,
-    http,
-    fileUpload,
-    debug,
-    roomPubSub,
-    relayRoomEvents,
-    shareRoomState,
-    cluster,
-  })
+  const liveServer = new LiveServer({ ...serverOptions, transport })
 
   await liveServer.start()
 
@@ -418,46 +368,17 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
     const httpServer = (originalListen as ListenFn)(...args)
 
     // Attach live system to the server (async, WS can attach to a running server)
-    const {
-      componentsPath,
-      wsPath,
-      httpPrefix,
-      authorizeHttp,
-      sse,
-      http,
-      fileUpload,
-      debug,
-      clientPath: _,
-      roomPubSub,
-      relayRoomEvents,
-      shareRoomState,
-      cluster,
-      ...transportOpts
-    } = options
+    const { clientPath: _, maxPayload, perMessageDeflate, ...serverOptions } = options
     if (!routes) app.use(answerLive) // `live(app)` sem app.use(), ou montado num prefixo: no fim do app
     const router = Router({
       caseSensitive: app.enabled('case sensitive routing'),
       strict: app.enabled('strict routing'),
     })
     routes = router
-    const transport = new ExpressTransport(router, httpServer, transportOpts)
+    const transport = new ExpressTransport(router, httpServer, { maxPayload, perMessageDeflate })
 
     const started = import('@fluxstack/live').then(({ LiveServer }) => {
-      liveServer = new LiveServer({
-        transport,
-        componentsPath,
-        wsPath,
-        httpPrefix,
-        authorizeHttp,
-        sse,
-        http,
-        fileUpload,
-        debug,
-        roomPubSub,
-        relayRoomEvents,
-        shareRoomState,
-        cluster,
-      })
+      liveServer = new LiveServer({ ...serverOptions, transport })
       middleware.liveServer = liveServer
       return liveServer.start()
     })
@@ -467,7 +388,7 @@ export function live(app: Express, options: ExpressLiveOptions = {}): LiveMiddle
     starting = started.then(settled, settled)
     // Sem catch: um start() que falha segue sendo uma rejeição sem tratamento, mesmo com requests à espera dele.
     void started.then(() => {
-      if (debug) {
+      if (options.debug) {
         console.log(`[live] Components: ${liveServer!.registry.getRegisteredComponentNames().join(', ')}`)
       }
     })

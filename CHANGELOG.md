@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the `0.x` convention where minor bumps may include breaking changes.
 
+## [0.16.0]
+
+### Changed
+
+- **Over SSE and HTTP, dragging no longer falls behind on a slow network.** The browser sent one message per round trip, so with 100 ms of network it sent 10 a second and the rest waited in line. Now whatever waited goes together in the next request. Dragging at 60 messages a second with 100 ms of network, each one arrives in about 100 ms instead of 1.5 s. A new client still works with an old server, and the other way around.
+- **An action that timed out while still in line is not sent.** It used to run later, so whoever tried again on `TIMEOUT` ran it twice. If it had already left, the client still cannot know whether it ran.
+- The limit per connection is 150 messages a second, with 300 saved up, instead of 50 and 100: dragging at the speed of the screen passed it in seconds. `rateLimitMaxTokens` and `rateLimitRefillRate` change it.
+
+### Fixed
+
+- **`liveStripPlugin()` stops the build when server code would go to the browser.** With the components outside `serverDir`, the whole file was in the bundle, with anything written in it, and nothing was said. The error has the file and the option to set.
+- **`expressLive`, `fastifyLive` and both `live` take every option of `LiveServer`.** `allowedOrigins`, `components`, `rooms`, the limits and others were ignored without a word in JavaScript: a server with `allowedOrigins` accepted connections from any site.
+- The server warns when `publicActions` has a name that is not a method, when two classes have the same `componentName`, and when `componentsPath` does not exist.
+
+### The old names
+
+`@fluxstack/live-react`, `-client` and the others get one last version, which accepts any `@fluxstack/live` from 0.15 on. With the previous ones, updating only `@fluxstack/live` would leave two copies of the library in the project. Update both, or move to `@fluxstack/live`.
+
 ## [0.15.0]
 
 ### One package
