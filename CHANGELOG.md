@@ -37,6 +37,7 @@ To move, change the imports, remove the old names from `package.json` and keep `
 ### Fixed
 
 - **core**: with a singleton in a room, only the first person connected received the events and the state of the room. Everyone who uses the component receives them now, once each, also after the first person leaves, and who arrives later gets the rooms it is already in. What one screen emits with `$room` reaches the other screens of the same component. The singleton is still one member: `memberCount`, `maxMembers` and presence count it once (#83).
+- **react / vue**: reading `$room('name:id').state`, one of its fields or `joined` in a screen did not render it again when they changed: the value was right, and the screen kept the old one. Only the presence of a room did that. A component that never reads them is not rendered again.
 - **core/build**: a `]` or an `as const` inside `static publicActions`, as in `[...['open'], 'save'] as const`, stopped the build with "cannot be sent to the browser". A list with a declared type (`static publicActions: readonly string[] = [...]`) reached the browser empty (#85).
 
 ## [0.14.1]

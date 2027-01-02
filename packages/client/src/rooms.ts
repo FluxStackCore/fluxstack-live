@@ -359,6 +359,10 @@ export interface RoomManagerOptions {
   onPresence?: ((roomId: string) => void) | undefined
   /** `presence` is being read, for frameworks that track what a render uses. */
   onPresenceRead?: ((roomId: string) => void) | undefined
+  /** `state` or `joined` of a room where one of them was read changed: time to render again. */
+  onState?: ((roomId: string) => void) | undefined
+  /** `state` or `joined` is being read, for frameworks that track what a render uses. */
+  onStateRead?: ((roomId: string) => void) | undefined
 }
 
 /** People of a room, by the key the server gives them. */
@@ -411,6 +415,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
   private people = new Map<string, People>()
   private presenceHandlers = new Map<string, Set<(people: readonly RoomPerson[]) => void>>()
   private presenceRead = new Set<string>()
+  private stateRead = new Set<string>()
   private handles = new Map<string, RoomHandle<TState, TEvents>>()
   private sendMessage: (msg: LiveOutgoingMessage) => void | Promise<void>
   private sendMessageAndWait: (msg: LiveOutgoingMessage, timeout?: number) => Promise<WebSocketResponse>
@@ -422,6 +427,8 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
   private onEvent: ((roomId: string, event: string, data: unknown) => void) | null = null
   private onPresence: ((roomId: string) => void) | undefined
   private onPresenceRead: ((roomId: string) => void) | undefined
+  private onState: ((roomId: string) => void) | undefined
+  private onStateRead: ((roomId: string) => void) | undefined
 
   constructor(options: RoomManagerOptions) {
     this.componentId = options.componentId
@@ -434,6 +441,8 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     this.onEvent = options.onEvent ?? null
     this.onPresence = options.onPresence
     this.onPresenceRead = options.onPresenceRead
+    this.onState = options.onState
+    this.onStateRead = options.onStateRead
     this.globalUnsubscribe = options.onMessage((msg) => this.handleServerMessage(msg))
     if (options.onBinaryMessage) {
       this.binaryUnsubscribe = options.onBinaryMessage((frame) => this.handleBinaryFrame(frame))
@@ -485,6 +494,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
           this.setBase(room, state as TState)
           if (isRecord($presence)) this.setPeople(msg.roomId, { byKey: $presence, me: $me })
         }
+        this.stateChanged(msg.roomId)
         break
       }
 
@@ -497,6 +507,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
         }
         this.wantedRooms.delete(msg.roomId)
         this.forgetPeople(msg.roomId)
+        this.stateChanged(msg.roomId)
         break
       }
     }
@@ -525,8 +536,12 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     const before = room.state
     this.setBase(room, base)
     const changes = difference(before, room.state)
-    if (changes) this.dispatchToHandlers(roomId, '$state:change', changes)
-    else room.state = before
+    if (!changes) {
+      room.state = before
+      return
+    }
+    this.stateChanged(roomId)
+    this.dispatchToHandlers(roomId, '$state:change', changes)
   }
 
   /** `confirmed`: é a resposta a uma escrita que já está na tela. */
@@ -546,7 +561,20 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       return
     }
     this.setBase(room, base)
+    this.stateChanged(roomId)
     this.dispatchToHandlers(roomId, '$state:change', changes)
+  }
+
+  /** `state` ou `joined` mudou: só interessa à tela que leu um dos dois. */
+  private stateChanged(roomId: string): void {
+    if (this.stateRead.has(roomId)) this.onState?.(roomId)
+  }
+
+  /** A sala, para quem vai mostrar o estado dela. */
+  private readRoom(roomId: string) {
+    this.stateRead.add(roomId)
+    this.onStateRead?.(roomId)
+    return this.getOrCreateRoom(roomId)
   }
 
   private setPeople(roomId: string, people: People): void {
@@ -667,7 +695,10 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     const room = this.getOrCreateRoom(roomId)
     if (room.joined) return
 
-    if (initialState) this.setBase(room, initialState)
+    if (initialState) {
+      this.setBase(room, initialState)
+      this.stateChanged(roomId)
+    }
 
     // Em SSE e HTTP vários quadros chegam de uma vez: os que vêm depois da resposta são tratados
     // antes de o código abaixo continuar, e o estado dela apagaria as mudanças deles.
@@ -700,6 +731,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       for (const changes of arrived.changes) state = applyDelta(state, changes)
       this.setBase(current, state as TState)
     }
+    this.stateChanged(roomId)
   }
 
   private async requestLeave(roomId: string): Promise<void> {
@@ -713,6 +745,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     current.joined = false
     current.unsure = false
     this.forgetPeople(roomId)
+    this.stateChanged(roomId)
   }
 
   /** O servidor recusa eventos de quem não é membro: dizer qual sala e o que falta. */
@@ -755,10 +788,10 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
         return roomId
       },
       get joined() {
-        return getRoom().joined
+        return manager.readRoom(roomId).joined
       },
       get state() {
-        return getRoom().state
+        return manager.readRoom(roomId).state
       },
       get presence(): readonly RoomPerson[] {
         manager.presenceRead.add(roomId)
@@ -841,6 +874,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
           fireAndForget(this.sendMessage(message))
         }
         this.setBase(room, room.base)
+        this.stateChanged(roomId)
       },
 
       removeAllListeners: (event?: keyof TEvents | string) => {
@@ -860,7 +894,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
 
     const proxied = wrapWithStateProxy(
       handle,
-      () => getRoom().state,
+      () => this.readRoom(roomId).state,
       // Escrita via proxy (`room.campo = x`): as chaves são campos do estado da sala.
       (updates) => handle.setState(updates as Partial<TState>),
     )
@@ -932,7 +966,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
       const defaultRoomId = this.defaultRoom
       return wrapWithStateProxy(
         proxyFn,
-        () => this.getOrCreateRoom(defaultRoomId).state,
+        () => this.readRoom(defaultRoomId).state,
         (updates) => defaultHandle.setState(updates as Partial<TState>),
       )
     }
@@ -959,7 +993,9 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     if (id === this.componentId) return
     this.componentId = id
     // Outro componente no servidor: ele não herda as salas do anterior.
-    for (const room of this.rooms.values()) {
+    const left: string[] = []
+    for (const [roomId, room] of this.rooms) {
+      if (room.joined) left.push(roomId)
       room.joined = false
       room.unsure = false
       // As respostas iam para o anterior. O valor fica na tela até o estado que vem ao entrar de novo.
@@ -969,10 +1005,11 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     // Fora das salas não se sabe quem está nelas; quem entrar de novo recebe a lista inteira.
     const stale = [...this.people.keys()]
     this.people.clear()
-    if (id === null && stale.length === 0) return
+    if (id === null && stale.length === 0 && left.length === 0) return
     // Fora da pilha atual: o hook do React chama isto durante o render.
     void Promise.resolve().then(() => {
       for (const roomId of stale) this.peopleChanged(roomId)
+      for (const roomId of left) this.stateChanged(roomId)
       if (id !== null && this.componentId === id) this.rejoinWantedRooms()
     })
   }
@@ -1025,6 +1062,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     this.people.delete(roomId)
     this.presenceHandlers.delete(roomId)
     this.presenceRead.delete(roomId)
+    this.stateRead.delete(roomId)
   }
 
   /**
@@ -1039,6 +1077,7 @@ export class RoomManager<TState = Record<string, unknown>, TEvents extends objec
     this.people.clear()
     this.presenceHandlers.clear()
     this.presenceRead.clear()
+    this.stateRead.clear()
   }
 }
 

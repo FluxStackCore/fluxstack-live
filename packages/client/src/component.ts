@@ -93,7 +93,7 @@ export interface LiveComponentOptions<TState extends object = Record<string, unk
  * user or their roles change, and not every time something happens to the connection.
  */
 export interface LiveBinding<TState extends object = Record<string, unknown>>
-  extends Pick<RoomManagerOptions, 'onPresence' | 'onPresenceRead'> {
+  extends Pick<RoomManagerOptions, 'onPresence' | 'onPresenceRead' | 'onState' | 'onStateRead'> {
   /** `mounted`, `mounting`, `rehydrating`, `componentId`, `error`, `errorCode`, `signedState` or `fields` may have changed. */
   onChange(): void
   /** The state object of the screen: the handle changes it in place, so it is the same one all along. */
@@ -222,6 +222,8 @@ export class LiveComponentHandle<TState extends object = Record<string, unknown>
       },
       onPresence: binding?.onPresence,
       onPresenceRead: binding?.onPresenceRead,
+      onState: binding?.onState,
+      onStateRead: binding?.onStateRead,
     })
     this.fields =
       binding?.fields?.({

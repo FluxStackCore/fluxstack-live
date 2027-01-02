@@ -271,6 +271,8 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
   const signedState = shallowRef<SignedState | null>(null)
   /** Lida e alterada junto com a presença das salas: é o que a torna reativa. */
   const presenceVersion = ref(0)
+  /** O mesmo, para `state` e `joined` das salas. */
+  const roomStateVersion = ref(0)
 
   const handle = new LiveComponentHandle<TState>(
     connection,
@@ -295,6 +297,10 @@ export function useLiveComponent<TState extends object, TClass = unknown>(
         presenceVersion.value++
       },
       onPresenceRead: () => void presenceVersion.value,
+      onState: () => {
+        roomStateVersion.value++
+      },
+      onStateRead: () => void roomStateVersion.value,
     },
   )
 

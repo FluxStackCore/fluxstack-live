@@ -177,7 +177,7 @@ Changing the `room` prop sends the pending text to the old room and starts the n
 
 ## Who is in the room
 
-For a room with `static presence`, `$room<DocRoom>('doc:1').presence` is the list of people, one entry each, and the component renders again when it changes.
+For a room with `static presence`, `$room<DocRoom>('doc:1').presence` is the list of people, one entry each. The component renders again when the `presence`, the `state` or the `joined` of a room it reads changes.
 
 ```tsx
 const people = doc.$room<DocRoom>('doc:1').presence

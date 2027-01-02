@@ -1,4 +1,4 @@
-// A presença redesenha a tela, em React e em Vue, com um LiveServer real.
+// A presença e o estado da sala redesenham a tela, em React e em Vue, com um LiveServer real.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Root } from 'react-dom/client'
 import type { LiveServer } from '../../packages/core/src/server/LiveServer'
@@ -21,7 +21,7 @@ class Team extends LiveComponent<{ name: string }> {
   static componentName = 'Team'
   static defaultState = { name: '' }
   static mountFields = ['name'] as const
-  static publicActions = ['typing', 'leaveTeam'] as const
+  static publicActions = ['typing', 'leaveTeam', 'setTopic'] as const
   protected async onMount() {
     await this.enter()
   }
@@ -35,6 +35,9 @@ class Team extends LiveComponent<{ name: string }> {
   }
   typing(p: { on: boolean }) {
     this.$room(TeamRoom, 'x').presence.set({ typing: p.on })
+  }
+  setTopic(p: { topic: string }) {
+    this.$room(TeamRoom, 'x').setState({ topic: p.topic })
   }
   async leaveTeam() {
     await this.$room(TeamRoom, 'x').leave()
@@ -81,8 +84,13 @@ afterEach(async () => {
 })
 
 let screen = ''
+let field: string | undefined
 let silentRenders = 0
-let actions: { typing(p: { on: boolean }): Promise<unknown>; leaveTeam(): Promise<unknown> }
+let actions: {
+  typing(p: { on: boolean }): Promise<unknown>
+  leaveTeam(): Promise<unknown>
+  setTopic(p: { topic: string }): Promise<unknown>
+}
 let login: ReturnType<typeof useLiveComponents>['authenticate']
 
 /** Roda no render, logo depois do `Live.use`: antes de o efeito dele registrar o componente. */
@@ -104,7 +112,20 @@ function Silent() {
   silentRenders++
   return null
 }
-async function react() {
+/** Só lê o estado da sala: nem a presença dela, nem o estado do componente. */
+function TopicScreen() {
+  const team = Live.use(Team, { initialState: { name: 'Ana' } })
+  actions = team
+  const room = team.$room<TeamRoom>('team:x')
+  screen = `${room.joined ? 'dentro' : 'fora'}: ${room.state.topic ?? ''}`
+  return null
+}
+/** O campo direto na sala, sem `.state`. */
+function FieldScreen() {
+  field = Live.use(Team, { initialState: { name: 'Ana' } }).$room<TeamRoom>('team:x').topic
+  return null
+}
+async function react(screens = [<TeamScreen key="team" />]) {
   const { createRoot } = await import('react-dom/client')
   root = createRoot({
     nodeType: 1,
@@ -118,7 +139,7 @@ async function react() {
   } as unknown as Element)
   root.render(
     <LiveComponentsProvider transport={() => new MemoryLink()} reconnectInterval={10} auth={{ token: 'ana' }}>
-      <TeamScreen />
+      {screens}
       <Silent />
     </LiveComponentsProvider>,
   )
@@ -128,7 +149,8 @@ function useVueTeam() {
   const room = team.room<TeamRoom>('team:x')
   // O handle guardado fora também é reativo.
   const line = computed(() => room.presence.map((p) => `${p.name}${p.typing ? ' digitando' : ''}`).join(', '))
-  return { ...team, line }
+  const topic = computed(() => `${room.joined ? 'dentro' : 'fora'}: ${room.state.topic ?? ''}`)
+  return { ...team, line, topic }
 }
 const mountVue = () =>
   (vue = mountWithLive(
@@ -183,5 +205,27 @@ describe('presença na tela', () => {
     await login({ token: 'outra' })
     // O nome era da conta anterior.
     await until(() => screen === 'undefined (eu)')
+  })
+})
+
+describe('estado da sala na tela', () => {
+  it('React e Vue mostram o que muda, sem copiar para o estado do componente', async () => {
+    await react([<TopicScreen key="topic" />, <FieldScreen key="field" />])
+    await until(() => screen === 'dentro: ')
+    const { child } = mountVue()
+    await until(() => child.topic.value === 'dentro: ')
+
+    const before = silentRenders
+    await child.call('setTopic', { topic: 'um' })
+    await until(() => screen === 'dentro: um' && field === 'um' && child.topic.value === 'dentro: um')
+    // Quem não lê a sala não é redesenhado.
+    expect(silentRenders).toBe(before)
+
+    links[0]!.drop()
+    await child.call('setTopic', { topic: 'dois' })
+    await until(() => links.length === 3 && screen === 'dentro: dois' && field === 'dois')
+
+    await actions.leaveTeam()
+    await until(() => screen === 'fora: dois')
   })
 })

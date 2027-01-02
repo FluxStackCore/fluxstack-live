@@ -24,7 +24,10 @@ export interface ComponentRooms {
 
 export function componentRooms(
   connection: HandleConnection,
-  options: Pick<RoomManagerOptions, 'defaultRoom' | 'onEvent' | 'onPresence' | 'onPresenceRead'> = {},
+  options: Pick<
+    RoomManagerOptions,
+    'defaultRoom' | 'onEvent' | 'onPresence' | 'onPresenceRead' | 'onState' | 'onStateRead'
+  > = {},
 ): ComponentRooms {
   const listeners = new Set<(message: RoomServerMessage) => void>()
   const manager = new RoomManager({

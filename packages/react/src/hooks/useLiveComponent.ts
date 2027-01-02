@@ -274,6 +274,7 @@ function createScreen<TState extends object>(
       replaceState: true,
       onChange: redraw,
       onPresence: redraw,
+      onState: redraw,
       get saved() {
         if (latest.current.persistState === false) return null
         return (savedRoom: string | undefined, props: Partial<TState>) =>

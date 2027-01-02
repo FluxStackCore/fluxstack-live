@@ -104,7 +104,7 @@ After a dropped connection the composable sends the last state signed by the ser
 
 ### Rooms
 
-`room('name:id')` is a room the component is in. `presence` is reactive: who is there, for a room with `static presence`.
+`room('name:id')` is a room the component is in. Its `state` and `joined` are reactive, and so is `presence`: who is there, for a room with `static presence`.
 
 ```vue
 <script setup lang="ts">

@@ -150,3 +150,21 @@ it('os avisos, aplicados em ordem sobre o que se via, dão sempre o que a tela m
   confirm(1, { cfg: { a: 6, b: null, c: null, deep: { x: null, y: 1 } } })
   expect([sum, room.state]).toEqual(Array(2).fill({ cfg: { a: 6, deep: { y: 1 } }, list: [1] }))
 })
+
+it('a tela que leu a sala é avisada da escrita dela, da recusa e do que chega; uma confirmação que não muda nada não avisa', () => {
+  const redraws: string[] = []
+  const { room, change, confirm, refuse } = openRoom({ onState: (roomId) => redraws.push(roomId) })
+  room.setState({ title: 'ninguém leu' })
+  expect(redraws).toEqual([])
+
+  expect(room.title).toBe('ninguém leu')
+  room.setState({ title: 'meu' })
+  expect(redraws).toHaveLength(1)
+  confirm(0)
+  expect(redraws).toHaveLength(1)
+  refuse(1)
+  expect(room.title).toBe('ninguém leu')
+  expect(redraws).toHaveLength(2)
+  change({ n: 1 })
+  expect(redraws).toEqual(['r', 'r', 'r'])
+})
