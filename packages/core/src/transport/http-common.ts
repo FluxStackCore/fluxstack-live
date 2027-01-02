@@ -9,6 +9,29 @@ import type { GenericWebSocket, WebSocketConfig } from './types'
 /** Header com o token de sessão em cada requisição do cliente. */
 export const LIVE_SESSION_HEADER = 'x-live-session'
 
+/** Bytes que o cliente pode juntar num POST: o que ele acumulou enquanto o anterior ia e voltava. */
+const MAX_BATCH_BYTES = 256 * 1024
+/** Mensagens num POST só. */
+const MAX_BATCH_MESSAGES = 1000
+
+/** O que a sessão nova conta ao cliente. Sem `batch` (servidor antigo), ele manda uma mensagem por POST. */
+export const sessionInfo = (token: string, maxMessageSize: number) => ({
+  token,
+  batch: Math.min(MAX_BATCH_BYTES, maxMessageSize),
+})
+
+/** `["<mensagem>","<mensagem>"]`. Uma mensagem sozinha é sempre um objeto, e nunca começa com `[`. */
+function readBatch(text: string): string[] | null {
+  let batch: unknown
+  try {
+    batch = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(batch) || batch.length > MAX_BATCH_MESSAGES) return null
+  return batch.every((message) => typeof message === 'string') ? batch : null
+}
+
 /** Token de sessão: 32 bytes aleatórios em hex. */
 export function randomToken(): string {
   const bytes = new Uint8Array(32)
@@ -71,7 +94,7 @@ async function readBodyCapped(request: Request, max: number): Promise<ArrayBuffe
 }
 
 /**
- * POST `.../send`: valida sessão, origem e tamanho, e entrega o frame ao LiveServer. Responde assim que
+ * POST `.../send`: valida sessão, origem e tamanho, e entrega o frame, ou o grupo deles, ao LiveServer. Responde assim que
  * a mensagem é aceita: o cliente envia uma por vez, e esperar a action travaria todas as outras.
  * 404 = sessão inexistente/expirada (o cliente fecha e reconecta).
  */
@@ -106,13 +129,17 @@ export async function handleSessionSend(
 
   const contentType = request.headers.get('content-type') ?? ''
   const isBinary = contentType.startsWith('application/octet-stream')
-  const message = isBinary ? body : new TextDecoder().decode(body)
+  const text = isBinary ? '' : new TextDecoder().decode(body)
+  const messages = isBinary ? [body] : text.startsWith('[') ? readBatch(text) : [text]
+  if (!messages) return new Response('Invalid batch', { status: 400 })
   const fail = (err: unknown) => config.onError?.(socket, err instanceof Error ? err : new Error(String(err)))
-  try {
-    const work = config.onMessage(socket, message, isBinary)
-    if (work instanceof Promise) work.catch(fail)
-  } catch (err) {
-    fail(err)
+  for (const message of messages) {
+    try {
+      const work = config.onMessage(socket, message, isBinary)
+      if (work instanceof Promise) work.catch(fail)
+    } catch (err) {
+      fail(err)
+    }
   }
   return new Response(null, { status: 204 })
 }

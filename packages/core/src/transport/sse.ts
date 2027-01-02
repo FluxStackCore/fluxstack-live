@@ -1,7 +1,7 @@
 // @fluxstack/live - Transporte SSE (Server-Sent Events + POST HTTP)
 //
 // Servidor→cliente: stream `text/event-stream` (GET `path`).
-// Cliente→servidor: cada frame num POST `path/send`, autenticado pelo token de
+// Cliente→servidor: um frame, ou `["<frame>","<frame>"]`, num POST `path/send`, autenticado pelo token de
 // sessão entregue no primeiro evento do stream.
 //
 // O hub apresenta cada conexão SSE ao LiveServer como um `GenericWebSocket`
@@ -12,14 +12,21 @@
 // roda em Bun, Deno, Node 18+ e edge. Adapters apenas montam as rotas.
 //
 // Formato dos eventos:
-//   event: session  data: {"token":"..."}          (sempre o primeiro)
+//   event: session  data: {"token":"...","batch":262144}  (sempre o primeiro; `batch` = bytes por POST)
 //   event: message  data: <frame JSON>
 //   event: binary   data: <frame binário em base64>
 //   event: close    data: {"code":1000,"reason":"..."}
 //   : ping                                         (heartbeat / comentário)
 
 import type { GenericWebSocket, LiveWSData, RawHttpRoute, WebSocketConfig } from './types'
-import { LIVE_SESSION_HEADER, handleSessionSend, randomToken, refusedConnection, toBase64 } from './http-common'
+import {
+  LIVE_SESSION_HEADER,
+  handleSessionSend,
+  randomToken,
+  refusedConnection,
+  sessionInfo,
+  toBase64,
+} from './http-common'
 import { outsideRequests } from '../utils/outsideRequests'
 
 /** Header com o token de sessão em cada POST. */
@@ -67,6 +74,7 @@ class SseSocket implements GenericWebSocket {
     readonly remoteAddress: string,
     origin: string | undefined,
     private readonly maxBufferedBytes: number,
+    private readonly maxMessageSize: number,
     private readonly onClosed: (socket: SseSocket, code: number, reason: string) => void,
   ) {
     // O adapter pré-preenche `origin` — o LiveServer lê antes de substituir `data`.
@@ -80,7 +88,9 @@ class SseSocket implements GenericWebSocket {
   /** Liga o socket ao stream e despeja o que ficou pendente. */
   attach(controller: ReadableStreamDefaultController<Uint8Array>): void {
     this.controller = controller
-    controller.enqueue(encoder.encode(formatSseEvent('session', JSON.stringify({ token: this.token }))))
+    controller.enqueue(
+      encoder.encode(formatSseEvent('session', JSON.stringify(sessionInfo(this.token, this.maxMessageSize)))),
+    )
     for (const chunk of this.pending) controller.enqueue(chunk)
     this.pending = []
   }
@@ -191,7 +201,7 @@ export class SseConnectionHub {
           tags: ['Live'],
           summary: 'Enviar mensagem pela conexão SSE',
           description:
-            'Corpo: uma mensagem do protocolo, em JSON ou binário. Exige o token da conexão no header `x-live-session`. Responde 204 sem corpo.',
+            'Corpo: uma mensagem do protocolo, em JSON ou binário, ou uma lista delas em texto. Exige o token da conexão no header `x-live-session`. Responde 204 sem corpo.',
         },
       },
     ]
@@ -213,6 +223,7 @@ export class SseConnectionHub {
       this.getRemoteAddress(request, socketAddress),
       origin,
       this.maxBufferedBytes,
+      this.maxMessageSize,
       (s, code, reason) => {
         closeCode = code
         this.sockets.delete(s.token)

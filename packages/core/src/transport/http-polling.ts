@@ -22,6 +22,7 @@ import {
   handleSessionSend,
   randomToken,
   refusedConnection,
+  sessionInfo,
   toBase64,
   type HttpSessionSocket,
 } from './http-common'
@@ -214,7 +215,8 @@ export class HttpPollingHub {
         metadata: {
           tags: ['Live'],
           summary: 'Enviar mensagem',
-          description: 'Corpo: uma mensagem do protocolo, em JSON ou binário. Exige o header `x-live-session`.',
+          description:
+            'Corpo: uma mensagem do protocolo, em JSON ou binário, ou uma lista delas em texto. Exige o header `x-live-session`.',
         },
       },
       {
@@ -257,7 +259,7 @@ export class HttpPollingHub {
     void this.config.onOpen(socket)
     if (socket.readyState !== 1) return refusedConnection(closeCode)
     this.startSweeper()
-    return json({ token })
+    return json(sessionInfo(token, this.maxMessageSize))
   }
 
   /** GET: long-poll. */

@@ -1123,6 +1123,7 @@ export class LiveConnection {
       }
 
       const requestId = this.generateRequestId()
+      const frame = JSON.stringify({ ...message, requestId, expectResponse: true })
       const onResponse = (response: WebSocketResponse) => {
         this.expectCallback(message, response)
         resolve(response)
@@ -1134,18 +1135,16 @@ export class LiveConnection {
         timeout,
         `Request timeout after ${timeout}ms`,
         uploadAliasOf(message),
-        message.type === 'COMPONENT_MOUNT' || message.type === 'COMPONENT_REHYDRATE'
-          ? () => this.abandonedMounts.add(requestId)
-          : undefined,
+        () => {
+          // Ainda na fila: quem recebe o TIMEOUT pode repetir sem que ela rode duas vezes.
+          if (transport.cancel?.(frame)) return
+          if (message.type === 'COMPONENT_MOUNT' || message.type === 'COMPONENT_REHYDRATE')
+            this.abandonedMounts.add(requestId)
+        },
       )
 
       try {
-        const messageWithRequestId = {
-          ...message,
-          requestId,
-          expectResponse: true,
-        }
-        transport.send(JSON.stringify(messageWithRequestId))
+        transport.send(frame)
         this.log('Sent with requestId', { requestId, type: message.type })
       } catch (error) {
         this.settlePending(requestId)

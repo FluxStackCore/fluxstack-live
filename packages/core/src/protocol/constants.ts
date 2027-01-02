@@ -10,10 +10,10 @@ export const DEFAULT_WS_PATH = '/api/live/ws'
 export const DEFAULT_CHUNK_SIZE = 64 * 1024
 
 /** Default rate limit: max tokens per connection */
-export const DEFAULT_RATE_LIMIT_MAX_TOKENS = 100
+export const DEFAULT_RATE_LIMIT_MAX_TOKENS = 300
 
 /** Default rate limit: tokens refilled per second */
-export const DEFAULT_RATE_LIMIT_REFILL_RATE = 50
+export const DEFAULT_RATE_LIMIT_REFILL_RATE = 150
 
 /** Maximum incoming WebSocket message size (100MB) */
 /**

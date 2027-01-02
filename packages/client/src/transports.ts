@@ -50,6 +50,8 @@ export interface ClientTransport {
   open(handlers: ClientTransportHandlers): void
   /** envia um frame (texto JSON ou binário). Lança se não estiver aberto. */
   send(data: string | ArrayBuffer): void
+  /** Tira da fila um frame que ainda não saiu. `false`: já foi, e pode ter chegado. */
+  cancel?(data: string): boolean
   /** fecha a conexão. Deve disparar `onClose` uma única vez. */
   close(code?: number, reason?: string): void
 }
@@ -157,6 +159,99 @@ export class WebSocketClientTransport implements ClientTransport {
 /** Header com o token de sessão SSE (enviado em cada POST). */
 export const SSE_SESSION_HEADER = 'X-Live-Session'
 
+interface PostTarget {
+  kind: 'SSE' | 'HTTP'
+  url: string
+  token: string
+  /** Bytes que o servidor aceita juntos num POST. 0: uma mensagem por vez. */
+  batch: number
+  fetch: typeof fetch
+  credentials: RequestCredentials
+  handlers: () => ClientTransportHandlers | null
+  close: (reason: string) => void
+}
+
+const encoder = new TextEncoder()
+
+/**
+ * Fila de envios: um POST de cada vez, para chegarem em ordem. O que se acumula enquanto um vai e volta sai junto no
+ * próximo: uma mensagem por ida e volta seriam 10 por segundo numa rede de 100 ms.
+ */
+class PostQueue {
+  private waiting: (string | ArrayBuffer)[] = []
+  private busy = false
+
+  constructor(private readonly target: PostTarget) {}
+
+  add(data: string | ArrayBuffer): void {
+    this.waiting.push(data)
+    if (this.busy) return
+    this.busy = true
+    // Depois de quem chamou: o que ele ainda mandar agora entra no mesmo grupo.
+    void Promise.resolve().then(() => this.run())
+  }
+
+  /** `false`: já saiu, e pode ter chegado. */
+  remove(data: string): boolean {
+    const index = this.waiting.indexOf(data)
+    if (index === -1) return false
+    this.waiting.splice(index, 1)
+    return true
+  }
+
+  clear(): void {
+    this.waiting = []
+  }
+
+  private async run(): Promise<void> {
+    while (this.waiting.length > 0) await this.post(this.takeGroup())
+    this.busy = false
+  }
+
+  /** As próximas que cabem num POST. Binário vai sempre sozinho. */
+  private takeGroup(): (string | ArrayBuffer)[] {
+    let count = 0
+    let bytes = 2 // os colchetes
+    for (const data of this.waiting) {
+      if (typeof data !== 'string' || count === MAX_GROUP) break
+      bytes += encoder.encode(JSON.stringify(data)).byteLength + 1
+      if (bytes > this.target.batch) break
+      count++
+    }
+    return this.waiting.splice(0, Math.max(count, 1))
+  }
+
+  private async post(group: (string | ArrayBuffer)[]): Promise<void> {
+    const { kind, url, token, credentials, handlers, close } = this.target
+    const body = group.length === 1 ? group[0]! : JSON.stringify(group)
+    try {
+      const res = await this.target.fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': typeof body === 'string' ? 'application/json' : 'application/octet-stream',
+          [SSE_SESSION_HEADER]: token,
+        },
+        body,
+        credentials,
+      })
+      if (res.ok) return
+      const refused = refusal(res.status)
+      handlers()?.onError(new Error(`${kind} send failed: HTTP ${res.status}`))
+      if (refused === 'close') close(`${kind} send failed (HTTP ${res.status})`)
+      else for (const data of group) handlers()?.onSendFailed?.(data, refused)
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err))
+      handlers()?.onError(error)
+      close(`${kind} send failed (${error.message})`)
+    }
+  }
+}
+
+/** O mesmo teto do servidor. */
+const MAX_GROUP = 1000
+
+const batchOf = (session: { batch?: unknown }): number => (typeof session.batch === 'number' ? session.batch : 0)
+
 export interface SseClientTransportOptions {
   /** `fetch` a usar (testes / runtimes sem fetch global). */
   fetch?: typeof fetch
@@ -235,11 +330,9 @@ export class SseClientTransport implements ClientTransport {
   private readonly credentials: RequestCredentials
   private controller: AbortController | null = null
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null
-  private token: string | null = null
   private state: 'idle' | 'connecting' | 'open' | 'closed' = 'idle'
   private handlers: ClientTransportHandlers | null = null
-  /** fila de envios: POSTs saem em ordem, um de cada vez */
-  private sendChain: Promise<void> = Promise.resolve()
+  private posts: PostQueue | null = null
   private readonly openTimeoutMs: number
   private openTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -319,9 +412,18 @@ export class SseClientTransport implements ClientTransport {
   private dispatch(ev: SseEvent): { code: number; reason: string } | null {
     switch (ev.event) {
       case 'session': {
-        const parsed = JSON.parse(ev.data) as { token?: unknown }
+        const parsed = JSON.parse(ev.data) as { token?: unknown; batch?: unknown }
         if (typeof parsed.token !== 'string') throw new Error('Invalid SSE session event')
-        this.token = parsed.token
+        this.posts = new PostQueue({
+          kind: 'SSE',
+          url: `${this.sseUrl}/send`,
+          token: parsed.token,
+          batch: batchOf(parsed),
+          fetch: this.fetchFn,
+          credentials: this.credentials,
+          handlers: () => this.handlers,
+          close: (reason) => this.close(1006, reason),
+        })
         if (this.openTimer) {
           clearTimeout(this.openTimer)
           this.openTimer = null
@@ -354,32 +456,12 @@ export class SseClientTransport implements ClientTransport {
   }
 
   send(data: string | ArrayBuffer): void {
-    if (this.state !== 'open' || !this.token) throw new Error('SSE transport is not connected')
-    const token = this.token
-    const isBinary = typeof data !== 'string'
-    this.sendChain = this.sendChain.then(async () => {
-      if (this.state !== 'open') return
-      try {
-        const res = await this.fetchFn(`${this.sseUrl}/send`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': isBinary ? 'application/octet-stream' : 'application/json',
-            [SSE_SESSION_HEADER]: token,
-          },
-          body: data,
-          credentials: this.credentials,
-        })
-        if (res.ok) return
-        const refused = refusal(res.status)
-        this.handlers?.onError(new Error(`SSE send failed: HTTP ${res.status}`))
-        if (refused === 'close') this.close(1006, `SSE send failed (HTTP ${res.status})`)
-        else this.handlers?.onSendFailed?.(data, refused)
-      } catch (err) {
-        const error = err instanceof Error ? err : new Error(String(err))
-        this.handlers?.onError(error)
-        this.close(1006, `SSE send failed (${error.message})`)
-      }
-    })
+    if (this.state !== 'open' || !this.posts) throw new Error('SSE transport is not connected')
+    this.posts.add(data)
+  }
+
+  cancel(data: string): boolean {
+    return this.posts?.remove(data) ?? false
   }
 
   close(code = 1000, reason = 'Client closed'): void {
@@ -400,7 +482,8 @@ export class SseClientTransport implements ClientTransport {
       clearTimeout(this.openTimer)
       this.openTimer = null
     }
-    this.token = null
+    this.posts?.clear()
+    this.posts = null
     this.controller = null
     this.reader = null
     const h = this.handlers
@@ -456,7 +539,7 @@ export class HttpPollingClientTransport implements ClientTransport {
   private token: string | null = null
   private state: 'idle' | 'connecting' | 'open' | 'closed' = 'idle'
   private handlers: ClientTransportHandlers | null = null
-  private sendChain: Promise<void> = Promise.resolve()
+  private posts: PostQueue | null = null
 
   constructor(
     private readonly httpUrl: string,
@@ -496,9 +579,19 @@ export class HttpPollingClientTransport implements ClientTransport {
         this.handlers?.onError(new Error(reason))
         return
       }
-      const body = (await res.json()) as { token?: unknown }
+      const body = (await res.json()) as { token?: unknown; batch?: unknown }
       if (typeof body.token !== 'string') throw new Error('Invalid HTTP polling session')
       this.token = body.token
+      this.posts = new PostQueue({
+        kind: 'HTTP',
+        url: `${this.httpUrl}/send`,
+        token: body.token,
+        batch: batchOf(body),
+        fetch: this.fetchFn,
+        credentials: this.credentials,
+        handlers: () => this.handlers,
+        close: (reason) => this.close(1006, reason),
+      })
       this.state = 'open'
       this.handlers?.onOpen()
 
@@ -542,32 +635,12 @@ export class HttpPollingClientTransport implements ClientTransport {
   }
 
   send(data: string | ArrayBuffer): void {
-    if (this.state !== 'open' || !this.token) throw new Error('HTTP transport is not connected')
-    const token = this.token
-    const isBinary = typeof data !== 'string'
-    this.sendChain = this.sendChain.then(async () => {
-      if (this.state !== 'open') return
-      try {
-        const res = await this.fetchFn(`${this.httpUrl}/send`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': isBinary ? 'application/octet-stream' : 'application/json',
-            [SSE_SESSION_HEADER]: token,
-          },
-          body: data,
-          credentials: this.credentials,
-        })
-        if (res.ok) return
-        const refused = refusal(res.status)
-        this.handlers?.onError(new Error(`HTTP send failed: HTTP ${res.status}`))
-        if (refused === 'close') this.close(1006, `HTTP send failed (HTTP ${res.status})`)
-        else this.handlers?.onSendFailed?.(data, refused)
-      } catch (err) {
-        const error = err instanceof Error ? err : new Error(String(err))
-        this.handlers?.onError(error)
-        this.close(1006, `HTTP send failed (${error.message})`)
-      }
-    })
+    if (this.state !== 'open' || !this.posts) throw new Error('HTTP transport is not connected')
+    this.posts.add(data)
+  }
+
+  cancel(data: string): boolean {
+    return this.posts?.remove(data) ?? false
   }
 
   close(code = 1000, reason = 'Client closed'): void {
@@ -593,6 +666,8 @@ export class HttpPollingClientTransport implements ClientTransport {
     if (this.state === 'closed') return
     this.state = 'closed'
     this.token = null
+    this.posts?.clear()
+    this.posts = null
     this.controller = null
     const h = this.handlers
     this.handlers = null
