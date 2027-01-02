@@ -81,5 +81,6 @@ jobs:
               echo "$id já está no npm"
               continue
             fi
-            npm publish "$file" --access public
+            # `latest` escrito: sem ele, o npm recusa a 0.16 num pacote que já teve uma 1.0.0 por engano.
+            npm publish "$file" --access public --tag latest
           done
